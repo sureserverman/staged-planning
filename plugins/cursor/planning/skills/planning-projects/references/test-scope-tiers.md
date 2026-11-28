@@ -139,7 +139,7 @@ verified by what it changed, not by habit:
 
 | The change touches | Run |
 |---|---|
-| Prose or docs only | build `--check`, the repo's validators, its leak or portability check |
+| Prose or docs only | build `--check`, the repo's validators, its leak or portability check, and each test that names a changed file |
 | Tests only | the touched test files, plus the validators |
 | Code | the suites of the touched modules, plus the validators |
 
@@ -148,7 +148,9 @@ re-running it locally.
 
 **A tree that already passed a run is not run again.** Same tree hash, same result: no
 pre-tag rerun, no rerun on a detached clone, no repeat after a review that changed nothing,
-no re-run of a gate's full pass after a fix that fix-scope already proved. A test that
+no re-run of a gate's full pass after a fix that fix-scope already proved, no Preflight
+baseline on a tree a recorded pass names
+(`../../executing-plans/references/preflight-checks.md` § Baseline: once, and never on a proven tree). A test that
 depends on how the tree is checked out (a detached HEAD in CI, say) is a defect in that
 test: fix the test class, and do not buy a whole-suite rerun to cover it.
 
@@ -157,13 +159,32 @@ caught nothing (0 of 6), and repeat runs on an unchanged tree caught one test-on
 gate-position runs that § The four tiers mandates caught 47 new failures, 8 of them product
 defects. The tiers stay; the habits go.
 
+## A stage that changes no code
+
+A stage is code-free when every path `git diff --name-only <stage base>..HEAD` lists is
+prose, a doc or a record (the plan, `proof/`), and none is source, a test, a fixture, or a
+build, dependency, CI or configuration file. A path in doubt counts as code.
+
+- **Its gate runs** the repo's validators, the build check where the project has one, and
+  each test that names a changed file (`grep -rl <file name> <the test directories>`). It
+  runs no stage-scope or plan-scope command.
+- **A recorded full pass stands across code-free commits.** A written regression check, a
+  baseline or a plan-scope pass is met by citing the pass on the last commit that changed
+  code, with both commits and the name-only diff in the report. The report's scope line
+  says so (guard rail 2).
+
+Measured on one owner's master plan (2026-11-27/28): a sub-plan that changed 22 lines of one
+docs file plus its proof records ran the full suite 4 times, because its plan authored a
+full-suite baseline and a full-suite gate check.
+
 ## Guard rails
 
 1. **Cost activation threshold.** Tiering applies only when the project's full suite
    is expensive — rule of thumb: **> ~5 minutes** wall-clock. Below that, just run
    the full suite at every gate; scoping ceremony on a 90-second suite is overhead
    with no payoff. A plan states which side of the threshold its project is on
-   (see § Plan-authoring declaration), and cheap-suite projects run the full suite at every gate.
+   (see § Plan-authoring declaration), and cheap-suite projects run the full suite at every gate,
+   except the gate of a stage that changes no code (§ A stage that changes no code).
 
 2. **Honest-gates disclosure.** A gate reported green on a scoped run must say what
    scope actually ran — e.g. "gate green — stage-scope: `:payments` instrumented +
@@ -204,6 +225,10 @@ template includes it only for expensive suites); optionally note "full suite
 ~90s — tiering not applicable" so the executor knows the omission is deliberate.
 `fix-scope` needs no declaration: it is derived per-fix (the touched classes plus
 the task's own `Test:`).
+
+A stage or plan whose tasks change no code carries no baseline and no regression check
+(§ A stage that changes no code): its gate names the validators, the build check and the
+tests that name its files.
 
 ### A task-level `Test:` is task-scope only when the author scoped it
 
@@ -281,7 +306,8 @@ Total: one expensive pass per plan instead of one per gate per re-run.
 - **Master plans**: each sub-plan is an independently executed plan and keeps its
   own single plan-scope pass at its own close-out. Tiering applies *inside* each
   sub-plan (its intermediate gates are stage-scope); the master's register gates
-  are integration checks, not suite re-runs.
+  are integration checks, not suite re-runs. An author writes no full-suite check into a
+  register gate: it names the suites of the modules the sub-plans share.
 - **honest-gates** binds here too: a scoped gate is still a real gate —
   its commands really ran, here, and passed — plus the disclosure duty in guard
   rail 2.

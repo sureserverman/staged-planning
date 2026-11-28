@@ -90,7 +90,7 @@ here; an entry naming a sub-plan's task or stage binds that sub-plan. The sectio
 - [ ] **(goal)** [this entry's Goal as one cheap sweep over the WHOLE artifact it is about]
 - [ ] [Integration check runnable once this sub-plan completes]
 - [ ] [Cross-plan class predicate — the sweep proving the property holds across both plans' outputs]
-- [ ] [Cross-plan regression check]
+- [ ] [Cross-plan suites — the tests of the modules both plans touch, never the full suite]
 <!-- (judgment) only where a reader decides what no command can across the boundary — it buys
      an evaluator per entry; most entries carry none -->
 
@@ -106,6 +106,12 @@ here; an entry naming a sub-plan's task or stage binds that sub-plan. The sectio
 - [ ] **(goal)** [this entry's Goal as one cheap sweep over the WHOLE artifact it is about]
 - [ ] [Integration check across Sub-plans 1+2 — the whole is proven here]
 ```
+
+**A register gate names the suites of the modules the sub-plans share,
+not the full suite: each sub-plan's close-out ran it.** No check in a `**Gate:**` block is
+the plan-scope or full-suite command (`test-scope-tiers.md` § Relationship to the other
+formats). Measured on one owner's master plan (2026-11-27/28): all 6 register gates carried
+the full suite as a check, and the master ran it about 38 times where the rules need about 12.
 
 When every sub-plan is `[x]` and every gate has passed, `executing-plans` appends the
 master close-out line:

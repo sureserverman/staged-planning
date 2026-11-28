@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.5.0 — 2026-11-28
+
+- **A full test pass is cited, not repeated.** Preflight reads `git rev-parse HEAD^{tree}`
+  and, when a recorded full pass names that tree, cites it (commit, tree hash, count,
+  seconds) and runs no baseline; otherwise it runs the baseline once into a log file and
+  reads the result there, never running it again to see the output. A plan's close-out
+  writes its pass as a `**Full pass:**` line in the closing note, where the next sub-plan's
+  Preflight finds it. Measured on one master plan: the baseline repeated the previous full
+  pass at 5 of 5 sub-plan boundaries on the same tree, and 4 of 6 Preflights ran it twice.
+- **A stage that changes no code runs no suite, and none is authored for it.** When
+  `git diff --name-only` lists only prose, docs and records, the gate runs the validators,
+  the build check and each test that names a changed file, and a recorded full pass stands
+  across those commits. A path in doubt counts as code. The authoring checklists and plan
+  templates write no baseline or regression check for such a stage.
+- **A master's register gate checks integration, not the suite.** The register template's
+  cross-plan regression line is replaced by the suites of the modules both plans touch;
+  each sub-plan's close-out already ran the full suite.
+- **A design-handoff step tests what it touched.** Outside a plan, each step's commit is
+  verified by the suites of what it touched, and the full suite runs once after the last
+  slice.
+- New contract suite `test-run-dedup-contract.py` pins the four rules in core and every
+  host copy.
+
 ## 2.4.2 — 2026-11-21
 
 - **`plan-progress.py --dispatch-check` reconciles a task made `Dispatch: YES` after

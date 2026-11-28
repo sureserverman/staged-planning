@@ -5,6 +5,26 @@ checks imposes on every run. This file carries the procedure, the worked
 reasoning and the reasons behind them — read the entry for the check
 you are actually running.
 
+## Baseline: once, and never on a proven tree
+
+Before the baseline runs, read the tree hash: `git rev-parse HEAD^{tree}`.
+
+- **A recorded full pass names this tree hash** → cite it and run nothing. A recorded pass
+  is the previous sub-plan's plan-scope pass (the `**Full pass:**` line of its closing note),
+  a gate's full pass (its `Stage N green` commit body), or CI's run on a commit with this
+  tree (`gh run list --commit <sha>`). The citation gives the commit, the tree hash, the count and the seconds
+  (`baseline: cited — plan-scope pass at a1b2c3d, tree 9f8e7d6, 108 suites, 412 s`). The
+  calibration re-check takes its timing from those recorded seconds. The citation also
+  holds when only code-free commits followed the recorded pass, with both commits and the name-only diff
+  (`../../planning-projects/references/test-scope-tiers.md` § A stage that changes no code).
+- **No recorded pass names it** → run the baseline once, its output written to a log file
+  and its time measured. Read the result from the log. A second run to read the first one's
+  output is never made.
+
+Measured on one owner's master plan (2026-11-27/28): the baseline repeated the previous full
+pass at 5 of 5 sub-plan boundaries on the same tree hash, and 4 of 6 Preflights ran it twice
+because the first run went through `tail` and lost its summary line.
+
 ## Decisions re-check (the plan's snapshot can be stale)
 
 The decisions register **accretes between planning and execution**. A plan written last

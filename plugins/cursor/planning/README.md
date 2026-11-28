@@ -1,6 +1,6 @@
 # planning
 
-A ten-skill pipeline (v2.4.2) that turns a vague idea into executed work — including redesigning an app to a Claude Design handoff — and keeps each project's contracts and records honest. Each skill hands off to the next; they were designed as a unit.
+A ten-skill pipeline (v2.5.0) that turns a vague idea into executed work — including redesigning an app to a Claude Design handoff — and keeps each project's contracts and records honest. Each skill hands off to the next; they were designed as a unit.
 
 This is the **Cursor** build. Beside the ten skills it ships two Cursor-only skills, `hooks` and `plan-statusline`, four agents, and the plugin's hooks (`hooks/hooks.json`). Skills are invoked by their bare names (`/executing-plans`, `/backlog`, …); Cursor does not trigger a skill reliably from prose, so name the one you want.
 
@@ -114,6 +114,8 @@ Preflight includes a **git bootstrap** — if the project isn't a repo it runs `
 - **fix-scope** — after a review fix inside a Red-Green cycle: the task's own `Test:` plus the test classes the fix touched.
 - **stage-scope** — at an intermediate stage gate, **once per gate entry**: restricted to the modules the stage's commits touched, never `clean`.
 - **plan-scope** — exactly one clean full pass, at close-out (the final stage's gate runs at this tier).
+
+A recorded full pass is cited, not repeated, on the same tree and across code-free commits: Preflight's baseline, the gate of a stage that changes no code and a master's register gates run no full suite.
 
 A scoped gate report always discloses what actually ran. Policy lives in `skills/planning-projects/references/test-scope-tiers.md`, shared with `planning-projects`.
 

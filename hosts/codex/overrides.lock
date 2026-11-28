@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: 505fb1b0bf1bb53bfadce712a4f4bd2451c62c067025942e4c823a3f42befd1a
+  base_sha256: 0f5a07c71444693463e23b03c68fbe05e0bdc32c478bfd4e27e0db2a9e0f345a
 hooks/dispatch-log.sh:
   base_sha256: 84d74a452f78bf8c8c8b1528e3019852942acef9b373318ab2a26c2791d1fc5f
   host_fact: Codex sets no project-folder variable in a hook's environment and its spawn call carries no description or agent type a tool-use hook could log, so the fork takes the project from the payload's cwd, reading the payload once from stdin, and logs SubagentStart and SubagentStop only.
@@ -11,7 +11,7 @@ hooks/plan-continue.sh:
   depends_on:
     hooks/plan_continue_classify.py: da899becc6b710ca5ea2c67d1e366710ae5cf4c66afd33f4e70b3485e4a9f949
 skills/applying-design-handoff/SKILL.md:
-  base_sha256: 393f9ab04acb16d590986941093b04c32ac69add106dfdbc01de7d90c3c3f8dd
+  base_sha256: 2bd8792276c2b5a6307fdea17f87ba39d523fcda5ab391d4f2b126a0b9ab3310
 skills/applying-design-handoff/references/handoff-pack-format.md:
   base_sha256: f7b0a89982bed0c7859956b6e9ebb2157d4747825420a4a304b1cfd002e463c1
 skills/applying-design-handoff/references/playwright-capture.md:
@@ -22,15 +22,15 @@ skills/applying-design-handoff/scripts/validate-handoff-pack.py:
 skills/architecting-projects/SKILL.md:
   base_sha256: ed3ebb1b9a9b8f98802f1c5722aa1b45c0d46aafe2fe1329bbce35fcb1c3cbb5
 skills/executing-plans/SKILL.md:
-  base_sha256: 913457cf22a80254829ae25ce2411fc14ee6f91086881e44d56be76403322d55
+  base_sha256: 600a47283fe0e21a96b5fe28552bf5c9a5a2b78c6261a2fb962c04ff4c0e2e36
 skills/executing-plans/references/close-out.md:
-  base_sha256: b95914aa2cf0f08c40cee18853c94f642ef0cc19dca54b81c43f027bcbd3de0b
+  base_sha256: 5fa7403d82a9d616b092f20f9ce836d7236b5edea325da3b1b6c9a2194fbe847
 skills/executing-plans/references/dispatch-fidelity.md:
   base_sha256: b514f7aff3375cb207063cd249e10e46454d484c74f4f6ad2ca364438ff8dd11
 skills/executing-plans/references/dispatch.md:
   base_sha256: e14fff9a65b17652f1c8f52fe3493249c072578f6480bfd82fe422445420e0fd
 skills/executing-plans/references/extraction-classification.md:
-  base_sha256: 7d090ab3ee7dea78753ab6eebddbdc3b68063d433bf4fb1101664bd21f0970ed
+  base_sha256: 9fcce3affdee2a7d4b42da43bbbb3f64fbd9185d7d39304d81b9a5b96dcf0f08
 skills/executing-plans/references/gate-failure-procedure.md:
   base_sha256: 40c94d4e11fb51e0ad84dd0a54eb5d8f188809cf15b6f44bd881fdb2eab12ded
 skills/executing-plans/references/integration.md:

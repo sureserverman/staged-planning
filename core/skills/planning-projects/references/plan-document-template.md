@@ -125,7 +125,7 @@ checks and records it in the worksheet, never a second worksheet. A fixture cann
 - [ ] **(goal)** [only where this stage's own tasks can make the plan's goal fail: the final gate's goal sweep, naming those tasks; delete the line otherwise, unless this is the plan's final gate. A plan carries one `(goal)` check, in its final gate; an earlier gate repeats it only when that stage's own tasks can make it fail — gate-authoring.md § The plan's goal is one check, in the final gate]
 - [ ] [Integration check]
 - [ ] [Class predicate — the sweep that proves a set-wide property, e.g. `! grep -rl '<the stale claim>' <scope>`]
-- [ ] [No regressions in touched scope (stage-scope — see references/test-scope-tiers.md)]
+- [ ] [No regressions in touched scope (stage-scope — see references/test-scope-tiers.md); a stage that changes no code names its validators, build check and the tests naming its files instead]
 - [ ] [Stage goal verified end-to-end]
 <!-- The plan's **Outcomes:** get one evaluator, at its last gate, at `standard` and `high`,
      grading every stage's lines as their user, unless a recorded goal command decides it (below `high`, every
@@ -152,7 +152,7 @@ checks and records it in the worksheet, never a second worksheet. A fixture cann
 - [ ] **(goal)** [the plan's goal as one cheap sweep over the WHOLE artifact it is about — the final gate carries it]
 [Checks...] — if Stage 2 is the plan's final stage, its gate replaces the
 regression check above with the plan-scope bullet instead:
-- [ ] [Full clean test pass (plan-scope — the plan's single full run)]
+- [ ] [Full clean test pass (plan-scope — the plan's single full run); none when no task changes code]
 - [ ] **(judgment)** [No change contradicts a decision in force (list the DEC IDs in
       scope, from every register consulted); any Supersedes citation has been recorded via the `decisions` skill's `supersede` operation] — a
       conformance judgment over a diff; no sweep can prove it

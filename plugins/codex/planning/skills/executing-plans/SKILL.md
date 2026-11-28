@@ -259,7 +259,7 @@ Run every check in the Preflight section and report pass/fail:
 - Dependencies resolvable
 - APIs reachable, keys valid
 - Access / permissions verified — a hardware or remote target is proven by an executed probe, never by an environment variable; see below
-- Baseline test suite passes
+- Baseline test suite passes — run once, or cited unrun when a recorded pass names this tree hash
 - **Version control is live** — see below
 - **Decisions in force are current** — see below
 - **Every gate selector collects something** — probed with `--collect-only`, not assumed; see below
@@ -287,7 +287,7 @@ invalidates a task, which returns the plan to `planning-projects`.
 
 Recompute the review-scope tier, the test-scope commands and the roster from today's rules
 (`references/review-scope.md`, `../planning-projects/references/test-scope-tiers.md`, the
-plan's `Dispatch:` fields), **time the stage-scope command at the baseline run**, and diff
+plan's `Dispatch:` fields), **time the stage-scope command at the baseline run** (or take a cited pass's seconds), and diff
 against the plan's declarations. Unchanged → one line. Changed, or a stage-scope command over
 ~5 minutes → amend under the protocol, stating both values.
 **What is never recomputed: the plan's facts** — tasks, `Test:` fields, gate checks'
@@ -602,12 +602,13 @@ is caught only by plan-flip-audit findings 2 and 5.
 When every task in the stage is green, run the stage gate:
 
 - Run each check against its specific pass criterion, in order; stop at the first failure
-- **Regressions check runs at stage-scope on intermediate gates:** cheap host-side checks in full, expensive suites (device/instrumented/e2e) restricted to the modules the stage's commits touched — never `clean`. Use the plan's declared `stage-scope:` command when its Preflight carries a "Test-scope commands" block; when the full suite is cheap (<~5 min), just run it in full. Policy: `../planning-projects/references/test-scope-tiers.md`.
-- **The final stage's gate runs at plan-scope**, together with close-out — the plan's one full clean pass.
+- **Regressions check runs at stage-scope on intermediate gates:** cheap host-side checks in full, expensive suites (device/instrumented/e2e) restricted to the modules the stage's commits touched — never `clean`. Use the plan's declared `stage-scope:` command when its Preflight carries a "Test-scope commands" block; when the full suite is cheap (<~5 min), just run it in full (none for a stage that changes no code). Policy: `../planning-projects/references/test-scope-tiers.md`.
+- **The final stage's gate runs at plan-scope**, together with close-out — the plan's one full clean pass, cited when only code-free commits followed a recorded pass.
 - **A review or remediation fix re-runs at `fix-scope` — never the full suite or the
   stage-scope command**; the gate stands on that plus the recorded stage-scope result
   (`references/stage-gate.md` § *A review fix does not re-earn the full pass*). Never re-run a
-  passed tree (`test-scope-tiers.md` § *Outside a plan, and proven trees*).
+  passed tree (`test-scope-tiers.md` § *Outside a plan, and proven trees*), nor one only
+  code-free commits followed (`test-scope-tiers.md` § *A stage that changes no code*).
 - **The record audit runs at every stage gate:** `python3 <planning-plugin>/skills/executing-plans/scripts/plan-flip-audit.py <plan> --repo <repo-root> --require-all-checks`
   — exit 1, a `blocking` finding, fails the gate. Exit 2 is an error to fix first; name each
   `advisory` finding (exit 4) in the report. Report each check it lists NOT RUN (exit 3) as
@@ -854,7 +855,7 @@ Return to Phase 1 (critique) when:
 ## Phase Close-out — After the last stage
 
 When every stage is green: run the plan's **sole plan-scope pass** (the only `clean` in the
-whole execution), the tier's remaining review passes, the version bumps and
+whole execution; cited when only code-free commits followed a recorded pass), the tier's remaining review passes, the version bumps and
 their mirrors, the plan's closing note, the backlog and decisions reconciliation, the
 decisions-conformance sweep, and the workflow-spec audit — then report, and carry out the
 merge steps owner decisions cover (`match --at closeout --require-command`, per step) or offer

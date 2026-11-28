@@ -47,7 +47,7 @@ guardrail that a one-session job cannot need.
 | Commit per green task | **Risk** / **Rollback** stage fields |
 | Red-Green cycle budget (default 3) | `Blocks:` field (derivable from `Depends on` at ≤5 tasks) |
 | Run-to-completion + stop conditions | `Dispatch:` field (no fan-out at this size) |
-| A single **Stage 1 Gate** incl. the full existing test suite | Tier-1 per-task review — the format replaces it with one whole-diff review before close-out, and the declared tier then decides whether even that runs (`high` restores Tier-1 for the risk-listed tasks its declaration names) |
+| A single **Stage 1 Gate** incl. the full existing test suite (not when no task changes code: `test-scope-tiers.md` § A stage that changes no code) | Tier-1 per-task review — the format replaces it with one whole-diff review before close-out, and the declared tier then decides whether even that runs (`high` restores Tier-1 for the risk-listed tasks its declaration names) |
 | honest-gates integrity contract | Default goal-evaluator dispatch (opt-in at Light) |
 | | Mirror-grep version-bump ritual (one stated bump) |
 
@@ -169,6 +169,8 @@ it triggers nothing. The section holds only one-line entries (or the `none` line
 - [ ] **(goal)** [the plan's goal as one cheap sweep over the WHOLE artifact it is about; the one gate is the final gate — gate-authoring.md § The plan's goal is one check, in the final gate]
 - [ ] [Class predicate — the sweep that proves a set-wide property, e.g. `! grep -rl '<claim>' <scope>`]
 - [ ] Full existing test suite passes (regressions check)
+<!-- where no task changes code, this line names the validators, the build check and the
+     tests that name the changed files instead (test-scope-tiers.md § A stage that changes no code) -->
 <!-- (judgment) only where a reader decides what no command can — it buys an evaluator; most
      light plans carry none -->
 ```

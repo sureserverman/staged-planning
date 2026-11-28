@@ -14,7 +14,13 @@ procedure. Work the steps in order.
    that pass counts — don't run it twice. **Run it last**: steps 2a and 3 read the committed
    diff and land their fixes first, so the tree the pass proves is the tree that merges. A
    commit a Material fix lands after it is proven at fix-scope, never by another plan-scope
-   pass (`stage-gate.md` § A review fix does not re-earn the full pass, item 3).
+   pass (`stage-gate.md` § A review fix does not re-earn the full pass, item 3). When only code-free commits followed a recorded full pass, cite it
+   instead, both commits and the name-only diff named
+   (`../../planning-projects/references/test-scope-tiers.md` § A stage that changes no code). Its
+   report line names the commit, its tree hash (`git rev-parse HEAD^{tree}`), the count and
+   the seconds, and step 5's closing note carries it as a `**Full pass:**` line under the
+   `**Completed:**` line: the next Preflight cites that line rather than running a baseline
+   (`preflight-checks.md` § Baseline: once, and never on a proven tree).
 2. Run any integration / e2e tests the plan flagged.
 
 2a. **The tier's Tier-2 pass, if it lands here rather than at a gate.** At `light` the deep

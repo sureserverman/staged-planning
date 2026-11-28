@@ -49,6 +49,7 @@ Run every item before showing the plan to the user.
 - [ ] The research summary has actual findings, not placeholders (`../SKILL.md` § Research summary)
 - [ ] Preflight checks cover all tools, deps, and access needed by the plan, each checked where the build looks for it rather than at an assumed path (`../SKILL.md` § Preflight checklist)
 - [ ] If the project's full suite is expensive (>~5 min): the plan declares its stage-scope and plan-scope commands, only the final gate runs the full clean pass, and any single test >~2 min is quarantined behind an opt-in filter (`test-scope-tiers.md`)
+- [ ] A stage whose tasks change no code carries no regression check, and a plan of such stages no full clean pass, whatever the suite costs (`test-scope-tiers.md` § A stage that changes no code)
 - [ ] The plan was tried before it is presented: every Preflight check that only reads was run, every `Test:` and gate command probed, every HIGH-risk or outside-the-code premise checked on the real environment, and the results recorded in `## Preflight`'s `**Dry run**` block — `../scripts/validate-gate-checks.py --authoring <plan>` reports zero DRY-RUN-MISSING (`dry-run.md`)
 - [ ] The declared stage-scope command runs in under ~5 min — the trees the stages touch or depend on, not every tree the project owns; a stage-scope that is the full suite renamed pays plan-scope cost at every gate (`test-scope-tiers.md` § A declared stage-scope command is subject to the same cost threshold)
 
@@ -74,7 +75,7 @@ Run every item before showing the plan to the user.
 
 - [ ] The decomposition trigger actually held (`../SKILL.md` § Phase 2.5 — Decomposition decision (master plan + sub-plans)) — 2–7 sub-plans, each independently executable
 - [ ] Register `Depends on` / `Blocks` fields are symmetric across sub-plan entries
-- [ ] Every register entry ends with a `**Gate:**` block containing at least one cross-plan integration check
+- [ ] Every register entry ends with a `**Gate:**` block containing at least one cross-plan integration check, and no check there is the plan-scope or full-suite command (`master-plan-format.md`)
 - [ ] Every register entry's `**Gate:**` block carries a `(goal)` check, and every sub-plan carries one in its final gate, repeated earlier only where that stage's own tasks can make it fail — `validate-gate-checks.py` reports zero GOAL-CHECK-MISSING on the master and on each sub-plan. It checks presence, not placement, so whether a sub-plan's earlier gate needs the repeat is the author's to check (`gate-authoring.md` § The plan's goal is one check, in the final gate)
 - [ ] Every sub-plan carries the `Master: ./<master-file>` backlink; every register `Plan:` link resolves
 - [ ] The master plan is parser-safe: no raw `- [ ]` bullets outside `**Gate:**` blocks, no tasks, no Preflight (`master-plan-format.md`)
@@ -88,7 +89,7 @@ these twelve — the Standard checklist does not apply:
 - [ ] Tasks are in dependency order; any `Depends on` points only backward within the stage
 - [ ] Exactly one stage, with 2–5 tasks (a 6th task or a second stage means re-issue as Standard)
 - [ ] Outcomes name the person or program that uses the product, with a failure line only for a failure that user can cause through the product's own interface as the plan changes it; a stage whose result only a later stage or the project's own tests consume omits Outcomes; an Outcome the session cannot show by its user's route, with what exists today, ends with `*(needs: <what a person would need to show it>)*` (`../SKILL.md` § Phase 2 — Stage Breakdown)
-- [ ] The single `### Stage 1 Gate` includes "full existing test suite passes" and a `(goal)` check sweeping the plan's goal over the whole artifact — `../scripts/validate-gate-checks.py` reports zero GOAL-CHECK-MISSING (`gate-authoring.md` § The plan's goal is one check, in the final gate)
+- [ ] The single `### Stage 1 Gate` includes "full existing test suite passes" (where no task changes code, the validators, the build check and the tests that name the changed files instead: `test-scope-tiers.md` § A stage that changes no code) and a `(goal)` check sweeping the plan's goal over the whole artifact — `../scripts/validate-gate-checks.py` reports zero GOAL-CHECK-MISSING (`gate-authoring.md` § The plan's goal is one check, in the final gate)
 - [ ] A gate check over what a commit range changed (`git diff --name-only <base>..HEAD`) leaves out the files the executor commits itself — `proof/` records and any `.gitignore` git bootstrap writes — or it fails on the run's own bookkeeping
 - [ ] A task that adds a member to a closed set (an enum, event list, migration count, snapshot baseline) updates every test that pins that set, in the same task (`task-fields.md` § `Test:`)
 - [ ] The `Format: Light — …` line is present at the top; the file is saved to `<records home>/plans/` as `*-light-plan.md`

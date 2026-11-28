@@ -75,7 +75,10 @@
 # Raised 57547 -> 57587 (2.3.0): the prove-claim call carries its build flag (`--build`), which the script requires (Stage 1 gate review).
 # Raised 57587 -> 58286 (2.4.0): § Stop conditions shows the standing-rule call literally, `owner-decision.py match --plan <plan> --rule <kind>`, and names the four events it is run at (an Outcome not shown, a defect outside the plan's tasks, a gate out of fix rounds, a check that cannot run as written). The call is made at the moment the run would ask, where a pointer to a reference is the same as no rule: the 2026-11-17 measurement counted 77 stops in 44 runs, about half of them these four kinds.
 # Raised 58286 -> 58451 (2.4.0): the standing answer never confirms a command, so the merge still needs its own entry; a mid-run answer edits the kind's existing entry and names the sub-plan it was asked in (Stage 1 gate review: an added entry left neither answering, an unnamed one bound every sub-plan).
-core/skills/executing-plans/SKILL.md 58451
+# Raised 58451 -> 58555 (2.5.0): Preflight's baseline bullet runs once, or is cited unrun when a recorded pass names this tree hash, and the calibration re-check may take a cited pass's seconds; the clause sits on the retention-marker line, where the executor ticks the check (one owner's master plan, 2026-11-27/28: 5 of 5 sub-plan baselines repeated the previous full pass on the same tree, 4 of 6 Preflights ran it twice).
+# Raised 58555 -> 58656 (2.5.0): Step 3.5's passed-tree bullet also stands across commits that changed no code (test-scope-tiers.md § A stage that changes no code); the bullet is read at the gate, where a pointer is the same as no rule (one owner's master plan, 2026-11-27/28: a 22-line docs sub-plan ran the full suite 4 times).
+# Raised 58656 -> 58816 (2.5.0): Step 3.5's regressions bullet runs no suite for a stage that changes no code, and the final gate's and the close-out phase's plan-scope pass is cited when only code-free commits followed a recorded pass; without the clause at those three lines they contradicted the passed-tree bullet (whole-diff review, 2.5.0).
+core/skills/executing-plans/SKILL.md 58816
 
 # planning-projects.
 # planning-projects is read once per plan and almost every section fires on that
@@ -167,7 +170,8 @@ core/skills/backlog/SKILL.md 16181
 # Lowered 16416 -> 15781 (2.0.0): its Sources section moved to docs/sources.md.
 # Lowered 15781 -> 15690 (2.0.0): its pointers name executing-plans' dispatch reference and routing table.
 # Lowered 15690 -> 15689 (2.2.0): a `(judgment)` fidelity check funds the evaluator at `standard` and `high`; `light` funds none.
-core/skills/applying-design-handoff/SKILL.md 15689
+# Raised 15689 -> 16081 (2.5.0): Phase 6 step 5 verifies a step's commit outside a plan by the suites of what it touched, never the full suite after each step, and runs the full suite once after the last slice; the rule binds at each step, in a session that never loads test-scope-tiers.md (one design-handoff session ran the full suite 14 times in 3.5 hours, about 40 minutes).
+core/skills/applying-design-handoff/SKILL.md 16081
 
 # project-maturity.
 # The ceiling pays for the printed `audit-detectors.py` invocation carrying the
@@ -209,7 +213,8 @@ core/skills/workflow-spec/SKILL.md 10066
 # Lowered 17956 -> 17321 (2.0.0): its Sources section moved to docs/sources.md.
 # Lowered 17321 -> 17230 (2.0.0): its pointers name executing-plans' dispatch reference and routing table.
 # Lowered 17230 -> 17229 (2.2.0): a `(judgment)` fidelity check funds the evaluator at `standard` and `high`; `light` funds none.
-hosts/codex/overrides/skills/applying-design-handoff/SKILL.md 17229
+# Raised 17229 -> 17621 (2.5.0): as core/skills/applying-design-handoff/SKILL.md.
+hosts/codex/overrides/skills/applying-design-handoff/SKILL.md 17621
 # Raised 13348 -> 13604 (1.2.0): as core/skills/architecting-projects/SKILL.md.
 # Raised 13604 -> 13632 (2.0.0): as core/skills/architecting-projects/SKILL.md.
 hosts/codex/overrides/skills/architecting-projects/SKILL.md 13632
@@ -230,7 +235,10 @@ hosts/codex/overrides/skills/architecting-projects/SKILL.md 13632
 # Raised 67121 -> 67161 (2.3.0): as core/skills/executing-plans/SKILL.md.
 # Raised 67161 -> 67860 (2.4.0): as core/skills/executing-plans/SKILL.md.
 # Raised 67860 -> 68025 (2.4.0): as core/skills/executing-plans/SKILL.md.
-hosts/codex/overrides/skills/executing-plans/SKILL.md 68025
+# Raised 68025 -> 68129 (2.5.0): as core/skills/executing-plans/SKILL.md.
+# Raised 68129 -> 68230 (2.5.0): as core/skills/executing-plans/SKILL.md.
+# Raised 68230 -> 68390 (2.5.0): as core/skills/executing-plans/SKILL.md.
+hosts/codex/overrides/skills/executing-plans/SKILL.md 68390
 
 # Cursor and OpenCode overrides: whole-file host versions of core trunks, shipped in
 # those builds. Each ceiling is the trunk's measured size; the same ratchet applies.
@@ -240,7 +248,8 @@ hosts/codex/overrides/skills/executing-plans/SKILL.md 68025
 # Lowered 16651 -> 16016 (2.0.0): its Sources section moved to docs/sources.md.
 # Lowered 16016 -> 15925 (2.0.0): its pointers name executing-plans' dispatch reference and routing table.
 # Lowered 15925 -> 15924 (2.2.0): a `(judgment)` fidelity check funds the evaluator at `standard` and `high`; `light` funds none.
-hosts/cursor/overrides/skills/applying-design-handoff/SKILL.md 15924
+# Raised 15924 -> 16316 (2.5.0): as core/skills/applying-design-handoff/SKILL.md.
+hosts/cursor/overrides/skills/applying-design-handoff/SKILL.md 16316
 # Raised 12304 -> 12558 (1.2.0): as core/skills/architecting-projects/SKILL.md.
 # Raised 12558 -> 12586 (2.0.0): as core/skills/architecting-projects/SKILL.md.
 hosts/cursor/overrides/skills/architecting-projects/SKILL.md 12586
@@ -263,7 +272,10 @@ hosts/cursor/overrides/skills/brainstorming/SKILL.md 5824
 # Raised 70266 -> 70306 (2.3.0): as core/skills/executing-plans/SKILL.md.
 # Raised 70306 -> 71005 (2.4.0): as core/skills/executing-plans/SKILL.md.
 # Raised 71005 -> 71170 (2.4.0): as core/skills/executing-plans/SKILL.md.
-hosts/cursor/overrides/skills/executing-plans/SKILL.md 71170
+# Raised 71170 -> 71274 (2.5.0): as core/skills/executing-plans/SKILL.md.
+# Raised 71274 -> 71375 (2.5.0): as core/skills/executing-plans/SKILL.md.
+# Raised 71375 -> 71535 (2.5.0): as core/skills/executing-plans/SKILL.md.
+hosts/cursor/overrides/skills/executing-plans/SKILL.md 71535
 hosts/cursor/overrides/skills/honest-gates/SKILL.md 15437
 # Lowered 39953 -> 39952 (1.0.3): "nine" Light items became "ten", as core.
 # Lowered 39952 -> 39944 (1.0.5): the Light list grew to eleven items; its pointer line was tightened.
@@ -283,7 +295,8 @@ hosts/cursor/overrides/skills/project-maturity/SKILL.md 14377
 # Lowered 17632 -> 16997 (2.0.0): its Sources section moved to docs/sources.md.
 # Lowered 16997 -> 16894 (2.0.0): its pointers name executing-plans' dispatch reference and routing table.
 # Lowered 16894 -> 16893 (2.2.0): a `(judgment)` fidelity check funds the evaluator at `standard` and `high`; `light` funds none.
-hosts/opencode/overrides/skills/applying-design-handoff/SKILL.md 16893
+# Raised 16893 -> 17285 (2.5.0): as core/skills/applying-design-handoff/SKILL.md.
+hosts/opencode/overrides/skills/applying-design-handoff/SKILL.md 17285
 # Raised 13210 -> 13464 (1.2.0): as core/skills/architecting-projects/SKILL.md.
 # Raised 13464 -> 13492 (2.0.0): as core/skills/architecting-projects/SKILL.md.
 hosts/opencode/overrides/skills/architecting-projects/SKILL.md 13492
@@ -302,4 +315,7 @@ hosts/opencode/overrides/skills/architecting-projects/SKILL.md 13492
 # Raised 64380 -> 64420 (2.3.0): as core/skills/executing-plans/SKILL.md.
 # Raised 64420 -> 65119 (2.4.0): as core/skills/executing-plans/SKILL.md.
 # Raised 65119 -> 65284 (2.4.0): as core/skills/executing-plans/SKILL.md.
-hosts/opencode/overrides/skills/executing-plans/SKILL.md 65284
+# Raised 65284 -> 65388 (2.5.0): as core/skills/executing-plans/SKILL.md.
+# Raised 65388 -> 65489 (2.5.0): as core/skills/executing-plans/SKILL.md.
+# Raised 65489 -> 65649 (2.5.0): as core/skills/executing-plans/SKILL.md.
+hosts/opencode/overrides/skills/executing-plans/SKILL.md 65649

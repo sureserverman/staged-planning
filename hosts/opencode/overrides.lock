@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: 505fb1b0bf1bb53bfadce712a4f4bd2451c62c067025942e4c823a3f42befd1a
+  base_sha256: 0f5a07c71444693463e23b03c68fbe05e0bdc32c478bfd4e27e0db2a9e0f345a
 agents/architecture-researcher.md:
   base_sha256: a86aa8da79eddb2182f9a90fc0a87846a36e9ae432d2aa6f6803e0e002cc4090
 agents/claim-verifier.md:
@@ -9,7 +9,7 @@ agents/code-reviewer.md:
 agents/design-handoff-reproducer.md:
   base_sha256: 73089a291824b2d23d08bdd2a3ddaa6bdd45722c4973cf921fe2b33522c2d334
 skills/applying-design-handoff/SKILL.md:
-  base_sha256: 393f9ab04acb16d590986941093b04c32ac69add106dfdbc01de7d90c3c3f8dd
+  base_sha256: 2bd8792276c2b5a6307fdea17f87ba39d523fcda5ab391d4f2b126a0b9ab3310
 skills/applying-design-handoff/references/fidelity-rubric.md:
   base_sha256: d3d108d3619f3a8c46216101c4e70a71eeb266594664f129fa27ff456e4b5609
 skills/applying-design-handoff/references/handoff-pack-format.md:
@@ -17,25 +17,25 @@ skills/applying-design-handoff/references/handoff-pack-format.md:
 skills/architecting-projects/SKILL.md:
   base_sha256: ed3ebb1b9a9b8f98802f1c5722aa1b45c0d46aafe2fe1329bbce35fcb1c3cbb5
 skills/executing-plans/SKILL.md:
-  base_sha256: 913457cf22a80254829ae25ce2411fc14ee6f91086881e44d56be76403322d55
+  base_sha256: 600a47283fe0e21a96b5fe28552bf5c9a5a2b78c6261a2fb962c04ff4c0e2e36
 skills/executing-plans/references/close-out.md:
-  base_sha256: b95914aa2cf0f08c40cee18853c94f642ef0cc19dca54b81c43f027bcbd3de0b
+  base_sha256: 5fa7403d82a9d616b092f20f9ce836d7236b5edea325da3b1b6c9a2194fbe847
 skills/executing-plans/references/dispatch-fidelity.md:
   base_sha256: b514f7aff3375cb207063cd249e10e46454d484c74f4f6ad2ca364438ff8dd11
 skills/executing-plans/references/dispatch.md:
   base_sha256: e14fff9a65b17652f1c8f52fe3493249c072578f6480bfd82fe422445420e0fd
 skills/executing-plans/references/extraction-classification.md:
-  base_sha256: 7d090ab3ee7dea78753ab6eebddbdc3b68063d433bf4fb1101664bd21f0970ed
+  base_sha256: 9fcce3affdee2a7d4b42da43bbbb3f64fbd9185d7d39304d81b9a5b96dcf0f08
 skills/executing-plans/references/gate-failure-procedure.md:
   base_sha256: 40c94d4e11fb51e0ad84dd0a54eb5d8f188809cf15b6f44bd881fdb2eab12ded
 skills/executing-plans/references/integration.md:
   base_sha256: 0d8e3069f8252fe215a6dcfd1a9a578c494d6e8d83588d0e33b915416d188cb5
 skills/executing-plans/references/master-plans.md:
-  base_sha256: a3c299e02a6b03029e2edc46a36111c8927d4824608449496e6d931b3dd6c576
+  base_sha256: f7e635753b2e834a7510ac793965d2e5055b42c399dba0bd00a2744a93087d60
 skills/executing-plans/references/plan-continue-hook.md:
   base_sha256: 0541f7d8e1817bd4bb00418fc1cdd347698a753a0063a6322e6a670dafc253f5
 skills/executing-plans/references/preflight-checks.md:
-  base_sha256: cfd1008a97183389c84d3bde580196164260a3d5e95340c3c37b731c300dfcab
+  base_sha256: bd107c08fcdcfc4e5fbf5401866248a699a629c399301c791c0c741ea2b1b6b6
 skills/executing-plans/references/progress-state-file.md:
   base_sha256: d50973840bbf7813e22b8e7fecfd65d33dea23083ab0c17dd2aeb758fc8d99b3
 skills/executing-plans/references/session-handoff.md:

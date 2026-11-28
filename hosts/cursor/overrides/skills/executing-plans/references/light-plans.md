@@ -11,7 +11,9 @@ running at full weight:
 1. **Preflight is git-bootstrap + baseline tests only.** A light plan has no Preflight
    section; the "baseline tests pass" check lives in its single gate. Still do the git
    bootstrap (Phase 2 — a repo must exist for commit-per-task) and confirm the baseline
-   is green before Stage 1. Nothing else to verify.
+   is green before Stage 1: cite a recorded pass on this tree, else run it once
+   (`preflight-checks.md` § Baseline: once, and never on a proven tree). Nothing else to
+   verify.
 2. **No parallel dispatch.** Every task runs **inline in the main session**, in listed
    order, through the normal Red-Green loop. A light plan has no `Dispatch` field and no
    fan-out — `dispatch.md` does not apply. (A task may carry an optional

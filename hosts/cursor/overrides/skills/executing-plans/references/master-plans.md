@@ -23,8 +23,10 @@ gate and surfaces only at the master close-out — the most expensive place to f
 
 1. **Order by the register graph.** A sub-plan is dispatchable when every entry in its
    `Depends on` is `[x]`. Execute it via the normal single-plan flow — its own
-   Preflight, stages, Red-Green loops, gates, and close-out. `Parallel: YES` sub-plans
-   with no repo/file overlap may run concurrently (separate sessions or worktrees), but
+   Preflight, stages, Red-Green loops, gates, and close-out. On an unchanged tree hash, or only code-free commits since, its
+   Preflight cites the previous sub-plan's plan-scope pass and runs no baseline
+   (`preflight-checks.md` § Baseline: once, and never on a proven tree). `Parallel: YES`
+   sub-plans with no repo/file overlap may run concurrently (separate sessions or worktrees), but
    the file-conflict rule applies at this level too: overlapping sub-plans run
    sequentially regardless of the graph. At each of the sub-plan's stage gates, a sub-plan's
    gate evaluator is also briefed with its master register Goal, beside the sub-plan's own
@@ -84,7 +86,8 @@ gate and surfaces only at the master close-out — the most expensive place to f
    sub-plan's close-out.
 5. **Master close-out.** When every register entry is `[x]` and every gate passed: run
    the deferred version bumps once across everything the sub-plans touched (all mirrors),
-   run the full suite, run the independent evaluator pass **that the master's tier calls
+   run the full suite (cited, not re-run, when a recorded pass names the tree), run the
+   independent evaluator pass **that the master's tier calls
    for** (*Which tier the master close-out runs at*), reconcile the review ledger (*The
    master close-out reconciles the review ledger plan-wide*), then append to the master:
    `**Completed:** YYYY-MM-DD — sub-plans: <list>`.

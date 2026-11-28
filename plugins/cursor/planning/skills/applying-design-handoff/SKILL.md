@@ -156,7 +156,12 @@ Apply the design in code, standard-components-first within each platform.
    and an agent returns only after its own background work has finished or been stopped,
    and says which.
 4. **Assets.** Copy/convert referenced assets into the stack's asset pipeline.
-5. **Verify it builds** with the project's build/check command before grading.
+5. **Verify it builds** with the project's build/check command before grading. Outside a
+   plan, a step's commit is verified by the suites of what it touched,
+   never the full suite after each step; the full suite runs once, after the last slice has
+   landed (`../planning-projects/references/test-scope-tiers.md` § Outside a plan, and proven
+   trees; one session that ran it 14 times took about 40 minutes). Driven by
+   `executing-plans`, the plan's tiers govern.
 
 See [references/playwright-capture.md](references/playwright-capture.md) for the render
 recipe (serve → viewport per breakpoint → wait for settle → screenshot → render the
