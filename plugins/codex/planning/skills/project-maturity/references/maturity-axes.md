@@ -550,7 +550,10 @@ tooling projects the axis is auto-`[N/A] ai-tool` and does not block.
 
 Tracks the presence and health of automated tests and continuous integration.
 A project without a test suite and CI is not ship-ready — even a small suite
-that runs on every push is sufficient. CI green on main and coverage thresholds
+that runs on pushes to the default branch and on pull requests is sufficient.
+One Linux workflow satisfies the axis: macOS/Windows jobs, extra matrix axes
+and scheduled runs are never required by it (a macOS minute bills ten Linux
+minutes). CI green on main and coverage thresholds
 are monitored via manual claims because auto-detecting those states would
 require live API calls, which are out of scope here.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.6.1 — 2026-12-01
+
+- **CI is a cost, not a checkbox.** The maturity Testing axis is satisfied by one Linux
+  workflow on default-branch pushes and pull requests; it never asks for macOS/Windows
+  jobs, extra matrix axes or schedules (a macOS minute bills ten Linux minutes). The test
+  scope reference says where CI runs instead of "every push".
+
 ## 2.6.0 — 2026-12-01
 
 - **The record audit reports what a task owes.** Finding 9 reads a ticked task's

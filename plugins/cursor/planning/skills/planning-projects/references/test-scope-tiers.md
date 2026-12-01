@@ -143,8 +143,8 @@ verified by what it changed, not by habit:
 | Tests only | the touched test files, plus the validators |
 | Code | the suites of the touched modules, plus the validators |
 
-The full suite belongs to CI, which runs it on every push: read its result instead of
-re-running it locally.
+The full suite belongs to CI, which runs it on pushes to the default branch and on pull
+requests: read its result instead of re-running it locally.
 
 **A tree that already passed a run is not run again.** Same tree hash, same result: no
 pre-tag rerun, no rerun on a detached clone, no repeat after a review that changed nothing,
