@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: 0f5a07c71444693463e23b03c68fbe05e0bdc32c478bfd4e27e0db2a9e0f345a
+  base_sha256: 5e3c856e052927ccc6c0a3b49bb9c19eac20cfa79f330b309f8c59a7df132828
 agents/architecture-researcher.md:
   base_sha256: a86aa8da79eddb2182f9a90fc0a87846a36e9ae432d2aa6f6803e0e002cc4090
 agents/claim-verifier.md:
@@ -35,7 +35,7 @@ skills/architecting-projects/SKILL.md:
 skills/brainstorming/SKILL.md:
   base_sha256: f28b9bd84399f7ea7776b9ad0dfc87c4cf5af4e653d26ec916b75f0545e90365
 skills/executing-plans/SKILL.md:
-  base_sha256: 600a47283fe0e21a96b5fe28552bf5c9a5a2b78c6261a2fb962c04ff4c0e2e36
+  base_sha256: 75239a5615f3deff353166e8eb55b2da92fd836c1c0659eacf8db5269cd204af
 skills/executing-plans/references/close-out.md:
   base_sha256: 5fa7403d82a9d616b092f20f9ce836d7236b5edea325da3b1b6c9a2194fbe847
 skills/executing-plans/references/dispatch.md:
@@ -61,7 +61,7 @@ skills/executing-plans/references/stage-gate.md:
 skills/executing-plans/references/task-execution.md:
   base_sha256: cffa3caf1c533bcf88b02dded5f7b0e7d8638a7fa326dab3e2802107efdf1dbd
 skills/executing-plans/scripts/plan-flip-audit.py:
-  base_sha256: b3ee0bf45e1e3aa2e6a219dd4f3bf47eea2cd81d4f8b6f8bffac0ff84811d18f
+  base_sha256: fbc13bc7e7f7b97b0d6456a209604309b9f9b648931d91ba6ed0da7c580a514a
   host_fact: 'The Cursor proof model of the hooks/git-ref-gate.sh fork (every claim, once per stage at the gate): findings 8 and 9 hold every claim of a ticked task to a record and skip the tasks of the stage still in flight, read through the hooks'' state reader, so the audit and the Cursor commit gate count the same set. It also carries unrecorded_gate(), which core has none of: the Cursor stop hook asks it whether a stage claimed done (stage-complete, closeout, or ticked gate boxes) lacks its Stage N green commit.'
   depends_on:
     hooks/plan_continue_classify.py: da899becc6b710ca5ea2c67d1e366710ae5cf4c66afd33f4e70b3485e4a9f949

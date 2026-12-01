@@ -479,7 +479,8 @@ write them.** The reasons behind all three: `references/task-execution.md`.
    a record only after watching that test pass, go RED under the break and the tree come
    back — `git add proof/` with the commit. Any other task goes from green to its commit.
    A requirement may be recorded — checkable → `prove-claim.py req`, else `prove-claim.py
-   deviation`; finding 9 only reports the rest. It runs on the host, **never on a device, VM
+   deviation`; finding 9 reports the rest of a task that owes a proof or has a
+   record. It runs on the host, **never on a device, VM
    or instrumented suite**: prove it against the host-side test guarding the same line, or
    record the device-only claim with `prove-claim.py deviation --claim`. Corollaries: enumerate the
    population **as a command, before patching**; **build fixtures from the requirement,
@@ -611,6 +612,9 @@ owed only to a Blocking fix** (`references/stage-gate.md` § Independent evaluat
 **gate failure**, and every **Important** leaves the gate **fixed** per the exit criterion,
 its class swept. **Brief it to audit the stage's behavioral claims as a set**: the stage
 view is where a claim that was true when written and false after a later task shows up.
+An Important fix closes on its fix-scope run: only a Critical fix re-dispatches the
+reviewer, over the fix diff (`references/stage-gate.md` § Independent evaluator for
+non-command checks).
 
 **Decisions-conformance check (gate criterion, not advisory).** Run it at the **final** stage
 gate and at close-out, over the plan's cumulative diff — not at every intermediate gate. A
@@ -620,6 +624,8 @@ raises it when it sees it. Two legal resolutions, and only two: **re-scope the c
 **record a deliberate supersede** (the `decisions` skill's `supersede` operation) and cite `Supersedes DEC-NNN — <why>`
 on the task. "The decision seems outdated" is not a third option. State **which IDs were
 checked against which parts of the diff** rather than asserting blanket conformance.
+The executor reads it itself; no agent is dispatched for it
+(`references/review-scope.md` § Conformance lines do not fund an evaluator).
 
 **Exit criterion — what "the gate passed" means.** This governs **every** gate pass, not only
 one reached by repairing a failure:

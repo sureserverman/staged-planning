@@ -59,10 +59,45 @@ def text_field(value):
     return isinstance(value, str) and bool(value.strip()) and len(value) <= 8192
 
 
+# Each operation's payload: (required, optional) top-level fields. The validators below
+# and plan-state.py's --help and examples read this one table, so they cannot disagree.
+PAYLOAD_FIELDS = {
+    'init': (('plan','source','scope'), ('budget','stage','task','task_desc')),
+    'show': ((), ()),
+    'transition': (('phase',), ('stage','task','task_desc','gate','qualification')),
+    'begin-round': (('gate_id',), ()),
+    'record-verification': (('gate_id','repair_revision','evidence','checks'), ()),
+    'complete-round': (('gate_id',), ()),
+    'authorize': (('source','scope'), ('budget',)),
+    'set-blocker': (('disposition','prevented_operation','evidence','dependency','remaining_work'),
+                    ('owner_source','cancelled','reason','handoff_id')),
+    'strategy-review': (('gate_id','checkpoint','observations','assessment','alternatives'), ()),
+    'migrate': (('source','scope'), ('legacy_evidence','legacy_blocker')),
+    'finish': (('evidence',), ()),
+    'recover': (('run_id','plan','source','scope','gate','rounds','round_evidence','last_known',
+                 'known_operation_ids','source_evidence','budget_source','gate_accounts'),
+                ('reservation_source','stage','task','task_desc','remaining_work')),
+    'resolve-recovery': (('source','scope','evidence'), ()),
+}
+
+
+def names(values, limit=12):
+    """A bounded, comma-separated list of caller-supplied names for a refusal message."""
+    shown = [str(v)[:64] for v in values[:limit]]
+    return ', '.join(shown) + (f' (+{len(values)-limit} more)' if len(values) > limit else '')
+
+
 def fields(payload, required, optional=()):
     need(isinstance(payload, dict), 'payload must be an object')
-    need(set(required) <= set(payload) <= set(required) | set(optional),
-         'missing or unknown payload fields')
+    missing = [f for f in required if f not in payload]
+    unknown = sorted(f for f in payload if f not in required and f not in optional)
+    parts = (['missing payload fields: '+names(missing)] if missing else []) + \
+            ([('unknown: ' if missing else 'unknown payload fields: ')+names(unknown)] if unknown else [])
+    need(not parts, '; '.join(parts))
+
+
+def operation_fields(payload, operation):
+    fields(payload, *PAYLOAD_FIELDS[operation])
 
 
 def gate_valid(gate):
@@ -74,13 +109,26 @@ def gate_valid(gate):
 
 
 def verification_valid(gate, receipt):
-    fields(receipt,('gate_id','repair_revision','evidence','checks'))
+    operation_fields(receipt,'record-verification')
     need(receipt['gate_id']==gate['id'] and receipt['repair_revision']==gate['repair_revision'],
          'verification belongs to another gate or repair revision','conflict')
-    need(text_field(receipt['evidence']) and isinstance(receipt['checks'],dict)
-         and set(receipt['checks'])==set(gate['checks'])
-         and all(v in ('passed','failed') for v in receipt['checks'].values()),
-         'verification needs original evidence and exact declared check coverage')
+    checks=receipt['checks'];problems=[]
+    if not text_field(receipt['evidence']):
+        problems.append('evidence is empty')
+    if not isinstance(checks,dict):
+        problems.append('checks must map each declared check to passed or failed')
+    else:
+        missing=[c for c in gate['checks'] if c not in checks]
+        extra=sorted(c for c in checks if c not in gate['checks'])
+        misread=[c for c,v in checks.items() if not isinstance(v,str) or v not in ('passed','failed')]
+        if missing:
+            problems.append('missing declared checks: '+names(missing))
+        if extra:
+            problems.append('undeclared checks: '+names(extra))
+        if misread:
+            problems.append('not passed or failed: '+names(misread))
+    need(not problems,'verification needs original evidence and exact declared check coverage: '
+         +'; '.join(problems))
 
 
 def blocker_valid(state):
@@ -465,7 +513,7 @@ def new_state(owner,payload):
 def transition(state,payload):
     need(state['disposition'] in ('working','repairing'),
          'resolve structured blocker before transitioning','conflict')
-    fields(payload,('phase',),('stage','task','task_desc','gate','qualification'))
+    operation_fields(payload,'transition')
     need(payload['phase'] in ('preflight','task','gate','closeout'), 'use structured blocker for stopping')
     if 'gate' in payload:
         gate_valid(payload['gate'])
@@ -556,7 +604,7 @@ def round_operation(state,operation,payload):
     need(gate is not None,'declare gate before round operations','conflict')
     need(payload.get('gate_id')==gate['id'],'round belongs to another gate','conflict')
     if operation=='begin-round':
-        fields(payload,('gate_id',))
+        operation_fields(payload,'begin-round')
         need(state['disposition'] in ('working','repairing'),'new round prevented by disposition','conflict')
         need(rounds['active'] is None,'one round already active','conflict')
         need(rounds['completed']<rounds['budget'],'new round exceeds recorded authority','budget_exhausted')
@@ -570,7 +618,7 @@ def round_operation(state,operation,payload):
             verification_valid(gate,payload)
             active['verification']={**payload,'worktree_digest':worktree_digest(state['owner'])}
         else:
-            fields(payload,('gate_id',))
+            operation_fields(payload,'complete-round')
             receipt=active['verification']
             need(receipt is not None,'active round has no verification','conflict')
             need(receipt['worktree_digest']==worktree_digest(state['owner']),
@@ -585,7 +633,7 @@ def round_operation(state,operation,payload):
 
 
 def authorize(state,payload):
-    fields(payload,('source','scope'),('budget',))
+    operation_fields(payload,'authorize')
     amendment=authority(payload)
     need(amendment['scope']==state['authorization']['scope'],
          'owner source applies to another scope','conflict')
@@ -605,8 +653,7 @@ def authorize(state,payload):
 
 
 def set_blocker(state,payload):
-    fields(payload,('disposition','prevented_operation','evidence','dependency','remaining_work'),
-           ('owner_source','cancelled','reason','handoff_id'))
+    operation_fields(payload,'set-blocker')
     disposition=payload['disposition']
     need(disposition in DISPOSITIONS and disposition!='complete',
          'use finish with close-out evidence for completion')
@@ -640,7 +687,7 @@ def set_blocker(state,payload):
 
 
 def migrate(owner,legacy,payload):
-    fields(payload,('source','scope'),('legacy_evidence','legacy_blocker'))
+    operation_fields(payload,'migrate')
     need(isinstance(legacy,dict) and 'schema_version' not in legacy, 'only readable legacy state migrates')
     ev=payload.get('legacy_evidence')
     if 'remediation_round' not in legacy:
@@ -710,9 +757,7 @@ def recover(owner,pointer,state,payload,operation_id):
     It starts blocked and names what it cannot know; it grants nothing."""
     need(state is None,'run has a snapshot; recovery never replaces one','conflict')
     need(pointer is not None,'no owned run to recover')
-    fields(payload,('run_id','plan','source','scope','gate','rounds','round_evidence','last_known',
-                    'known_operation_ids','source_evidence','budget_source','gate_accounts'),
-           ('reservation_source','stage','task','task_desc','remaining_work'))
+    operation_fields(payload,'recover')
     need(payload['run_id']==pointer['run_id'],'recovery names another run','conflict')
     only_pointer_to(owner,pointer['run_id'])
     counts=payload['rounds']
@@ -765,7 +810,7 @@ def recover(owner,pointer,state,payload,operation_id):
 
 
 def resolve_recovery(state,payload):
-    fields(payload,('source','scope','evidence'))
+    operation_fields(payload,'resolve-recovery')
     record=state.get('recovery')
     need(record is not None and record['resolution'] is None,'no unresolved recovery','conflict')
     need(authority(payload)['scope']==state['authorization']['scope'],
@@ -779,7 +824,7 @@ def resolve_recovery(state,payload):
 
 
 def strategy_valid(payload):
-    fields(payload,('gate_id','checkpoint','observations','assessment','alternatives'))
+    operation_fields(payload,'strategy-review')
     need(text_field(payload['gate_id']),'strategy gate identity required')
     checkpoint=payload['checkpoint']
     fields(checkpoint,('after_completed','source'))
@@ -875,7 +920,7 @@ def mutate(state,operation,payload):
     elif operation=='resolve-recovery':
         return resolve_recovery(state,payload)
     elif operation=='finish':
-        fields(payload,('evidence',))
+        operation_fields(payload,'finish')
         need(text_field(payload['evidence']) and state['rounds']['active'] is None,
              'finish needs close-out evidence and no active round','conflict')
         state['disposition']='complete';state['phase']='closeout'
@@ -906,7 +951,7 @@ def execute(repo,operation,payload,expected=None,operation_id=None):
     need(operation=='show' or owner['branch'] is not None,
          'detached HEAD owns no run: switch to a branch first')
     if operation=='show':
-        fields(payload,())
+        operation_fields(payload,'show')
         try:
             with own_directory(owner['root'],'.claude') as directory:
                 run=worktree_run(owner,directory)
@@ -956,14 +1001,14 @@ def execute(repo,operation,payload,expected=None,operation_id=None):
             if operation=='init' and state is not None and state.get('schema_version')==VERSION:
                 raise run_exists(state)
             revision=state.get('revision',0) if state else 0
-            need(revision==expected,'expected revision is stale','conflict')
+            need(revision==expected,f'expected revision is stale: the current revision is {revision}','conflict')
             if operation=='strategy-review' and payload=={}:
                 need(state is not None,'no active plan to assess')
                 return {'status':'ok','run_id':state['run_id'],'revision':revision,
                         **strategy_review(state,payload)}
             details={}
             if operation=='init':
-                fields(payload,('plan','source','scope'),('budget','stage','task','task_desc'))
+                operation_fields(payload,'init')
                 need(state is None,'run already exists','conflict')
                 if finished:
                     archive_run(owner,finished)

@@ -229,6 +229,25 @@ try:
     check(doc is not None and task_f(doc, 8) == [] and r.returncode in (0, 4),
           "a ticked task with no Proof: required field and no record draws no finding 8",
           (r.returncode, task_f(doc, 8), r.stderr[:300]))
+    check(doc is not None and task_f(doc, 9) == [] and 9 in doc.get("checks_run", [])
+          and r.returncode == 0,
+          "a ticked task that owes no proof and has no record: no finding 9",
+          (r.returncode, task_f(doc, 9), r.stderr[:300]))
+
+    # Records kept out of git: the audit says so once, as a note that sets no exit code.
+    plan, proj = rec_world("local-note", REC_PLAN.format(more="", gate=" "))
+    with open(os.path.join(proj, ".gitignore"), "a") as fh:
+        fh.write("proof/\n")
+    commit(proj, "ignore proof records")
+    add_code(proj)
+    prove(plan, proj)
+    commit(proj, "Stage 1 Task 1.1: twice")
+    r, doc = audit(plan, proj)
+    notes = [x for x in (doc or {}).get("notes", []) if "outside git" in x]
+    check(doc is not None and doc.get("findings") == [] and len(notes) == 1
+          and r.returncode == 0,
+          "proof kept local is a note, not a finding: exit 0 when nothing else is found",
+          (r.returncode, r.stdout[:600], r.stderr[:300]))
 
     two = REC_PLAN.format(more="; add is commutative", gate=" ")
     plan, proj = rec_world("unnamed-second", two)

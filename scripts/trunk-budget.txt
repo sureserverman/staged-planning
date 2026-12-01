@@ -78,7 +78,9 @@
 # Raised 58451 -> 58555 (2.5.0): Preflight's baseline bullet runs once, or is cited unrun when a recorded pass names this tree hash, and the calibration re-check may take a cited pass's seconds; the clause sits on the retention-marker line, where the executor ticks the check (one owner's master plan, 2026-11-27/28: 5 of 5 sub-plan baselines repeated the previous full pass on the same tree, 4 of 6 Preflights ran it twice).
 # Raised 58555 -> 58656 (2.5.0): Step 3.5's passed-tree bullet also stands across commits that changed no code (test-scope-tiers.md § A stage that changes no code); the bullet is read at the gate, where a pointer is the same as no rule (one owner's master plan, 2026-11-27/28: a 22-line docs sub-plan ran the full suite 4 times).
 # Raised 58656 -> 58816 (2.5.0): Step 3.5's regressions bullet runs no suite for a stage that changes no code, and the final gate's and the close-out phase's plan-scope pass is cited when only code-free commits followed a recorded pass; without the clause at those three lines they contradicted the passed-tree bullet (whole-diff review, 2.5.0).
-core/skills/executing-plans/SKILL.md 58816
+# Raised 58816 -> 58858 (2.6.0): rule 4a's finding-9 clause reads a task that owes a proof or has a record, as the record audit now does, the rule a proof follows (the 2026-11-30 audit counted about 410 advisory findings 8 and 9 over 335 audit runs, most on tasks that owed no proof).
+# Raised 58858 -> 59186 (2.6.0): Step 3.5's Tier-2 paragraph says an Important fix closes on its fix-scope run and only a Critical fix re-dispatches the reviewer, over the fix diff (stage-gate.md § Independent evaluator for non-command checks); its decisions-conformance paragraph says the executor reads it itself and dispatches no agent (review-scope.md § Conformance lines do not fund an evaluator). Both rules sat only in references: the 2026-11-30 audit of about 140 sessions counted 13 fix-diff re-reviews after Important-only findings and 18 dispatches to read conformance.
+core/skills/executing-plans/SKILL.md 59186
 
 # planning-projects.
 # planning-projects is read once per plan and almost every section fires on that
@@ -238,7 +240,9 @@ hosts/codex/overrides/skills/architecting-projects/SKILL.md 13632
 # Raised 68025 -> 68129 (2.5.0): as core/skills/executing-plans/SKILL.md.
 # Raised 68129 -> 68230 (2.5.0): as core/skills/executing-plans/SKILL.md.
 # Raised 68230 -> 68390 (2.5.0): as core/skills/executing-plans/SKILL.md.
-hosts/codex/overrides/skills/executing-plans/SKILL.md 68390
+# Raised 68390 -> 68432 (2.6.0): as core/skills/executing-plans/SKILL.md.
+# Raised 68432 -> 68760 (2.6.0): as core/skills/executing-plans/SKILL.md.
+hosts/codex/overrides/skills/executing-plans/SKILL.md 68760
 
 # Cursor and OpenCode overrides: whole-file host versions of core trunks, shipped in
 # those builds. Each ceiling is the trunk's measured size; the same ratchet applies.
@@ -275,7 +279,8 @@ hosts/cursor/overrides/skills/brainstorming/SKILL.md 5824
 # Raised 71170 -> 71274 (2.5.0): as core/skills/executing-plans/SKILL.md.
 # Raised 71274 -> 71375 (2.5.0): as core/skills/executing-plans/SKILL.md.
 # Raised 71375 -> 71535 (2.5.0): as core/skills/executing-plans/SKILL.md.
-hosts/cursor/overrides/skills/executing-plans/SKILL.md 71535
+# Raised 71535 -> 71863 (2.6.0): as core/skills/executing-plans/SKILL.md.
+hosts/cursor/overrides/skills/executing-plans/SKILL.md 71863
 hosts/cursor/overrides/skills/honest-gates/SKILL.md 15437
 # Lowered 39953 -> 39952 (1.0.3): "nine" Light items became "ten", as core.
 # Lowered 39952 -> 39944 (1.0.5): the Light list grew to eleven items; its pointer line was tightened.
@@ -318,4 +323,6 @@ hosts/opencode/overrides/skills/architecting-projects/SKILL.md 13492
 # Raised 65284 -> 65388 (2.5.0): as core/skills/executing-plans/SKILL.md.
 # Raised 65388 -> 65489 (2.5.0): as core/skills/executing-plans/SKILL.md.
 # Raised 65489 -> 65649 (2.5.0): as core/skills/executing-plans/SKILL.md.
-hosts/opencode/overrides/skills/executing-plans/SKILL.md 65649
+# Raised 65649 -> 65691 (2.6.0): as core/skills/executing-plans/SKILL.md.
+# Raised 65691 -> 66019 (2.6.0): as core/skills/executing-plans/SKILL.md.
+hosts/opencode/overrides/skills/executing-plans/SKILL.md 66019

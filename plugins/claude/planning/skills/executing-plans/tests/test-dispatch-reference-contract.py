@@ -12,7 +12,7 @@ not a skill of its own. What it pins:
      main-session re-run of each green task's test; the trailer check; the merge check.
   2. Gone from it: the common-mistakes table, the when-not-to-use list and any Sources
      heading. The file is at most 12000 bytes.
-  3. The trunk's reference map names the file, the trunk is no larger than 58816 bytes,
+  3. The trunk's reference map names the file, the trunk is no larger than 59186 bytes,
      and the old skill folder does not exist.
 
 (The old skill's name and the Sources heading are split in the code below: the plan's
@@ -35,7 +35,7 @@ MAX_REF_BYTES = 12000
 # pays for: 2.3.0 raised it for the literal prove-claim and plan-state calls, 2.4.0 for
 # the literal `owner-decision.py match --rule` call and its four events, 2.5.0 for the
 # baseline's citation of a recorded pass and the code-free clauses at the gate and close-out.
-MAX_TRUNK_BYTES = 58816
+MAX_TRUNK_BYTES = 59186
 # Three hosts ship a whole-file fork of the reference; the host-neutral part of the
 # contract binds each. Host facts (how the host spawns, its trailer wording, its notes)
 # cost up to 1500 B more. Absent from a built copy of this test.

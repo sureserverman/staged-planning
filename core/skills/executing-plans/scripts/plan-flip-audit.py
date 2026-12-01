@@ -41,9 +41,12 @@ that had not happened, or burn turns on one (10):
      `touched_blobs` and `witness_blobs`) is proof drift — `advisory` at every
      stage state: it is reported, never blocking. A committed file under proof/
      that is not a record is `advisory` too.
-  9. a ticked task with a requirement clause that has neither a valid
-     req-K.json nor a deviation-K.json record — `advisory`, always: requirement
-     accounting carries no blocking mandate until it is measured. Needs --repo.
+  9. a ticked task that owes a proof (`Proof: required`) or has a record, with a
+     requirement clause that has neither a valid req-K.json nor a
+     deviation-K.json record — `advisory`, always: requirement accounting carries
+     no blocking mandate until it is measured. Needs --repo. When proof/ is kept
+     out of git the audit says so once, as a `note:` line (JSON `notes`) that
+     never sets the exit code.
  10. a `Stage N gate remediation` (or `Stage N gate, remediation`) commit, dated
      on or after the plan's own date, whose Stage N gate has a `**Live check` line
      and whose message has no `fixture-sweep:` trailer — `advisory`, always (see
@@ -1632,6 +1635,9 @@ def scan_task_mutations(path, text, repo):
     so a task carrying only those is "legacy, unverified" (advisory): never
     clean, never blocking, and a plan executed before the tool stays visible
     without being re-run.
+
+    The list may also hold `{"note": <text>}` entries (proof/ kept out of git):
+    build() moves them to the document's `notes`, so a caller reads them there.
     """
     ev, proofs = task_commit_evidence(repo), proof_records(repo, path)
     if ev is None or proofs is None:
@@ -1663,10 +1669,10 @@ def scan_task_mutations(path, text, repo):
                             "Otherwise first confirm no plan in another folder owns it: "
                             "records kept local may exist nowhere else"})
     if proof_kept_local(repo, stem):
-        out.append({"finding": 8, "severity": "advisory", "file": str(path), "line": None,
-                    "text": f"{_prove_claim().PROOF_DIR}/{stem}/",
-                    "rule": f"proof records for {stem} are kept outside git: each is read from "
-                            "disk and bound to the commits naming its task in their subject"})
+        # A note, not a finding: it names the binding used and never sets the exit code.
+        out.append({"note": f"proof records for {stem} are kept outside git: each is read "
+                            "from disk and bound to the commits naming its task in their "
+                            "subject"})
     for b in task_blocks(text):
         if not b["line"]:
             continue
@@ -1729,7 +1735,10 @@ def scan_task_requirements(path, text, repo):
 
     Each requirement clause needs a valid `req-K.json` (a passing check, or a
     proven claim covering it) or a `deviation-K.json` (reported, advisory). A task
-    with no commit is finding 8's to report. Legacy `req:` lines alone: advisory.
+    with no commit is finding 8's to report. Only a task that owes a proof
+    (`Proof: required`) or has a record is read: a task without the field owes no
+    record, so its clauses are not reported, its legacy `req:` lines included. On
+    a task that is read, legacy `req:` lines alone are advisory.
     """
     ev, proofs = task_commit_evidence(repo), proof_records(repo, path)
     if ev is None or proofs is None:
@@ -1741,7 +1750,7 @@ def scan_task_requirements(path, text, repo):
         n = count_requirements(t["desc"])
         got = proofs.get(t["id"], {})
         commits, _muts, reqs = ev.get(t["id"], [0, 0, 0])
-        if n == 0 or (commits == 0 and not got):
+        if n == 0 or (commits == 0 and not got) or (not t.get("proof") and not got):
             continue
         open_, devs, legacy = [], [], []
         n_claims = count_claims(t["test"])
@@ -2508,6 +2517,7 @@ def build(args):
     # Finding 8 reads the PROJECT repo, where the task commits are. Only an
     # explicit --repo names it: a cwd guess could read some other repo's
     # history and report a clean bill for this plan.
+    notes = []
     if args.repo:
         root = project_root(args)
         top8 = gout(root, "rev-parse", "--show-toplevel")
@@ -2520,7 +2530,8 @@ def build(args):
                 not_run.append({"finding": n, "reason": f"{root} is not a git repository "
                                 f"with commits — finding {n} reads the task commits there"})
             else:
-                findings.extend(fs)
+                findings.extend(f for f in fs if "note" not in f)
+                notes.extend(f["note"] for f in fs if "note" in f)
                 checks_run = sorted(set(checks_run) | {n})
     else:
         for n in (8, 9, 10):
@@ -2533,6 +2544,7 @@ def build(args):
         "findings": findings,
         "checks_run": checks_run,
         "checks_not_run": not_run,
+        "notes": notes,
     }
     doc.update(coverage)
     return doc
@@ -2555,6 +2567,8 @@ def report(doc, args):
                     print(f"      evidence: {f['evidence']}")
         else:
             print(f"plan-flip-audit: no findings in {doc['plan']}")
+        for note in doc.get("notes", []):
+            print(f"  note: {note}")
         print(f"  checks run: {', '.join(str(c) for c in doc['checks_run'])}")
         if doc.get("baseline"):
             print(f"  range: {doc['since_note']} — "

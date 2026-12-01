@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -423,6 +424,153 @@ def stdin_cases(Case):
     return Stdin
 
 
+DOCUMENT_OPS = ('init', 'transition', 'begin-round', 'record-verification', 'complete-round',
+                'authorize', 'set-blocker', 'strategy-review', 'migrate', 'finish', 'recover',
+                'resolve-recovery')
+
+
+def help_cases(Case):
+    class Help(Case):
+        """An executor learns a call from the script it called: `<op> --help` prints the
+        payload's fields and a call that works, and a refusal names what to change."""
+
+        def help(self, *args):
+            p = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True,
+                               text=True, timeout=10, stdin=subprocess.DEVNULL)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            return p.stdout
+
+        def example(self, op):
+            line = [l for l in self.help(op, '--help').splitlines() if l.startswith('example: ')]
+            self.assertEqual(len(line), 1, op)
+            m = re.match(r"example: echo '(.*)' \| python3 \S+plan-state\.py " + re.escape(op)
+                         + r" --repo <repo> --expected-revision (\d+) --operation-id <id>$", line[0])
+            self.assertIsNotNone(m, line[0])
+            # The line is copied into a shell: it must split, and echo must get the JSON whole.
+            words = shlex.split(line[0][len('example: '):])
+            self.assertEqual(words[:2], ['echo', m.group(1)], line[0])
+            return json.loads(m.group(1))
+
+        def run_example(self, op, expected=None):
+            self.seq += 1
+            p = subprocess.run([sys.executable, str(SCRIPT), op, '--repo', str(self.repo),
+                                '--expected-revision', str(self.rev if expected is None else expected),
+                                '--operation-id', 'ex-'+str(self.seq)],
+                               input=json.dumps(self.example(op)), capture_output=True,
+                               text=True, timeout=10)
+            self.assertNotIn('Traceback', p.stderr)
+            value = json.loads(p.stdout)
+            if value['status'] == 'ok':
+                self.rev = value['revision']
+            return value
+
+        def test_each_help_names_its_required_fields(self):
+            """each operation's --help names its required fields and one complete call"""
+            sys.path.insert(0, str(SCRIPT.parent))
+            from plan_state import PAYLOAD_FIELDS
+            self.assertEqual(set(PAYLOAD_FIELDS), set(DOCUMENT_OPS) | {'show'})
+            listing = self.help('--help')
+            for op in DOCUMENT_OPS:
+                with self.subTest(op=op):
+                    required, optional = PAYLOAD_FIELDS[op]
+                    out = self.help(op, '--help')
+                    req = [l for l in out.splitlines() if l.startswith('required fields:')]
+                    opt = [l for l in out.splitlines() if l.startswith('optional fields:')]
+                    self.assertEqual(len(req), 1, out)
+                    self.assertEqual([f.strip() for f in req[0].split(':', 1)[1].split(',') if f.strip()]
+                                     if required else [], list(required))
+                    for f in optional:
+                        self.assertIn(f, opt[0])
+                    self.assertIn('example: ', out)
+                    self.assertIn(op, listing)
+                    for f in required:
+                        self.assertIn(f, listing)
+
+        def test_each_example_is_accepted(self):
+            """each example is accepted for its payload, run at the point it belongs"""
+            # The payload is what is checked. The printed --expected-revision is a placeholder
+            # (it is the last receipt's in a real run), so each call uses this run's revision.
+            # recover and resolve-recovery cannot be accepted in a scratch run (their evidence
+            # names real files and an owner review): they are checked to pass the field check.
+            self.assertEqual(self.run_example('init', 0)['status'], 'ok')
+            self.assertEqual(self.run_example('transition')['status'], 'ok')
+            self.call('transition', {'phase': 'gate', 'gate': {'id': 'stage-1',
+                      'repair_revision': '<commit>', 'checks': ['<check>']}})
+            self.assertEqual(self.run_example('authorize')['status'], 'ok')
+            for op in ('begin-round', 'record-verification', 'complete-round', 'strategy-review'):
+                with self.subTest(op=op):
+                    self.assertEqual(self.run_example(op)['status'], 'ok')
+            value = self.run_example('resolve-recovery')
+            self.assertNotIn('payload fields', value.get('message', ''))
+            self.assertEqual(self.run_example('set-blocker')['status'], 'ok')
+            self.assertEqual(self.run_example('finish')['status'], 'ok', 'finish after a blocker')
+
+        def test_each_example_is_accepted_finish_and_recovery(self):
+            """each example is accepted for its payload: finish, migrate and recover"""
+            self.init()
+            self.assertEqual(self.run_example('finish')['status'], 'ok')
+            other = Path(self.temp.name)/'legacy'
+            other.mkdir()
+            subprocess.run(['git', 'init', '-q', str(other)], check=True)
+            # The same .gitignore setUp writes, so a template pre-commit hook has nothing to add.
+            (other/'.gitignore').write_text((self.repo/'.gitignore').read_text())
+            subprocess.run(['git', '-C', str(other), 'add', '.gitignore'], check=True)
+            subprocess.run(['git', '-C', str(other), '-c', 'user.name=F', '-c',
+                            'user.email=f@example.invalid', 'commit', '-qm', 'f'], check=True)
+            (other/'.claude').mkdir()
+            (other/'.claude/plan-progress.json').write_text(json.dumps({'plan': 'p.md', 'phase': 'task'}))
+            self.repo, self.rev = other, 0
+            self.assertEqual(self.run_example('migrate', 0)['status'], 'ok')
+            (other/'.claude/plan-progress.json').unlink()
+            value = self.run_example('recover', 0)
+            self.assertNotEqual(value['status'], 'ok')
+            self.assertNotIn('payload fields', value['message'])
+
+        def test_help_reads_the_operation_not_an_option_value(self):
+            """--help prints the positional operation's fields, not an option value's"""
+            out = self.help('--operation-id', 'finish', 'set-blocker', '--help')
+            self.assertIn('required fields: disposition', out)
+
+        def test_stale_refusal_names_the_current_revision(self):
+            """a stale refusal names the current revision"""
+            self.init()
+            self.call('transition', {'phase': 'task', 'stage': 1})
+            value = self.call('transition', {'phase': 'task', 'stage': 1}, expected=1, status='conflict')
+            self.assertIn('expected revision is stale: the current revision is 2', value['message'])
+
+        def test_field_refusal_names_the_field(self):
+            """a field refusal names the field and ends with an example call"""
+            self.init()
+            self.seq += 1
+            p = subprocess.run([sys.executable, str(SCRIPT), 'transition', '--repo', str(self.repo),
+                                '--expected-revision', '1', '--operation-id', 'f-1'],
+                               input=json.dumps({'stage': 1, 'tsk': '1.1'}), capture_output=True,
+                               text=True, timeout=10)
+            value = json.loads(p.stdout)
+            self.assertEqual((p.returncode, value['status']), (3, 'state_error'))
+            self.assertIn('missing payload fields: phase; unknown: tsk', value['message'])
+            self.assertTrue(p.stderr.strip().splitlines()[-1].startswith('example: echo '), p.stderr)
+            value = self.call('set-blocker', {'disposition': 'waiting_external',
+                              'prevented_operation': 'x', 'evidence': 'y', 'remaining_work': []},
+                              status='state_error')
+            self.assertIn('missing payload fields: dependency', value['message'])
+            value = self.call('authorize', {'source': 'owner', 'scope': 'fixture', 'ceiling': 3},
+                              status='state_error')
+            self.assertIn('unknown payload fields: ceiling', value['message'])
+
+        def test_verification_refusal_names_the_check(self):
+            """a verification refusal names each check it lacks, adds or misreads"""
+            self.init(); self.gate()
+            self.call('begin-round', {'gate_id': 'stage-1'})
+            value = self.call('record-verification', {'gate_id': 'stage-1', 'repair_revision': 'sha-1',
+                              'evidence': 'ran', 'checks': {'task-test': 'ok', 'lint': 'passed'}},
+                              status='state_error')
+            for part in ('missing declared checks: review', 'undeclared checks: lint',
+                         'task-test'):
+                self.assertIn(part, value['message'])
+    return Help
+
+
 def suite(group):
     if group == 'contract':
         return unittest.defaultTestLoader.loadTestsFromTestCase(Contract)
@@ -431,7 +579,8 @@ def suite(group):
     if group == 'storage':
         return unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(c)
                                   for c in (Storage, ProjectionReaders, stdin_cases(Case),
-                                            stage_open_cases(Case), finished_run_cases(Case)))
+                                            stage_open_cases(Case), finished_run_cases(Case),
+                                            help_cases(Case)))
     if group == 'dispositions':
         return unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(c)
                                   for c in (Dispositions, handoff_id_cases(Case)))

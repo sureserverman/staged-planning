@@ -2209,6 +2209,13 @@ if doc is not None and not task_findings(doc, 8) and r.returncode in (0, 4) and 
 else:
     bad("an unmarked task must owe no proof record (red if every ticked task owes its first "
         "claim)", json.dumps(doc, indent=2)[:900] if doc else r.stderr)
+# Finding 9 follows the same rule: the task owes no proof and has no record, so its
+# requirement clause is not reported. Catches: finding 9 reading every ticked task.
+if doc is not None and not task_findings(doc, 9) and 9 in doc["checks_run"] and r.returncode == 0:
+    ok("a ticked task that owes no proof and has no record: no finding 9")
+else:
+    bad("a task that owes no proof and has no record must draw no finding 9 (red if finding 9 "
+        "reads every ticked task)", json.dumps(doc, indent=2)[:900] if doc else r.stderr)
 plan.write_text(REC_PLAN)
 r, doc = run_json(str(plan), "--repo", str(proj))
 f8 = task_findings(doc, 8) if doc else []
@@ -2298,12 +2305,19 @@ prove_task(plan, proj)
 commit(proj, env, "Stage 1 Task 1.1: twice")
 r, doc = run_json(str(plan), "--repo", str(proj))
 banner = [f for f in findings_of(doc, 8) if "outside git" in f.get("rule", "")] if doc else []
-if (len(banner) == 1 and banner[0]["severity"] == "advisory"
-        and "commits naming" in banner[0]["rule"]):
-    ok("local mode emits one advisory finding-8 line naming the binding it used")
+notes = [n for n in doc.get("notes", []) if "outside git" in n] if doc else []
+if (not banner and len(notes) == 1 and "commits naming" in notes[0] and not doc["findings"]
+        and r.returncode == 0):
+    ok("proof kept local is a note, not a finding: exit 0 when nothing else is found")
 else:
-    bad("local mode must report itself once, advisory (red if the binding is silent)",
-        json.dumps(doc, indent=2)[:900] if doc else r.stderr)
+    bad("local mode must say so once, as a note that sets no exit code (red if it is a "
+        "finding or is silent)", f"rc={r.returncode} " + (json.dumps(doc, indent=2)[:900] if doc else r.stderr))
+rt = run(str(plan), "--repo", str(proj))
+if rt.returncode == 0 and sum("  note: " in l and "outside git" in l for l in rt.stdout.splitlines()) == 1:
+    ok("the text report prints the local-mode note once, as a note line")
+else:
+    bad("the text report must print the note once as '  note: …' (red if notes are not "
+        "printed)", f"rc={rt.returncode}\n{rt.stdout[:600]}")
 
 # Catches: a valid claim deviation turned blocking by a later commit naming its task.
 # The newest commit's tree differs; the older one, which recorded it, matches.
@@ -2344,7 +2358,8 @@ data["red"]["exit"] = 0
 rp.write_text(json.dumps(data))
 r, doc = run_json(str(plan), "--repo", str(proj))
 if (doc is not None and not task_findings(doc, 8)
-        and not [f for f in findings_of(doc, 8) if "outside git" in f.get("rule", "")]):
+        and not [f for f in findings_of(doc, 8) if "outside git" in f.get("rule", "")]
+        and not [n for n in doc.get("notes", []) if "outside git" in n]):
     ok("tracked records stay in committed mode whatever an ignore file says")
 else:
     bad("tracked records must be read from HEAD, never disk (red if an ignore file "
@@ -2411,6 +2426,7 @@ rp.write_text(good)
 r, doc = run_json(str(plan), "--repo", str(proj))
 f8 = task_findings(doc, 8) if doc else []
 banner = [f for f in findings_of(doc, 8) if "outside git" in f.get("rule", "")] if doc else []
+banner += [n for n in doc.get("notes", []) if "outside git" in n] if doc else []
 if f8 and f8[0]["severity"] == "blocking" and not banner:
     ok("records committed at HEAD stay in committed mode after leaving the index")
 else:
@@ -2437,6 +2453,7 @@ subprocess.run(["git", "-C", str(proj), "commit", "-q", "-m",
 r, doc = run_json(str(plan), "--repo", str(proj))
 f8_12 = [f for f in findings_of(doc, 8) if f.get("text") == "Task 1.2"] if doc else []
 banner = [f for f in findings_of(doc, 8) if "outside git" in f.get("rule", "")] if doc else []
+banner += [n for n in doc.get("notes", []) if "outside git" in n] if doc else []
 if (not banner and f8_12 and f8_12[0]["severity"] == "blocking"
         and "no record" in f8_12[0]["rule"]):
     ok("one ignored record directory does not put a forgotten one in local mode")

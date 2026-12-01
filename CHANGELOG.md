@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.6.0 — 2026-12-01
+
+- **The record audit reports what a task owes.** Finding 9 reads a ticked task's
+  requirement clauses only when the task owes a proof (`Proof: required`) or has a record,
+  as finding 8 already did. The line saying proof records are kept outside git is now a
+  note (`  note: …`, JSON `notes`), not a finding, and never sets the exit code: a run
+  whose only advisories were these exits 0, not 4. Same in the Cursor fork. Measured on
+  about 140 sessions: these two made up about 410 advisory findings over 335 audit runs.
+- **`plan-state.py` answers with the call that works.** `<operation> --help` prints the
+  payload's required and optional fields and a complete example for every operation;
+  `--help` lists each operation with its required fields. One table holds the fields, read
+  by both the help and the validation. A stale call names the current revision; a field
+  refusal names each missing and unknown field and ends with `example:` on stderr; a
+  verification refusal names each declared check it lacks or adds and each value that is
+  not `passed` or `failed`. Status values, exit codes and accepted payloads are unchanged.
+  Measured: about 400 reads of plugin script source and 250 `--help` runs to learn a call.
+- **The trunk says who reads and when nobody re-reads.** Step 3.5 states that an Important
+  fix closes on its fix-scope run (only a Critical fix re-dispatches the reviewer, over the
+  fix diff), and that the executor reads decisions conformance itself, dispatching no agent.
+  Both rules were only in references: 13 re-reviews after Important-only findings and 18
+  conformance dispatches were counted.
+- New contract suite `test-redundancy-cuts-contract.py` pins both trunk rules in core and
+  every host copy.
+
 ## 2.5.0 — 2026-11-28
 
 - **A full test pass is cited, not repeated.** Preflight reads `git rev-parse HEAD^{tree}`
