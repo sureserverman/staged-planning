@@ -12,6 +12,8 @@
 #   bash scripts/run-tests.sh          run every suite, then every validator
 #   bash scripts/run-tests.sh --list   print discovered suite paths, run nothing
 #
+# In a git work tree, paths git ignores are dropped from discovery (see drop_ignored).
+#
 # --list prints suites only (the test-*.py / test-*.sh set). Validators are discovered
 # separately: they are checks over the tree rather than test suites, so counting them as
 # suites would make the discovery contract in
@@ -100,10 +102,49 @@ unsupported() {
     | sort
 }
 
+# Inside a git work tree, a path git ignores is not part of the tree: a local suite
+# under .claude/ (say) must not fail a run, nor be one, in a checkout that never held
+# it. A tracked file is never reported ignored, and an untracked one git does not ignore
+# is a new suite and still runs. Outside a work tree every path is kept.
+drop_ignored() {
+  local rc_file="$1" paths ignored rc
+  paths="$(cat)"
+  if [ -z "$paths" ] || ! git -C "$REPO" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    [ -z "$paths" ] || printf '%s\n' "$paths"
+    echo 0 > "$rc_file"
+    return
+  fi
+  # -z both ways: without it git C-quotes a non-ASCII path, which then matches nothing.
+  ignored="$(printf '%s\n' "$paths" | tr '\n' '\0' | git -C "$REPO" check-ignore -z --stdin \
+             | tr '\0' '\n'; exit "${PIPESTATUS[2]}")"
+  rc=$?
+  # check-ignore exits 1 when it ignores nothing; anything above 1 is an error.
+  [ "$rc" -le 1 ] && rc=0
+  if [ "$rc" -eq 0 ] && [ -n "$ignored" ]; then
+    # grep exits 1 when every path was dropped; 2 is an error and must fail the run,
+    # or an emptied scan would read as a clean one.
+    printf '%s\n' "$paths" | grep -vxF -f <(printf '%s\n' "$ignored")
+    [ "${PIPESTATUS[1]}" -le 1 ] || rc=2
+  elif [ "$rc" -eq 0 ]; then
+    printf '%s\n' "$paths"
+  fi
+  echo "$rc" > "$rc_file"
+}
+
 RC_DIR="$(mktemp -d)"
 trap 'rm -rf "$RC_DIR"' EXIT
-mapfile -t SUITES < <(discover "$RC_DIR/suites.rc")
-mapfile -t UNSUPPORTED < <(unsupported "$RC_DIR/unsupported.rc")
+mapfile -t SUITES < <(discover "$RC_DIR/suites.rc" | drop_ignored "$RC_DIR/suites-ignore.rc")
+mapfile -t UNSUPPORTED < <(unsupported "$RC_DIR/unsupported.rc" \
+                             | drop_ignored "$RC_DIR/unsupported-ignore.rc")
+
+for scan in suites-ignore unsupported-ignore; do
+  rc="$(cat "$RC_DIR/$scan.rc" 2>/dev/null || echo 1)"
+  if [ "$rc" != "0" ]; then
+    echo "FAIL: the git-ignore filter failed in the ${scan%-ignore} scan (exit $rc)." >&2
+    echo "The run cannot tell the tree's suites from local ones; refusing to report a pass." >&2
+    exit 1
+  fi
+done
 
 for scan in suites unsupported; do
   rc="$(cat "$RC_DIR/$scan.rc" 2>/dev/null || echo 1)"

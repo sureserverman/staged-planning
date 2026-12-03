@@ -134,6 +134,17 @@ ABANDONED_RE = re.compile(r"^\*\*Abandoned:\*\*\s*(.+)$", re.M)
 # at line start in both forms: a `Completed:` mid-sentence is prose.
 COMPLETED_RE = re.compile(r"^(?:##\s*)?\*{0,2}Completed:\*{0,2}\s*(.+)$", re.M)
 
+
+def completed_names_abandoned(text, number):
+    """A **Completed:** line in `text` names sub-plan `number` as abandoned.
+
+    `Sub-plan N abandoned` or `Sub-plan N was abandoned`: a master closing over an
+    abandoned sub-plan says so in its close-out line, so the list cannot read as
+    though that work was done. `Sub-plan 10` never answers for `Sub-plan 1`.
+    """
+    said = re.compile(rf"\bSub-plan\s+0*{int(number)}\s+(?:was\s+)?abandoned\b", re.I)
+    return any(said.search(m.group(1)) for m in COMPLETED_RE.finditer(text))
+
 # EVERY Status line, whatever follows the colon, including ones with no bracket. A
 # task written `- **Status:** done` matches neither regex above, so a plan with one
 # `[x]` task and one such line would read 1/1, every task done, with a whole task

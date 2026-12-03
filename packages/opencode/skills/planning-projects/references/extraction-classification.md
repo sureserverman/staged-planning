@@ -1,7 +1,7 @@
 # Extraction classification — `../SKILL.md`
 
 What each `../SKILL.md` section keeps in the trunk and where its elaboration lives.
-The trunk is **40309 B** across **35 headings**, of which 787 B is scaffolding
+The trunk is **40440 B** across **35 headings**, of which 787 B is scaffolding
 (frontmatter, title, and the preamble that precedes the first heading). Every `bytes`
 figure is re-taken by
 `python3 scripts/trunk-sections.py --all-levels core/skills/planning-projects/SKILL.md`;
@@ -70,7 +70,7 @@ this directory that holds what the trunk does not, or `—` where the section ha
 | 1238 | — | Phase 2 — Stage Breakdown | phase header plus the write-Outcomes-first rule (the product's user, failures that user can cause, none for a stage only later stages or tests consume, a `needs:` note on one the session cannot show), which binds every stage |
 | 198 | — | Phase 1 — Preflight | phase header |
 
-### rule+elaboration — 20 sections, 27948 B
+### rule+elaboration — 20 sections, 28079 B
 
 | bytes | elaboration | section | reason |
 |---|---|---|---|
@@ -87,7 +87,7 @@ this directory that holds what the trunk does not, or `—` where the section ha
 | 1429 | `research-scans.md` | Citing decisions on tasks | keeps the Honors/Supersedes citation forms, the required conformance gate and the own-words restatement; the reasoning is elaboration |
 | 1178 | `research-scans.md` | Workflow-spec scan | keeps the three declaration rules and be-explicit-about-which; the redesign paragraph is branch-taken |
 | 703 | `gate-authoring.md` | When a stage gate fails | keeps class-sampled-once and the do-not-restate deferral to executing-plans; the deferral detail is elaboration |
-| 1791 | `test-scope-tiers.md` | What a stage gate checks | keeps the five check kinds; the regressions bullet's scope policy is owned by test-scope-tiers.md |
+| 1922 | `test-scope-tiers.md` | What a stage gate checks | keeps the five check kinds; the regressions bullet's scope policy is owned by test-scope-tiers.md |
 | 571 | — | Status marking (per-task done-state) | keeps the exact `- **Status:** [ ]` form and the close-out line |
 | 653 | — | Phase 5 — Dispatch | keeps the mark-YES-when rule, stated once |
 | 590 | `research-scans.md` | Backlog scan | keeps fold-in-with-`Closes BL-NNN` and duplicate-is-a-planning-bug |

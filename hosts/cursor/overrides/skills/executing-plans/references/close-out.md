@@ -21,6 +21,12 @@ procedure. Work the steps in order.
    the seconds, and step 5's closing note carries it as a `**Full pass:**` line under the
    `**Completed:**` line: the next Preflight cites that line rather than running a baseline
    (`preflight-checks.md` § Baseline: once, and never on a proven tree).
+   **On the last sub-plan of a master — the one whose close-out leaves every other register
+   entry `[x]` — skip this pass:** the master close-out runs the one full
+   pass, after the bumps (`master-plans.md` step 5), over the same code plus the bumps. The
+   sub-plan's final gate runs its regressions at stage-scope for the same reason: a gate check
+   naming the plan-scope command is amended to the stage-scope command, its was-value kept,
+   citing this step. The close-out report says the pass was deferred, in this step's place.
 2. Run any integration / e2e tests the plan flagged.
 
 2a. **The tier's Tier-2 pass, if it lands here rather than at a gate.** At `light` the deep
@@ -148,6 +154,11 @@ procedure. Work the steps in order.
     Run `plan-state.py finish` (this file's last section) before any of it switches
     off or deletes the run's branch: the run is owned by its branch, and `finish` is
     refused from anywhere else.
+    On a sub-plan of a master, a branch deletion waits for the master close-out, and the
+    checkout stays on the sub-plan's branch until the successor resumes: a boundary
+    handoff's hold (this file's last section) is owned by the branch it is made on. A merge
+    that would switch the checkout off that branch waits for the master close-out too;
+    any merge runs only as this step's owner-decision match names it.
     With none listed, offer merge / finalize options (worktree cleanup, PR creation, branch
     merge). Do not merge without explicit confirmation; an owner decision `match` lists for
     the step is one.
@@ -241,3 +252,12 @@ itself before starting the new run, so never move state files by hand. Unowned l
 beside it, so the next plan's review claims are checked against a log of its own run. This applies to every close-out,
 blocked or clean — it is a `##` section rather than a trailing line because a line inside the
 blocked-gate section is one a reader working an unblocked plan never reaches.
+
+**A sub-plan of a master that hands off at its boundary still runs `finish` here.** A
+finished run cannot be held, so a handoff at its boundary (`master-plans.md` step 2) holds
+a fresh run: when the next sub-plan runs in this repository, `init` its run with the original
+owner source and scope, then `set-blocker` it with disposition handoff, and the successor
+resumes that run. When it runs in another repository there is nothing to hold here: this host
+ships no handoff envelope, so the successor's own `init` there starts its run. That `init`
+archives the finished run into `.claude/plan-state-archive/`. Holding the finished run instead is refused ("terminal
+run cannot be mutated").

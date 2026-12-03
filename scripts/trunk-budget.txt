@@ -45,7 +45,8 @@
 #     existing plan;
 #   - Step 3.0 opens a stage only when its Depends-on gates are fully [x]
 #     (`plan-progress.py --stage-order-check --stage <N>`);
-#   - the record audit runs at every stage gate, with its exit codes;
+#   - the record audit runs at every stage gate, with its exit codes and one `--repo`
+#     per repository the stage's tasks commit in;
 #   - an unread redesign's owed review is not a remediation round;
 #   - the owned execution-state protocol: plan-state.py is the only state writer, each
 #     operation is called at its transition (`init` at Preflight), `budget_exhausted`
@@ -80,7 +81,9 @@
 # Raised 58656 -> 58816 (2.5.0): Step 3.5's regressions bullet runs no suite for a stage that changes no code, and the final gate's and the close-out phase's plan-scope pass is cited when only code-free commits followed a recorded pass; without the clause at those three lines they contradicted the passed-tree bullet (whole-diff review, 2.5.0).
 # Raised 58816 -> 58858 (2.6.0): rule 4a's finding-9 clause reads a task that owes a proof or has a record, as the record audit now does, the rule a proof follows (the 2026-11-30 audit counted about 410 advisory findings 8 and 9 over 335 audit runs, most on tasks that owed no proof).
 # Raised 58858 -> 59186 (2.6.0): Step 3.5's Tier-2 paragraph says an Important fix closes on its fix-scope run and only a Critical fix re-dispatches the reviewer, over the fix diff (stage-gate.md § Independent evaluator for non-command checks); its decisions-conformance paragraph says the executor reads it itself and dispatches no agent (review-scope.md § Conformance lines do not fund an evaluator). Both rules sat only in references: the 2026-11-30 audit of about 140 sessions counted 13 fix-diff re-reviews after Important-only findings and 18 dispatches to read conformance.
-core/skills/executing-plans/SKILL.md 59186
+# Raised 59186 -> 59393 (2.7.0): the final gate's line and the close-out phase's line say a master's last sub-plan defers its plan-scope pass to the master close-out, which runs it after the bumps (close-out.md step 1). The final gate reads this line before close-out.md is opened, so a pointer there arrives after the pass has run (Stage 2 Tier-2 review, 2.7.0).
+# Raised 59393 -> 59463 (2.7.0): the record-audit line says to pass one more `--repo` per further repository the stage's tasks commit in. The gate runs the command as written here, so a stage committing in two repositories reads as a bulk flip unless this line names the second.
+core/skills/executing-plans/SKILL.md 59463
 
 # planning-projects.
 # planning-projects is read once per plan and almost every section fires on that
@@ -136,7 +139,8 @@ core/skills/executing-plans/SKILL.md 59186
 # Raised 40167 -> 40309 (2.4.0): Phase 2 — an Outcome the session cannot show ends with a
 #   `*(needs: …)*` note; it binds as each stage's Outcomes are written, and the checklist and
 #   catalog cite § Phase 2 for it (Stage 3 demo: no trunk stated it).
-core/skills/planning-projects/SKILL.md 40309
+# Raised 40309 -> 40440 (2.7.0): the regressions bullet says a master's last sub-plan's final gate stays at stage-scope, because the master close-out runs the full pass after the bumps; the planner writes that gate from this line (Stage 2 Tier-2 review, 2.7.0).
+core/skills/planning-projects/SKILL.md 40440
 
 # honest-gates.
 # Its rules are WRITE-TIME disciplines: each has to be in front of whoever is writing
@@ -181,7 +185,8 @@ core/skills/applying-design-handoff/SKILL.md 16081
 # silently loses an axis.
 # Lowered 13995 -> 13664 (1.2.0): § get runs scripts/maturity-get.py instead of a hand-parsing procedure; § Hard rules says the script, not the skill, aggregates; § get lists every exit-2 case.
 # Raised 13664 -> 13766 (1.2.0): § get says to reply with the script's stdout verbatim; "print its output" let a session answer with a summary table (close-out demo M2).
-core/skills/project-maturity/SKILL.md 13766
+# Raised 13766 -> 13958 (2.7.0): § get's contract names minimum_met, missing and na_not_accepted, since get now holds each axis to its minimum (a file short of LICENSE read ship-ready).
+core/skills/project-maturity/SKILL.md 13958
 
 # brainstorming.
 # The ceiling pays for a pointer at the records-home resolver's contract (not a copy
@@ -242,7 +247,9 @@ hosts/codex/overrides/skills/architecting-projects/SKILL.md 13632
 # Raised 68230 -> 68390 (2.5.0): as core/skills/executing-plans/SKILL.md.
 # Raised 68390 -> 68432 (2.6.0): as core/skills/executing-plans/SKILL.md.
 # Raised 68432 -> 68760 (2.6.0): as core/skills/executing-plans/SKILL.md.
-hosts/codex/overrides/skills/executing-plans/SKILL.md 68760
+# Raised 68760 -> 68967 (2.7.0): as core/skills/executing-plans/SKILL.md.
+# Raised 68967 -> 69037 (2.7.0): as core/skills/executing-plans/SKILL.md.
+hosts/codex/overrides/skills/executing-plans/SKILL.md 69037
 
 # Cursor and OpenCode overrides: whole-file host versions of core trunks, shipped in
 # those builds. Each ceiling is the trunk's measured size; the same ratchet applies.
@@ -280,7 +287,9 @@ hosts/cursor/overrides/skills/brainstorming/SKILL.md 5824
 # Raised 71274 -> 71375 (2.5.0): as core/skills/executing-plans/SKILL.md.
 # Raised 71375 -> 71535 (2.5.0): as core/skills/executing-plans/SKILL.md.
 # Raised 71535 -> 71863 (2.6.0): as core/skills/executing-plans/SKILL.md.
-hosts/cursor/overrides/skills/executing-plans/SKILL.md 71863
+# Raised 71863 -> 72070 (2.7.0): as core/skills/executing-plans/SKILL.md.
+# Raised 72070 -> 72140 (2.7.0): as core/skills/executing-plans/SKILL.md.
+hosts/cursor/overrides/skills/executing-plans/SKILL.md 72140
 hosts/cursor/overrides/skills/honest-gates/SKILL.md 15437
 # Lowered 39953 -> 39952 (1.0.3): "nine" Light items became "ten", as core.
 # Lowered 39952 -> 39944 (1.0.5): the Light list grew to eleven items; its pointer line was tightened.
@@ -292,10 +301,12 @@ hosts/cursor/overrides/skills/honest-gates/SKILL.md 15437
 # Raised 40194 -> 40334 (2.3.0): Phase 2's Outcomes rule, as core.
 # Raised 40334 -> 40680 (2.4.0): the checklist's sixth item (--authoring) and the dry-run.md map row, as core.
 # Raised 40680 -> 40822 (2.4.0): Phase 2's needs: note, as core.
-hosts/cursor/overrides/skills/planning-projects/SKILL.md 40822
+# Raised 40822 -> 40953 (2.7.0): as core/skills/planning-projects/SKILL.md.
+hosts/cursor/overrides/skills/planning-projects/SKILL.md 40953
 # Lowered 14437 -> 14275 (1.2.0): as core/skills/project-maturity/SKILL.md.
 # Raised 14275 -> 14377 (1.2.0): as core/skills/project-maturity/SKILL.md.
-hosts/cursor/overrides/skills/project-maturity/SKILL.md 14377
+# Raised 14377 -> 14569 (2.7.0): as core/skills/project-maturity/SKILL.md.
+hosts/cursor/overrides/skills/project-maturity/SKILL.md 14569
 # Raised 17317 -> 17632 (1.2.0): as core/skills/applying-design-handoff/SKILL.md.
 # Lowered 17632 -> 16997 (2.0.0): its Sources section moved to docs/sources.md.
 # Lowered 16997 -> 16894 (2.0.0): its pointers name executing-plans' dispatch reference and routing table.
@@ -325,4 +336,6 @@ hosts/opencode/overrides/skills/architecting-projects/SKILL.md 13492
 # Raised 65489 -> 65649 (2.5.0): as core/skills/executing-plans/SKILL.md.
 # Raised 65649 -> 65691 (2.6.0): as core/skills/executing-plans/SKILL.md.
 # Raised 65691 -> 66019 (2.6.0): as core/skills/executing-plans/SKILL.md.
-hosts/opencode/overrides/skills/executing-plans/SKILL.md 66019
+# Raised 66019 -> 66226 (2.7.0): as core/skills/executing-plans/SKILL.md.
+# Raised 66226 -> 66296 (2.7.0): as core/skills/executing-plans/SKILL.md.
+hosts/opencode/overrides/skills/executing-plans/SKILL.md 66296

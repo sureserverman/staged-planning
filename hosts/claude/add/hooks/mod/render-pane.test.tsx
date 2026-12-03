@@ -105,7 +105,6 @@ test('the pane draws the master, the plan, both stage headers with gates, and ev
     expect(text).toContain('0/2')
     for (const id of ['1.1', '1.2', '2.1', '2.2', '2.3']) expect(text).toContain(id)
     expect(text).toMatch(/▶[^\n]*2\.3/)
-    expect(text).toContain('↻1/2')
     await ui.unmount()
   }
 })
@@ -196,6 +195,66 @@ test('a remediation round already in the tail is not repeated on its own line', 
     const ui = await $.ui.mount({ ...pane(), surface })
     const text = await shown(ui)
     expect(text.split('↻1/2').length - 1).toBe(1)
+    await ui.unmount()
+  }
+})
+
+// Catches: the last gate's recorded round drawn after the run moved on, so the pane
+// reads as if the stage now in progress were still in remediation.
+test("remediation is hidden once the next stage's task phase opens", async ($, on) => {
+  const next = [group({ name: 'fixture-plan', role: 'pinned', phase: 'task', stage: 3, task: '3.1', gate_id: 'stage-2', remediation_round: 1, remediation_budget: 2, tail: '· S3/3 ▶ 3.1' })]
+  const w = world(on, () => ran(JSON.stringify({ groups: next, detail: DETAIL })))
+  await seed($ as never, w.clock)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...pane(), surface })
+    expect(await shown(ui)).not.toContain('↻')
+    await ui.unmount()
+  }
+})
+
+test('a recorded round shows on its own line while its gate is open', async ($, on) => {
+  const gate = [group({ name: 'fixture-plan', role: 'pinned', phase: 'gate', task: null, gate_id: 'stage-2', remediation_round: 1, remediation_budget: 2, tail: '· S2/2 ◆ S2 gate' })]
+  const w = world(on, () => ran(JSON.stringify({ groups: gate, detail: DETAIL })))
+  await seed($ as never, w.clock)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...pane(), surface })
+    expect(await shown(ui)).toContain('remediation ↻1/2')
+    await ui.unmount()
+  }
+})
+
+// Catches: a run rebuilt from a lost snapshot drawn like any other in the pane.
+const recoveredRun = (recovered: boolean) =>
+  [group({ name: 'fixture-plan', role: 'pinned', phase: 'task', stage: 2, task: '2.3', recovered, tail: '· S2/2 ▶ 2.3' })]
+
+test('the pane marks a recovered run', async ($, on) => {
+  const w = world(on, () => ran(JSON.stringify({ groups: recoveredRun(true), detail: DETAIL })))
+  await seed($ as never, w.clock)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...pane(), surface })
+    expect(await shown(ui)).toMatch(/fixture-plan[^\n]*⚠ recovered/)
+    await ui.unmount()
+  }
+})
+
+// The script puts the marker in the tail too: the pane must not draw it twice.
+test('a recovered run whose tail carries the marker shows it once', async ($, on) => {
+  const rows = [group({ name: 'fixture-plan', role: 'pinned', phase: 'task', stage: 2, task: '2.3', recovered: true, tail: '· S2/2 ▶ 2.3 ⚠ recovered' })]
+  const w = world(on, () => ran(JSON.stringify({ groups: rows, detail: DETAIL })))
+  await seed($ as never, w.clock)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...pane(), surface })
+    expect((await shown(ui)).split('⚠ recovered').length - 1).toBe(1)
+    await ui.unmount()
+  }
+})
+
+test('the pane does not mark a run with no recovery', async ($, on) => {
+  const w = world(on, () => ran(JSON.stringify({ groups: recoveredRun(false), detail: DETAIL })))
+  await seed($ as never, w.clock)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...pane(), surface })
+    expect(await shown(ui)).not.toContain('⚠ recovered')
     await ui.unmount()
   }
 })

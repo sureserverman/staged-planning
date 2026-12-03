@@ -108,8 +108,9 @@ the one fresh run among the repo's other worktrees (read as the hooks read them)
 two or more there mark none current, this worktree's stale run included, and each plan
 shows as an ordinary row; else this worktree's stale run, with `(stale Nh)`. A run elsewhere that is stale, finished, unreadable,
 or in a worktree whose folder is gone does not compete. From a linked worktree, where a
-records resolver manages the repo, the records home is resolved for the main worktree's path,
-so the same plans show from every worktree; in-tree records stay each checkout's own `docs/`.
+records resolver manages the repo, the records home is resolved for the main worktree's path
+(`lib/records_home.py` does this for every caller, not only the display), so the same plans
+show from every worktree; in-tree records stay each checkout's own `docs/`.
 
 **Markers the bar can append**, so an operator who sees one has somewhere to read:
 
@@ -121,6 +122,7 @@ so the same plans show from every worktree; in-tree records stay each checkout's
 | `⊘ STAGE ORDER` | this file's `stage` depends (its `**Depends on:**` line) on a stage whose gate is not fully `[x]` — an open `[ ]` or a blocked `[~]`. The stage opened too early; `python3 <planning-plugin>/skills/executing-plans/scripts/plan-progress.py --stage-order-check`, run from the repo root, exits 2 on the same condition, with its `FAIL:` reason printed. An exit 2 without one is a **BROKEN INVOCATION** (Python exits 2 when it cannot open the file), not a result. |
 | `◌ close-out pending` | a plan that is not the current row has every task done and no **Completed:** or **Abandoned:** line, and no gate check blocked. Dim. The current row never carries it: its phase already says where the run is. |
 | `↻N/M` | a gate being re-run after a failure; see `remediation_round`. |
+| `⚠ recovered` | the run was rebuilt after its snapshot was lost: its `recovery` record names history (receipts, verifications, …) that no recovery brings back, so what the run did before the loss cannot be proven from the state. It stays for the life of the run, also after the owner resolves the recovery: resolving it does not bring the history back. `--json` says `recovered: true`. |
 | `⏸ HANDOFF` | the executor stopped on purpose at a stage gate because a stop rule fired (on Cursor, rule 5's dated wait). Followed by `reason`. Not a failure: the next session resumes from the plan's `**RESUME HERE (<date>):**` block. |
 
 **One front end draws it on Cursor: the status-line bar.** The band over the prompt and the

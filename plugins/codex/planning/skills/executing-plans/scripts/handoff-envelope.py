@@ -17,6 +17,8 @@ Subcommands, each with `--root <repo>`:
     verify           exit 0 when the handoff checks out, else print a failure code, exit 3
     request-pending  exit 0 when request.json asks this managed session to hand off, else 1
     finished         answer a v2 request after verified terminal workflow close-out
+    release-claim    run by a person: remove .<id>.claim when it holds no outcome and none
+                     exists (--id); exit 1 with the reason otherwise
 
 Legacy protocol, version 1. Its envelopes have exactly these keys:
 
@@ -53,9 +55,11 @@ starts no process.
 
 One outcome per handoff. `accept` and `fail` first claim the id by linking
 handoffs/.<id>.claim to a temp file holding the whole outcome, so the claim appears
-complete or not at all. When it exists — this id was already accepted or failed, by this
-session or another — a writer asking for any other outcome prints `refused` to stderr and
-exits 1. So two runs given one id cannot both own the plan, and a late `fail` cannot overwrite
+complete or not at all. When it exists and holds an outcome — this id was already accepted
+or failed, by this session or another — a writer asking for any other outcome prints
+`refused` to stderr with that reason and exits 1. A claim holding none (empty, partial,
+foreign) refuses too, naming itself and `release-claim`; an OS error refuses naming its
+errno and path. So two runs given one id cannot both own the plan, and a late `fail` cannot overwrite
 an `accepted`. A writer killed after claiming left its outcome in the claim. The next writer
 to reach it publishes those bytes, so the reader learns the outcome, and succeeds only if it
 asked for that same outcome. A claim whose envelope then
@@ -102,8 +106,8 @@ line; so prose that merely mentions the block, an indented copy, and a demoted
 `**Earlier RESUME HERE` are not blocks. Lines inside a ``` or ~~~ fence are never a
 block start: a quoted template is an example. A block runs to the next block start,
 the next markdown heading, or end of file. Within it the first `handoff_id:`, `cwd:`
-and `branch:` fields are read wherever they sit on a line (the template puts `plan:`,
-`cwd:` and `branch:` on one line), skipping the `reason:` line, which quotes a verdict
+and `branch:` fields are read wherever they sit on a line (an older template put `plan:`,
+`cwd:` and `branch:` on one line; the v2 checkpoint reads each only at a line start), skipping the `reason:` line, which quotes a verdict
 or a gate check verbatim and may contain either word; the value is the next
 whitespace-free token with backticks stripped, so list markers, backticks and a
 trailing `(at abc1234)` note are tolerated. A path containing spaces is not supported.
@@ -474,30 +478,77 @@ def _finish_claim(hfd, claim, body):
     return _same_outcome(raw, body) and _same_outcome(_read_regular(hfd, target), body)
 
 
-def write_handoff_file(root, name, body, claim=None, exclusive=False):
+OUTCOME_EXISTS = "an outcome for this id already exists"
+CLAIM_UNREADABLE = "a claim for this id cannot be read"
+
+
+def _refusal(exc, root, where):
+    """An exception as a reason a person can act on: the OS error, its errno and the path.
+    `where` is the directory the failing call was relative to, None before the root opened."""
+    if isinstance(exc, OSError) and exc.errno is not None:
+        name = exc.filename
+        if name is None:
+            path = where or os.path.abspath(root)
+        elif where is None:
+            path = os.path.abspath(os.fsdecode(name))
+        else:
+            path = os.path.join(where, os.fsdecode(name))
+        return f"{exc.strerror or os.strerror(exc.errno)} (errno {exc.errno}): {path}"
+    return f"{type(exc).__name__}: {exc}"
+
+
+def _outcome_present(hfd, handoff_id):
+    """Whether an outcome envelope exists for the id. Raises OSError when that cannot be
+    told, so the refusal names the error rather than claiming an outcome."""
+    for suffix in ("accepted", "failed"):
+        try:
+            os.stat(f"{handoff_id}.{suffix}.json", dir_fd=hfd, follow_symlinks=False)
+            return True
+        except FileNotFoundError:
+            continue
+    return False
+
+
+def write_handoff_file(root, name, body, claim=None, exclusive=False, why=None):
     """Write `body` (bytes) to <root>/.claude/handoffs/<name>, first making sure
     handoffs/.gitignore is exactly `*`. With `claim`, first link that file to a temp holding
     `body`, and refuse when it exists, after publishing any outcome a killed writer left in
     it. Returns whether this writer's outcome stands; never raises. A claim goes away again
-    only when no outcome reached `name`."""
-    fds = []
+    only when no outcome reached `name`. On a refusal, the reason is appended to `why`:
+    the OS error with its errno and path, OUTCOME_EXISTS, or a claim that cannot be read."""
+    fds, where = [], None
+
+    def refuse(reason):
+        if why is not None:
+            why.append(reason)
+        return False
+
     try:
         if len(body) > MAX_READ_BYTES:
-            return False
+            return refuse(f"the envelope is {len(body)} bytes, over the {MAX_READ_BYTES}-byte limit")
         fds.append(os.open(root, os.O_RDONLY | os.O_DIRECTORY))
+        where = os.path.abspath(root)
         fds.append(_open_owned_dir(CLAUDE_DIR, fds[-1]))
+        where = os.path.join(where, CLAUDE_DIR)
         fds.append(_open_owned_dir(HANDOFF_DIR, fds[-1]))
+        where = os.path.join(where, HANDOFF_DIR)
         if not _gitignore_ok(fds[-1]):
             _replace_at(fds[-1], GITIGNORE, GITIGNORE_BODY)
         if claim is not None:
             try:
                 _replace_at(fds[-1], claim, body, exclusive=True)
             except FileExistsError:
-                return _finish_claim(fds[-1], claim, body)
+                if _finish_claim(fds[-1], claim, body):
+                    return True
+                if _outcome_present(fds[-1], claim[1:-len(".claim")]):
+                    return refuse(OUTCOME_EXISTS)
+                return refuse(f"{CLAIM_UNREADABLE}: {os.path.join(where, claim)}")
         try:
             _replace_at(fds[-1], name, body, exclusive=exclusive or claim is not None)
         except BaseException as exc:
             if claim is None:
+                if isinstance(exc, FileExistsError):   # its filename is the temp, not `name`
+                    return refuse(f"it already exists: {os.path.join(where, name)}")
                 raise
             try:
                 stands = _read_regular(fds[-1], name)
@@ -511,10 +562,49 @@ def write_handoff_file(root, name, body, claim=None, exclusive=False):
                 raise exc
             if not isinstance(exc, Exception):
                 raise
-            return _same_outcome(stands, body)
+            return _same_outcome(stands, body) or refuse(OUTCOME_EXISTS)
         return True
-    except Exception:
-        return False
+    except Exception as exc:
+        return refuse(_refusal(exc, root, where))
+    finally:
+        _close_all(fds)
+
+
+def release_claim(root, handoff_id):
+    """(exit code, message): remove <root>/.claude/handoffs/.<id>.claim when no outcome
+    exists for the id and the claim holds none a writer could publish (empty, partial,
+    malformed or foreign). Run only by a person, when a refusal names it; nothing calls it."""
+    claim = f".{handoff_id}.claim"
+    fds, where = [], None
+    try:
+        fds.append(os.open(root, os.O_RDONLY | os.O_DIRECTORY))
+        where = os.path.abspath(root)
+        for part in (CLAUDE_DIR, HANDOFF_DIR):   # never created here, unlike _open_owned_dir
+            fds.append(os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1]))
+            if os.fstat(fds[-1]).st_uid != os.getuid():
+                return 1, f"refused: {part} under {where} is not owned by this user"
+            where = os.path.join(where, part)
+        hfd = fds[-1]
+        path = os.path.join(where, claim)
+        if _outcome_present(hfd, handoff_id):
+            return 1, f"refused: an outcome exists for {handoff_id}; its claim stays: {path}"
+        try:
+            raw = _read_regular(hfd, claim)
+        except FileNotFoundError:
+            return 1, f"refused: no claim for {handoff_id}: {path}"
+        except OSError as exc:
+            if exc.errno != errno.ELOOP:
+                raise
+            raw = b""                   # a link at the claim's name holds no outcome
+        fields = _outcome_fields(raw)
+        events = {EVENTS[cmd][0] for cmd in ("accept", "fail")}
+        if fields is not None and fields.get("handoff_id") == handoff_id and fields.get("event") in events:
+            return 1, (f"refused: the claim holds an outcome; the next accept or fail "
+                       f"publishes it: {path}")
+        os.unlink(claim, dir_fd=hfd)
+        return 0, path
+    except OSError as exc:
+        return 1, f"refused: {_refusal(exc, root, where)}"
     finally:
         _close_all(fds)
 
@@ -697,6 +787,11 @@ def main(argv=None):
                        example=f"{h} finished --root <repo> --plan <plan>")
     p.add_argument("--root", required=True)
     p.add_argument("--plan", required=True)
+    p = sub.add_parser("release-claim",
+                       help="run by a person: remove a claim that holds no outcome",
+                       example=f"{h} release-claim --root <repo> --id h-0123456789abcdef0123")
+    p.add_argument("--root", required=True)
+    p.add_argument("--id", "--handoff-id", dest="handoff_id", required=True, type=handoff_id_arg)
     p = sub.add_parser("request-pending", help="exit 0 when a handoff is requested of us",
                        example=f"{h} request-pending --root <repo>")
     p.add_argument("--root", required=True)
@@ -715,6 +810,10 @@ def main(argv=None):
     if args.cmd == "new-id":
         print(new_id())
         return 0
+    if args.cmd == "release-claim":
+        code, message = release_claim(args.root, args.handoff_id)
+        print(message, file=sys.stdout if code == 0 else sys.stderr)
+        return code
     if args.cmd == "request-pending":
         return 0 if request_pending(args.root, os.environ) else 1
     if args.cmd == "plan":
@@ -797,10 +896,16 @@ def main(argv=None):
         from handoff_v2 import size_refusal
         print(size_refusal(name, len(raw), MAX_READ_BYTES), file=sys.stderr)
         return 1
-    if not write_handoff_file(source, name, raw, claim):
-        print(f"refused: could not write {name} under {source}/.claude/handoffs"
-              + (" (this handoff was already accepted or failed)" if claim else ""),
+    why = []
+    if not write_handoff_file(source, name, raw, claim, why=why):
+        reason = why[0] if why else "unknown"
+        print(f"refused: could not write {name} under {source}/.claude/handoffs: {reason}",
               file=sys.stderr)
+        if reason == OUTCOME_EXISTS:
+            print("(this handoff was already accepted or failed)", file=sys.stderr)
+        elif reason.startswith(CLAIM_UNREADABLE):
+            print(f"the owner may run, once its writer is gone: handoff-envelope.py release-claim"
+                  f" --root {shlex.quote(source)} --id {args.handoff_id}", file=sys.stderr)
         return 1
     print(os.path.join(os.path.abspath(source), CLAUDE_DIR, HANDOFF_DIR, name))
     return 0

@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: aed4ca74e17a96ec523cee904909624eb2f3bc7fc29391e60ca0bfd3fa379e0f
+  base_sha256: bd71d4f2a45f7bbda6521689a2bc560432090d7efd612ba3495f337c5fb1e2a4
 agents/architecture-researcher.md:
   base_sha256: a86aa8da79eddb2182f9a90fc0a87846a36e9ae432d2aa6f6803e0e002cc4090
 agents/claim-verifier.md:
@@ -14,11 +14,11 @@ hooks/dispatch-log.sh:
   depends_on:
     hooks/plan_continue_classify.py: da899becc6b710ca5ea2c67d1e366710ae5cf4c66afd33f4e70b3485e4a9f949
 hooks/git-ref-gate.sh:
-  base_sha256: 9ccd78b72c54137a74d160926c893b406c82fffc49202b1bd307dde94df35798
+  base_sha256: 1e88977e41de7ef9e89cd4b278095be9bd22a701720e5787ca0ca55390bb1afc
   host_fact: 'On Cursor an executor left to choose proved only the claims it picked, and it installs nothing it is not told to, so proof there is every claim, once per stage at the gate, and on while a plan is in flight: the fork gates the Stage N green commit, needs a record for every claim of every task of stage N, and its shim is installed by the Cursor hooks installer, which the beforeShellExecution commit gate enforces.'
   depends_on:
     hooks/plan_continue_classify.py: da899becc6b710ca5ea2c67d1e366710ae5cf4c66afd33f4e70b3485e4a9f949
-    skills/executing-plans/scripts/prove-claim.py: e6255181eb663d8ae7890405855ac4d8be81474145d904426afadb9248228949
+    skills/executing-plans/scripts/prove-claim.py: 831bde8fa5d1047af850a4bb14678bac5bd381d6cbbfef23104ef3e0a4bd41ae
 hooks/plan-continue.sh:
   base_sha256: 43113fb2ba0eaa385c941e242696bf64b86118fce0d408bb774c0a35d8aa6fe2
   host_fact: A Cursor stop hook answers with followup_message, which Cursor submits as the next user message, its payload carries no message text, and it fires only in an interactive session, run from the workspace root; so the fork continues every stop of a plan in flight that the execution state does not record as a stop, finds the repo from workspace_roots, keys the conversation by conversation_id and finds its siblings from its own resolved path.
@@ -35,43 +35,43 @@ skills/architecting-projects/SKILL.md:
 skills/brainstorming/SKILL.md:
   base_sha256: f28b9bd84399f7ea7776b9ad0dfc87c4cf5af4e653d26ec916b75f0545e90365
 skills/executing-plans/SKILL.md:
-  base_sha256: 75239a5615f3deff353166e8eb55b2da92fd836c1c0659eacf8db5269cd204af
+  base_sha256: b54fa46d74a57678971713c4750e18fb9082a480c32b13843125f25b9b0b486c
 skills/executing-plans/references/close-out.md:
-  base_sha256: 5fa7403d82a9d616b092f20f9ce836d7236b5edea325da3b1b6c9a2194fbe847
+  base_sha256: 0821a2af3dd108a59de7e6a5a545b71369d880290b10bd83a36aa9691b781c4d
 skills/executing-plans/references/dispatch.md:
   base_sha256: e14fff9a65b17652f1c8f52fe3493249c072578f6480bfd82fe422445420e0fd
 skills/executing-plans/references/light-plans.md:
   base_sha256: c01488f7793ae70980e84842bdc2d4eb78a3c5c2ddae28a6e2c95dd4d00cfd71
 skills/executing-plans/references/master-plans.md:
-  base_sha256: f7e635753b2e834a7510ac793965d2e5055b42c399dba0bd00a2744a93087d60
+  base_sha256: 82e98bbbf7fc68b742ce383e7ffdc3cd1e6c66e9bc39cb1cda2459d6df4f49c9
 skills/executing-plans/references/plan-continue-hook.md:
   base_sha256: 0541f7d8e1817bd4bb00418fc1cdd347698a753a0063a6322e6a670dafc253f5
 skills/executing-plans/references/preflight-checks.md:
   base_sha256: bd107c08fcdcfc4e5fbf5401866248a699a629c399301c791c0c741ea2b1b6b6
 skills/executing-plans/references/progress-state-file.md:
-  base_sha256: d50973840bbf7813e22b8e7fecfd65d33dea23083ab0c17dd2aeb758fc8d99b3
+  base_sha256: c5d9425f4dd5768ad56e6921a01259a375d7927a14ee9208f839032a44e06094
 skills/executing-plans/references/review-scope.md:
   base_sha256: 5b592af0098220c957723bb52568d74e997f8c0cf71a4130fd02c6fce1b98514
 skills/executing-plans/references/session-handoff.md:
-  base_sha256: 6d60b324a24d068d1b74a22827c20911c9fca774710350db5ae9c8dc0144f3ae
+  base_sha256: 1dd1bc683f1acb9497196967225a8edb7d237e86c52cc5980c02d14a578db8d4
 skills/executing-plans/references/stack-routing.md:
   base_sha256: 0916fcc1be50cf86fde0dbe717266ab4978b8a4c2fed8675c10bda4b43f93962
 skills/executing-plans/references/stage-gate.md:
-  base_sha256: 38949adcba5bec66d01bf16e90a7c2b970397c8f2a456a65ca991320f395c8a3
+  base_sha256: 56c6ad462a86ca47081c407f413406e8bde2523127067b23f8c5b4a322c36aa9
 skills/executing-plans/references/task-execution.md:
   base_sha256: cffa3caf1c533bcf88b02dded5f7b0e7d8638a7fa326dab3e2802107efdf1dbd
 skills/executing-plans/scripts/plan-flip-audit.py:
-  base_sha256: fbc13bc7e7f7b97b0d6456a209604309b9f9b648931d91ba6ed0da7c580a514a
+  base_sha256: 1438ab1f07b72a885910d00b3e61d8f259a4aa13e55cd5ad0657390bdd5df3e5
   host_fact: 'The Cursor proof model of the hooks/git-ref-gate.sh fork (every claim, once per stage at the gate): findings 8 and 9 hold every claim of a ticked task to a record and skip the tasks of the stage still in flight, read through the hooks'' state reader, so the audit and the Cursor commit gate count the same set. It also carries unrecorded_gate(), which core has none of: the Cursor stop hook asks it whether a stage claimed done (stage-complete, closeout, or ticked gate boxes) lacks its Stage N green commit.'
   depends_on:
     hooks/plan_continue_classify.py: da899becc6b710ca5ea2c67d1e366710ae5cf4c66afd33f4e70b3485e4a9f949
     lib/staleness.py: fb4e58f7e56fd36e0b1c63d097cd7837bd938263da6db6e1d5268a43a83a486c
-    skills/executing-plans/scripts/prove-claim.py: e6255181eb663d8ae7890405855ac4d8be81474145d904426afadb9248228949
+    skills/executing-plans/scripts/prove-claim.py: 831bde8fa5d1047af850a4bb14678bac5bd381d6cbbfef23104ef3e0a4bd41ae
 skills/executing-plans/scripts/statusline-chain.sh:
   base_sha256: 930df5bf1e77fdf09366ff3723369e7bfe6aad6980feff674cff2219ad4c1fd2
   host_fact: The Cursor CLI pipes its own payload to the statusLine command, and Cursor writes no status line script of its own, so the fork defaults the base script to ~/.cursor/statusline.sh and passes the payload bytes through unread to the base and to plan-progress.py.
   depends_on:
-    skills/executing-plans/scripts/plan-progress.py: cec8eaf35b2286fc88e3c594aa83ce680153bb5fcc001a685d8f2ec0af5a27c1
+    skills/executing-plans/scripts/plan-progress.py: ba62bc3f439b6036a370ce6dd02ef234a43df102253418b2920669d9e8750a4e
 skills/executing-plans/scripts/statusline-install.py:
   base_sha256: 229e1d9f3de3698bf1b89fc8e13b3b850b8bd3db7a8accaf80b0778cc549c4c1
   host_fact: The Cursor CLI reads statusLine from ~/.cursor/cli-config.json, not from Claude Code's settings.json, a plugin cannot contribute it, and a local install is not a versioned cache, so the fork writes, repairs and removes that one key there, pointing at the sibling statusline-chain.sh.
@@ -81,6 +81,6 @@ skills/executing-plans/scripts/validate-stack-routing.py:
 skills/honest-gates/SKILL.md:
   base_sha256: 66ec5001aa3225e800a4e062373716ddc7e49e5a06e2a9b7af56c9084e7d678f
 skills/planning-projects/SKILL.md:
-  base_sha256: 10d9c1286d01839ffd56889f7acae251ea5dbd9ca06abc4d92e35cd6ff98cfda
+  base_sha256: cbbee9a09d9d9b54507ac76e74a5f205db9ebd76f8813d3c8bedca3a6e3d0f97
 skills/project-maturity/SKILL.md:
-  base_sha256: 40a8ab78a2515420f8ed3184e8f004936eff894399a56615911219bc26e9caff
+  base_sha256: 6fbc9ce46da7fb9a6e582b8e818e42b5638debf283d03912e1e62f426f8ee573

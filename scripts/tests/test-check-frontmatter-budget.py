@@ -76,7 +76,7 @@ def scan_cases():
 
         allow = os.path.join(root, "allow.txt")
         with open(allow, "w") as fh:
-            fh.write("# reasons\np2/commands/cmd.md  # legacy\n")
+            fh.write("# reasons\np2/commands/cmd.md 350  # legacy\n")
 
         violations, allowed, invalid = budget.scan(root, 300, budget.load_allowlist(allow))
         vpaths = {v["path"] for v in violations}
@@ -95,6 +95,38 @@ def scan_cases():
         vc = next(v for v in violations if v["path"] == "p1/skills/c/SKILL.md")
         check(vc["chars"] == 301 and vc["plugin"] == "p1" and vc["kind"] == "skill",
               "violation record fields correct")
+
+
+def pin_cases():
+    """An allowlist entry pins the description's size: it may not grow past it."""
+    import contextlib
+    import io
+
+    def run(desc_len, entry):
+        with tempfile.TemporaryDirectory() as root:
+            write(os.path.join(root, "p/commands/cmd.md"), fm("v" * desc_len))
+            allow = os.path.join(root, "allow.txt")
+            with open(allow, "w") as fh:
+                fh.write(entry + "\n")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = budget.main(["--root", root, "--max", "300", "--allowlist", allow])
+            return rc, out.getvalue()
+
+    rc, out = run(360, "p/commands/cmd.md 350  # legacy")
+    check(rc == 1 and "p/commands/cmd.md" in out and "360" in out and "350" in out,
+          f"an allowlisted description that grew past its pin fails, naming both sizes ({out!r})")
+    rc, out = run(350, "p/commands/cmd.md 350  # legacy")
+    check(rc == 0 and "allowlisted" in out,
+          f"at its pin it is allowed ({out!r})")
+    rc, out = run(320, "p/commands/cmd.md 350  # legacy")
+    check(rc == 0, "below its pin it is allowed")
+    rc, out = run(350, "p/commands/cmd.md \u00b2  # legacy")
+    check(rc == 1 and "no size" in out,
+          f"a size that is not ASCII digits is an error, not a crash ({out!r})")
+    rc, out = run(350, "p/commands/cmd.md  # legacy")
+    check(rc == 1 and "p/commands/cmd.md" in out and "no size" in out,
+          f"an allowlist entry with no size is an error ({out!r})")
 
 
 def invalid_yaml_cases():
@@ -181,6 +213,8 @@ if __name__ == "__main__":
     extract_cases()
     print("scan:")
     scan_cases()
+    print("pinned sizes:")
+    pin_cases()
     print("invalid yaml:")
     invalid_yaml_cases()
     print("summary:")

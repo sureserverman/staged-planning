@@ -170,6 +170,26 @@ def main():
           and not (repo / "docs" / "backlog.md").exists(),
           "the entry is written in the home's backlog.md, and the repo's is untouched")
 
+    print("a linked worktree's caller asks about its main worktree")
+    g = ["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(g + ["-C", str(repo), "commit", "-q", "--allow-empty", "-m", "base"],
+                   check=True, capture_output=True)
+    linked = tmp / "repo-linked"
+    subprocess.run(g + ["-C", str(repo), "worktree", "add", "-q", "--detach", str(linked)],
+                   check=True, capture_output=True)
+    (home / "backlog.md").unlink(missing_ok=True)
+    # A resolver that manages the main worktree only, as a real one keyed by path does.
+    mscript = tmp / "main-only-resolver.sh"
+    mscript.write_text(f'#!/bin/sh\n[ "$2" = "{repo.resolve()}" ] && echo "{home}" && exit 0\nexit 3\n')
+    mscript.chmod(0o755)
+    mcfg = tmp / "main-only-config.yaml"
+    mcfg.write_text(f"records_resolver: [{mscript}]\n")
+    r = subprocess.run([sys.executable, str(UNIFY), "--project", str(linked)],
+                       capture_output=True, text=True, env=dict(env, STAGED_PLANNING_CONFIG=str(mcfg)))
+    check(r.returncode == 0 and "1 new" in r.stdout,
+          f"backlog from a linked worktree reads the main worktree's home "
+          f"(rc={r.returncode}, {r.stdout!r} {r.stderr!r})")
+
     if FAILURES:
         print(f"\n{len(FAILURES)} FAILURE(S)")
         return 1

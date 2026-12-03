@@ -8,9 +8,10 @@ context footprint can't silently regress.
 
 Scans `*/skills/*/SKILL.md`, `*/agents/*.md`, `*/commands/*.md` from the repo
 root. Paths under `tests/` or `fixtures/` are excluded (they are test data, not
-shipped components). A path listed in `scripts/frontmatter-budget-allow.txt`
-(one repo-relative path per line, `#` comments allowed) is reported as allowed
-and never counts as a violation.
+shipped components). An entry in `scripts/frontmatter-budget-allow.txt` is
+`<path> <chars>  # <reason>`: the path is reported as allowed while its
+description is at most <chars> long, its pinned size, and as over budget once it
+grows past it, naming both numbers. An entry with no size is an error.
 
 Read-only: never writes to the repo. Exit 0 when clean, 1 when any violation.
 """
@@ -45,10 +46,26 @@ except ImportError:  # pragma: no cover - CI installs pyyaml
 
 
 def load_allowlist(path=ALLOWLIST_PATH):
-    # The shared comment-stripping loader, not a private copy: every script that
-    # reads a control file must parse it the same way, and a copy here would
-    # drift from the others.
-    return set(load_lines(path))
+    """{path: pinned chars} from the allowlist; an entry with no size maps to None.
+
+    The shared comment-stripping loader, not a private copy: every script that
+    reads a control file must parse it the same way, and a copy here would drift
+    from the others. The size is read here, so the shared loader is unchanged.
+    """
+    out = {}
+    for entry in load_lines(path):
+        parts = entry.split()
+        size = parts[-1] if len(parts) > 1 else ""
+        if re.fullmatch(r"[0-9]+", size):
+            out[" ".join(parts[:-1])] = int(size)
+        else:
+            out[entry] = None
+    return out
+
+
+def unsized(allowlist):
+    """Allowlist entries with no pinned size: each is an error."""
+    return sorted(p for p, n in allowlist.items() if n is None)
 
 
 def extract_description(text):
@@ -156,7 +173,10 @@ def scan(root, max_chars, allowlist):
             if n <= max_chars:
                 continue
             record = {"path": rel, "kind": kind, "plugin": plugin, "chars": n}
+            pin = allowlist.get(rel) if hasattr(allowlist, "get") else None
             if rel in allowlist:
+                record["pinned"] = pin
+            if rel in allowlist and pin is not None and n <= pin:
                 allowed.append(record)
             else:
                 violations.append(record)
@@ -178,6 +198,7 @@ def main(argv=None):
 
     allowlist = load_allowlist(args.allowlist)
     violations, allowed, invalid = scan(args.root, args.max, allowlist)
+    no_size = unsized(allowlist)
 
     if args.summary:
         per_plugin, totals = summarize(args.root)
@@ -195,14 +216,21 @@ def main(argv=None):
             tinj = f"{totals['injected_chars']}c/{totals['injected_count']}"
             tdsp = f"{totals['dispatch_chars']}c/{totals['dispatch_count']}"
             print(f"  {'TOTAL':22s} {tinj:>18s} {tdsp:>18s}")
-        return 1 if (violations or invalid) else 0
+        return 1 if (violations or invalid or no_size) else 0
 
     if args.json:
         print(json.dumps(
-            {"max": args.max, "violations": violations, "allowed": allowed, "invalid": invalid},
+            {"max": args.max, "violations": violations, "allowed": allowed, "invalid": invalid,
+             "unsized_allowlist": no_size},
             indent=2,
         ))
     else:
+        if no_size:
+            print(f"{len(no_size)} allowlist entr{'y' if len(no_size) == 1 else 'ies'} with no size "
+                  f"(the form is `<path> <chars>  # <reason>`):")
+            for p in no_size:
+                print(f"  {p}")
+            print()
         if invalid:
             print(f"{len(invalid)} description(s) with invalid YAML frontmatter:")
             for r in invalid:
@@ -211,7 +239,9 @@ def main(argv=None):
         if violations:
             print(f"{len(violations)} description(s) over {args.max} chars:")
             for r in violations:
-                print(f"  {r['chars']:5d}  {r['kind']:8s}  {r['path']}")
+                pin = (f"  — allowlisted at {r['pinned']}, grew past its pin"
+                       if r.get("pinned") is not None else "")
+                print(f"  {r['chars']:5d}  {r['kind']:8s}  {r['path']}{pin}")
         else:
             print(f"All descriptions within {args.max} chars.")
         if allowed:
@@ -219,7 +249,7 @@ def main(argv=None):
             for r in allowed:
                 print(f"  {r['chars']:5d}  {r['kind']:8s}  {r['path']}")
 
-    return 1 if (violations or invalid) else 0
+    return 1 if (violations or invalid or no_size) else 0
 
 
 if __name__ == "__main__":

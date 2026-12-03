@@ -23,8 +23,8 @@ with a finished sub-plan and an unflipped register indefinitely.
 
 THE CONTRACT LIVES IN ONE PLACE. Every regex and predicate here comes from
 the plugin's `lib/plan_parser.py` via importlib — STATUS_RE, SUBPLAN_RE, SUBPLAN_LINK_RE,
-COMPLETED_RE, ABANDONED_RE, link_target, status_state, is_master_plan and
-plan_blocked. This file defines none of them. If you find yourself about to write
+COMPLETED_RE, ABANDONED_RE, completed_names_abandoned, link_target, status_state,
+is_master_plan and plan_blocked. This file defines none of them. If you find yourself about to write
 one here, add it there and import it: two definitions of "closed" let two
 consumers disagree about the same plan, each passing its own check.
 
@@ -96,16 +96,17 @@ def terminal_marker(text):
 
 
 def register_entries(master_text, master_path):
-    """([(subplan_path, status_char, entry_line)], [unparsable Status lines]) for one master.
+    """([(subplan_path, status_char, entry_line, number)], [unparsable Status lines]) for one master.
 
     The register walk: a `### Sub-plan N`
     heading opens an entry, a `- **Status:**` line records its state, and a
     `- **Plan:**` line names the file.
     """
-    out, unparsed, status_line = [], [], None
+    out, unparsed, status_line, number = [], [], None, None
     for line in master_text.splitlines():
-        if pu.SUBPLAN_RE.match(line):
-            status_line = None
+        hm = pu.SUBPLAN_RE.match(line)
+        if hm:
+            status_line, number = None, int(hm.group(1))
             continue
         sm = pu.STATUS_RE.match(line)
         if sm:
@@ -132,7 +133,7 @@ def register_entries(master_text, master_path):
                 try:
                     out.append(((master_path.parent / target).resolve(),
                                 pu.STATUS_RE.match(status_line).group(1),
-                                status_line.strip()))
+                                status_line.strip(), number))
                 except (OSError, ValueError):
                     pass
             status_line = None
@@ -249,7 +250,7 @@ def audit(dirs, allowlist=None):
             # BEFORE the Completed line exists. A master whose every listed entry is [x]
             # IS at close-out, which is decidable now, so the kind is live there too.
             at_closeout = bool(entries) and all(
-                pu.status_state(st) == "done" for _, st, _ in entries)
+                pu.status_state(st) == "done" for _, st, _, _ in entries)
             # A master's own `[~]` is acceptable on exactly the terms a sub-plan's is:
             # `plan_blocked()` checks `**Blocked-accepted:**` first and short-circuits, and
             # without the same check here a master that performed the prescribed act would
@@ -269,7 +270,7 @@ def audit(dirs, allowlist=None):
                     f"entry is unreadable and BOTH directions go unchecked for it: {raw!r}")
 
             listed = set()
-            for sub, state, entry in entries:
+            for sub, state, entry, number in entries:
                 if not sub.exists():
                     continue                  # disclosed: a dead link is a different defect
                 listed.add(sub.resolve())
@@ -308,11 +309,13 @@ def audit(dirs, allowlist=None):
                         f"master carries **Completed:** while this entry still reads "
                         f"{entry!r} — the decomposition was declared done over it")
 
-                if master_closed and marker == "abandoned":
+                if master_closed and marker == "abandoned" and not (number is not None
+                                                               and pu.completed_names_abandoned(mtext, number)):
                     add("MASTER-CLOSED-OVER-ABANDONED", sub, master,
                         "master's **Completed:** enumerates this sub-plan, which is "
                         "**Abandoned:** — the register cannot tell the two apart, so the "
-                        "close-out list must not read as though the work was done")
+                        "close-out list must not read as though the work was done; name it "
+                        f"there as abandoned (`Sub-plan {number} was abandoned`)")
 
                 if INDENTED_ACCEPT.search(stext):
                     add("ACCEPTANCE-UNPARSED", sub, master,

@@ -31,7 +31,13 @@ so the reader learns the outcome, and succeeds only if it asked for that same ou
 timestamp aside, whether or not it was already published; any other session, plan, event or
 code is refused. A filesystem without hard links gets an exclusive create instead of each link,
 which a kill can leave partial; a partial claim refuses later writers. An empty claim from an
-older writer still refuses. A supervisor listing the directory sees these dotfiles too, and a
+older writer still refuses. No writer takes over a claim. A person may release one that
+holds no outcome — empty, partial, malformed or foreign — with
+`handoff-envelope.py release-claim --root <repo> --id <id>`, which a refusal names when its
+cause is such a claim; it refuses, removing nothing, when an `accepted` or `failed` envelope
+exists for the id or the claim holds an outcome the next writer would publish. No other
+command runs it. Releasing the claim of a writer still between its claim and its outcome
+lets a second outcome through, so it is for a claim whose writer is gone. A supervisor listing the directory sees these dotfiles too, and a
 kill can leave a `.tmp` dotfile, which is never an outcome. A claim outlives its outcome, so
 a supervisor that deletes a consumed outcome can see a late writer publish it again; correlate
 by id and ignore an outcome for a handoff already settled. An envelope over the 4096-byte read limit is refused before anything
@@ -115,8 +121,8 @@ next stage gate and hands off there.
 
 | Code | Meaning |
 |---|---|
-| 0 | done (including `unsupervised`); `verify` passed; `request-pending` found a request |
-| 1 | a write was refused (a link, wrong owner, or an id already claimed); `request-pending` found none |
+| 0 | done (including `unsupervised`); `verify` passed; `request-pending` found a request; `release-claim` removed the claim (its path on stdout) |
+| 1 | a write was refused (a link, wrong owner, an id already claimed, or an OS error; stderr names which); `request-pending` found none; `release-claim` refused (an outcome exists, the claim holds one, or there is no claim) |
 | 2 | bad arguments |
 | 3 | `verify` failed (the failure code is printed); `plan` found no `ready` envelope |
 
@@ -175,7 +181,15 @@ Adoption receives `--handoff-root SOURCE` alongside `--adopt-handoff ID`. In the
 helper CLI use `--root DESTINATION --handoff-root SOURCE` for `plan`, `verify`,
 `accept` and `fail`. These are structured arguments, never shell fragments, and
 never change the target working directory. Verification requires the actual cwd
-and checked out Git branch to equal the frozen destination; the source plan, id,
+and checked out Git branch to equal the frozen destination, except that, when the
+destination is another root than the source, a branch with no local ref there yet passes
+`verify`: the successor creates it
+(`git switch -c <branch>`) before it initializes its run, and `accept` then requires
+that run to be owned on the frozen branch. An existing branch other than the checked
+out one, a detached HEAD, a name git cannot create there (an invalid name, or one
+that collides with an existing ref as `a` beside `a/b`), or an absent branch in the
+source's own root (its successor resumes the run owned on the current branch) refuses
+`branch-mismatch`. The source plan, id,
 resume plan, next locator, master linkage and resolved metadata must still agree.
 Version mismatches, oversized records and stale metadata refuse without state writes.
 The 4096-byte channel bound applies before publication as well as during reads.
@@ -211,7 +225,8 @@ A master entry may declare the same pair as `- **Execution root:**` and
 `- **Execution branch:**` fields. Each declaration must contain both fields;
 if both entry and sub-plan declare it they must agree. The root must exist and be
 the exact Git top level, including an already registered worktree; its current branch
-must match. A plan's directory is never an execution root. Only a legacy plan with
+must match, unless the root is another than the source's and the named branch does not
+exist there yet, which the successor then creates before it initializes its run. A plan's directory is never an execution root. Only a legacy plan with
 neither declaration retains the supplied current root and branch.
 
 At a sub-plan boundary the current entry must be completed, its sub-plan have a
@@ -246,7 +261,9 @@ its parent master is checked too. Finish writes no state and never clears a requ
 
 The outcome is published exclusively and atomically; a replay must match all fields
 except its original timestamp. A conflicting or unreadable existing outcome is a
-`stale-finished` refusal (exit 3), never overwritten. `oversized-envelope`, `workflow-incomplete`,
+`stale-finished` refusal (exit 3), never overwritten. As with `ready`'s
+`stale-destination`, the code is all a reader sees; the writer's reason (an OS error
+with its errno and path, or an existing outcome) goes to stderr. `oversized-envelope`, `workflow-incomplete`,
 `run-not-runnable`, `state-ownership` and metadata refusal codes also exit 3.
 `no-request` exits 0 with no file when there is no valid v2 request naming this
 session, including legacy v1 requests. A receiver must correlate the request id,

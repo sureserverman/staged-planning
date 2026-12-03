@@ -176,10 +176,9 @@ It reads `<records home>/MATURITY.md`, resolved through `lib/records_home.py`. E
 Its contract:
 
 - Item: `label` (text after the checkbox), `state` (`auto` | `claim` | `na` | `unticked` | `stale-detector`), `evidence` (path/date/reason after the prefix, or `null`), `stale` (a claim >90 days old).
-- Axis: `ticked` = `auto` + `claim` lines; `total` = lines present minus `[N/A]`; `axis_ship_ready` iff every counted line is ticked or the axis is empty/N/A-only; `stale_count` = `[STALE-90D]` markers.
+- Axis: `ticked` = `auto` + `claim` lines; `total` = lines present minus `[N/A]`; `minimum_met` iff the axis meets its minimum in `references/maturity-axes.md`, with `missing` naming the keys it lacks and `na_not_accepted` the `[N/A]` reasons it does not accept; `axis_ship_ready` iff every counted line is ticked or the axis is empty/N/A-only, and `minimum_met`; `stale_count` = `[STALE-90D]` markers.
 - `ship_ready` iff every axis is ship-ready, no `[?] stale-detector` is anywhere in the file, and `errors` is empty.
 - `errors` lists each malformed line (bare `[N/A]`, `[x]` without `auto:`/`claim:`, a bad claim date) and each missing or repeated axis heading, with axis, line and reason. Such a line is never classified; its axis is not ship-ready. Report it; do not guess.
-- The per-axis minimums in `references/maturity-axes.md` are not checked.
 
 Output shape (`axes` holds `documentation`, `security`, `packaging`, `ui_ux`, `i18n`, `testing`):
 
@@ -188,7 +187,7 @@ Output shape (`axes` holds `documentation`, `security`, `packaging`, `ui_ux`, `i
   "project": "<final path segment>", "path": "<absolute project path>",
   "file": "<absolute MATURITY.md path>", "audited": "<YYYY-MM-DD the file was last written>",
   "axes": {
-    "ui_ux": { "ticked": 1, "total": 3, "axis_ship_ready": false, "stale_count": 0, "items": [...] },
+    "ui_ux": { "ticked": 1, "total": 3, "minimum_met": false, "missing": ["icon"], "na_not_accepted": [], "axis_ship_ready": false, "stale_count": 0, "items": [...] },
     ...
   },
   "ship_ready": false,

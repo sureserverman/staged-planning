@@ -15,6 +15,13 @@ directory (every *.md in it) or a glob. --write-expected records the extra sourc
 expected.json, so a later run given only the home directory reads them again: the record
 always covers the same set it was written from.
 
+A record names the commit of this repository it was written at ("commit": `git
+rev-parse HEAD`), so a difference can be traced to the classifier change that made
+it. --write-expected refuses (exit 2, nothing written) when a tracked file has
+uncommitted changes, naming them, or when this script is not in a git work tree: such
+a record would name a commit whose classifiers it was not written by. An untracked
+file does not refuse. Both summary lines print the commit.
+
 What is compared, per plan and per tool:
   validate-gate-checks  exit code, the per-class counts and every separate-axis or
                         advisory count from its summary
@@ -290,6 +297,25 @@ def compare(expected, got):
     return fails, notes
 
 
+def recording_commit():
+    """HEAD of this repository, refusing a tree with uncommitted tracked changes."""
+    def git(*args):
+        return subprocess.run(["git", "-C", REPO, *args], capture_output=True, text=True)
+    head = git("rev-parse", "--verify", "HEAD")
+    if head.returncode != 0:
+        raise UsageError(f"cannot name the commit to record: {REPO} is not a git work tree "
+                         f"with a commit ({head.stderr.strip()[:160]})")
+    dirty = git("status", "--porcelain", "--untracked-files=no")
+    if dirty.returncode != 0:
+        raise UsageError(f"cannot read the tree's state: {dirty.stderr.strip()[:160]}")
+    if dirty.stdout.strip():
+        changed = [ln[3:] for ln in dirty.stdout.splitlines() if ln.strip()]
+        raise UsageError(f"refusing to record: tracked files have uncommitted changes, so "
+                         f"the record would name a commit its classifiers do not match: "
+                         + ", ".join(changed[:10]) + (" …" if len(changed) > 10 else ""))
+    return head.stdout.strip()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="corpus-regress", description=__doc__.split("\n")[0])
     ap.add_argument("--corpus", action="append", required=True, metavar="DIR-OR-GLOB",
@@ -313,13 +339,14 @@ def main(argv=None):
                 raise UsageError(f"refusing to write {exp_path}: {len(errors)} tool "
                                  f"result(s) could not be read (above) — an unreadable "
                                  f"result is never a recorded expectation")
+            commit = recording_commit()
             doc = {"format": FORMAT, "written": datetime.date.today().isoformat(),
-                   "sources": extra, "plans": got}
+                   "commit": commit, "sources": extra, "plans": got}
             with open(exp_path, "w", encoding="utf-8") as fh:
                 json.dump(doc, fh, indent=1, sort_keys=True)
                 fh.write("\n")
             print(f"corpus-regress: wrote {exp_path}: {len(plans)} plan(s) "
-                  f"from {1 + len(extra)} source(s)")
+                  f"from {1 + len(extra)} source(s), at commit {commit[:12]}")
             return 0
         doc = load_expected(exp_path)
         unrecorded = [s for s in extra if s not in doc["sources"]]
@@ -337,8 +364,10 @@ def main(argv=None):
         print(f"ERROR {key}: {tool}: {why}")
     for line in diffs + notes:
         print(line)
+    made = doc.get("written", "undated") + (
+        f", commit {str(doc['commit'])[:12]}" if doc.get("commit") else "")
     print(f"corpus-regress: {len(plans)} plan(s) from {1 + len(sources)} source(s) "
-          f"compared with {EXPECTED} ({doc.get('written', 'undated')}): "
+          f"compared with {EXPECTED} ({made}): "
           f"{len(diffs)} difference(s), {len(notes)} note(s)"
           + (f", {len(errors)} error(s)" if errors else ""))
     return 1 if (diffs or errors) else 0

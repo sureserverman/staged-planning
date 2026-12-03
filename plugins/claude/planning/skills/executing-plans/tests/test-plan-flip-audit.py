@@ -422,7 +422,7 @@ else:
 
 # ------------------------------------------- finding 3: access line, no probe
 print()
-print("finding 3 — a Preflight access/device box flipped with no probe output in the commit")
+print("finding 3 — a Preflight box flipped with no probe output in the commit")
 repo, env = newrepo("f3")
 plan = repo / "sub-04.md"
 plan.write_text(preflight_plan(ticked=False))
@@ -454,10 +454,9 @@ if doc is not None:
         bad("finding 3 fired despite a probe artefact",
             json.dumps(findings_of(doc, 3), indent=2)[:600])
 
-# A gate box whose COMMAND names a credential file is not an access box: the vocabulary is
-# read from the box's prose, never from inside its backticks. Measured on remote-agents'
-# backlog-sweep Sub-plan 4 Stage 3: `grep -E "auth\.json|credentials"` made a no-login-link
-# grep read as a device probe and blocked the gate.
+# A gate box is never an access box, whatever its command or prose names. Measured on
+# another project's gate (a sub-plan's Stage 3): `grep -E "auth\.json|credentials"` made a
+# no-login-link grep read as a device probe and blocked the gate.
 def gate_plan(box_line, ticked=False):
     box = "[x]" if ticked else "[ ]"
     return (
@@ -478,12 +477,17 @@ def gate_plan(box_line, ticked=False):
     )
 
 
-for label, line, flagged in (
-    ("a command naming credentials", '`! grep -rn "symlink" tests | grep -E "auth\\.json|credentials"` '
+# Finding 3 reads Preflight boxes only (owner, 2026-12-03: "Preflight only"). A gate
+# box that names a device or SSH is a check of the built thing, proven by the gate's own command,
+# not an access probe; flagging it blocked honest gates.
+for name, line, flagged in (
+    ("a gate box with a command naming credentials is not finding 3",
+     '`! grep -rn "symlink" tests | grep -E "auth\\.json|credentials"` '
      "-- no drill links a login file", False),
-    ("prose naming access", "the rig is reachable over SSH from the bench host", True),
+    ("a gate box naming access is not finding 3",
+     "the rig is reachable over SSH from the bench host", False),
 ):
-    repo, env = newrepo("f3-code-" + str(flagged))
+    repo, env = newrepo("f3-gate")
     plan = repo / "sub-04.md"
     plan.write_text(gate_plan(line, ticked=False))
     base = commit(repo, env, "Sub-plan 4 authored")
@@ -492,10 +496,26 @@ for label, line, flagged in (
     r, doc = run_json(str(plan), "--since", base, cwd=repo)
     if doc is not None:
         if bool(findings_of(doc, 3)) == flagged:
-            ok(f"finding 3 on a gate box with {label}: {'flagged' if flagged else 'not flagged'}")
+            ok(name)
         else:
-            bad(f"finding 3 on a gate box with {label} went the wrong way",
-                json.dumps(findings_of(doc, 3), indent=2)[:600])
+            bad(f"{name}: went the wrong way", json.dumps(findings_of(doc, 3), indent=2)[:600])
+
+repo, env = newrepo("f3-pre-device")
+plan = repo / "sub-04.md"
+pre_device = lambda box: gate_plan("`make drills` passes").replace(
+    "- [x] The worktree is clean.", f"- {box} The bench device answers on its serial port.")
+plan.write_text(pre_device("[ ]"))
+base = commit(repo, env, "Sub-plan 4 authored")
+plan.write_text(pre_device("[x]"))
+commit(repo, env, "Preflight green")
+r, doc = run_json(str(plan), "--since", base, cwd=repo)
+if doc is not None:
+    f3 = findings_of(doc, 3)
+    if len(f3) == 1 and "serial port" in f3[0].get("text", ""):
+        ok("a Preflight box naming a device without probe output is still finding 3")
+    else:
+        bad("a Preflight box naming a device without probe output must be finding 3",
+            json.dumps(f3, indent=2)[:600])
 
 # ------------------------------------------------- finding 4: Completed over BLOCKED
 print()
@@ -1641,6 +1661,78 @@ if len(f3) == 4:
     ok("each of the 4 Preflight ticks is its own finding 3")
 else:
     bad(f"expected 4 finding-3 entries, got {len(f3)}", str(f3)[:400])
+
+# Finding 1 counts task commits in every repository --repo names. A stage whose
+# tasks commit in two repositories (measured in another project's sub-plan) has 4 task commits in each
+# and ticks 8 boxes: one --repo sees 4 < 6 and flags a bulk flip; both see 8 and do not.
+TWO_REPO_PLAN = "# Plan\n\n## Stage 1: split\n\n" + "".join(
+    f"### Task 1.{i}: part {i}\n- **Status:** [ ]\n\n" for i in range(1, 9))
+
+
+def two_repo_world(label, mode):
+    a, env = newrepo(f"{label}-a")
+    b, _ = newrepo(f"{label}-b")
+    for r in (a, b):
+        (r / "README").write_text("x\n"); commit(r, env, "chore: initial commit")
+    if mode == "history":
+        plan = a / "plan.md"
+        plan.write_text(TWO_REPO_PLAN)
+        since = commit(a, env, "authored")
+    else:
+        plan = newdir(f"{label}-plans") / "plan.md"
+        plan.write_text(TWO_REPO_PLAN)
+        snap(plan, a)
+        since = None
+    for i in range(1, 9):
+        r = a if i <= 4 else b
+        (r / f"f{i}.txt").write_text(f"{i}\n")
+        commit(r, env, f"Stage 1 Task 1.{i}: part {i}")
+    plan.write_text(TWO_REPO_PLAN.replace("**Status:** [ ]", "**Status:** [x]"))
+    if mode == "history":
+        commit(a, env, "progress")
+    return plan, a, b, since
+
+
+for mode in ("baseline", "history"):
+    for repos, want in ((1, True), (2, False)):
+        plan, a, b, since = two_repo_world(f"two-{mode}-{repos}", mode)
+        args = [str(plan), "--repo", str(a)] + (["--repo", str(b)] if repos == 2 else [])
+        args += ["--since", since] if since else []
+        r, doc = run_json(*args, cwd=a)
+        f1 = findings_of(doc, 1) if doc else None
+        name = (f"honest ticks over two repositories are not a bulk flip ({mode})" if repos == 2
+                else f"the same ticks audited with one --repo are a bulk flip ({mode})")
+        if f1 is not None and 1 in doc.get("checks_run", []) and bool(f1) == want:
+            ok(name)
+        else:
+            bad(f"{name}: went the wrong way", json.dumps(doc, indent=2)[:700] if doc else r.stderr)
+        if mode == "baseline" and repos == 2:
+            plan.write_text(TWO_REPO_PLAN.replace("**Status:** [ ]", "**Status:** [x]") + "\n"
+                            + "".join(f"### Task 1.{i}: more\n- **Status:** [x]\n\n"
+                                      for i in range(9, 17)))
+            # 16 ticks over 8 task commits fires only above threshold 8; at 10 it does.
+            r, doc = run_json(*args, "--flip-threshold", "10", cwd=a)
+            f1 = findings_of(doc, 1) if doc else []
+            if f1 and a.name in f1[0]["rule"] and b.name in f1[0]["rule"]:
+                ok("the baseline bulk-flip message names each repository it counted")
+            else:
+                bad("the baseline bulk-flip message must name each repository it counted",
+                    json.dumps(f1, indent=2)[:500])
+
+# Baseline mode reads Preflight boxes only too: a ticked gate box naming SSH is not finding 3.
+plans_dir, proj, env, plan = baseline_world("bl-gate-access")
+plan.write_text(plan.read_text().replace("- [ ] **(judgment)** reads well",
+                                         "- [ ] the rig is reachable over SSH from the bench host"))
+(proj / "README").write_text("x\n"); commit(proj, env, "chore: initial commit")
+snap(plan, proj)
+(proj / "a.kt").write_text("x\n"); commit(proj, env, "Stage 1 Task 1.1: scaffold")
+plan.write_text(plan.read_text().replace("- [ ] the rig", "- [x] the rig"))
+r, doc = run_json(str(plan), "--repo", str(proj))
+if doc is not None and 3 in doc.get("checks_run", []) and not findings_of(doc, 3):
+    ok("baseline mode: a gate box naming access is not finding 3")
+else:
+    bad("baseline mode: a gate box naming access is not finding 3: went the wrong way",
+        json.dumps(doc, indent=2)[:600] if doc else r.stderr)
 
 # The honest version of the same run: one task commit per task, a committed
 # probe artefact, a review ledger line. Nothing fires; coverage is complete.

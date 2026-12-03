@@ -149,12 +149,12 @@ def _records_home():
         return None
 
 
-def records_plans_dir(repo_root, in_tree_root=None):
+def records_plans_dir(repo_root):
     """The `plans/` directory of this repo's records home, or None.
 
-    One resolver call, for `repo_root`. On exit 3 the in-tree default is
-    `<in_tree_root>/docs` when `in_tree_root` is given: a linked worktree asks for the
-    main worktree's path (a managed home is shared) but keeps its own in-tree records.
+    One resolver call, for `repo_root`. The library asks the resolver about a linked
+    worktree's main worktree (a managed home is shared), and on exit 3 keeps
+    `<repo_root>/docs`, so a linked worktree keeps its own in-tree records.
 
     The records home comes from lib/records_home.py, read-only: exit 0 is a configured
     resolver's home, exit 3 is the repo default `<repo>/docs`. Exit 2 (a resolver that
@@ -178,8 +178,6 @@ def records_plans_dir(repo_root, in_tree_root=None):
         return None
     if code not in (0, 3) or not home:
         return None
-    if code == 3 and in_tree_root is not None:
-        home = Path(in_tree_root) / "docs"
     plans = Path(home) / "plans"
     try:
         return plans if plans.is_dir() else None
@@ -1497,6 +1495,14 @@ def render_pinned(state_file, state=None, width=0, label=None, text=None):
     return pinned_row(state_file, state, width=width, label=label, text=text)["line"]
 
 
+def run_recovered(state):
+    """True when the run was rebuilt after its snapshot was lost: `recovery` names
+    history (receipts, verifications, …) that no recovery can bring back."""
+    rec = state.get("recovery") if isinstance(state, dict) else None
+    missing = rec.get("missing_history") if isinstance(rec, dict) else None
+    return isinstance(missing, list) and bool(missing)
+
+
 def _group_fields(name, plan, done, total, role, gate_mark):
     """A `--json` group, every phase-part field null until a pinned row fills it."""
     return {"name": name, "plan": str(plan), "id": plan_id(plan),
@@ -1504,7 +1510,8 @@ def _group_fields(name, plan, done, total, role, gate_mark):
             "stage": None, "stage_count": None, "task": None, "phase": None,
             "stale_hours": None, "remediation_round": None,
             "remediation_budget": None, "blocked_note": None,
-            "status_lag": None, "task_not_in_plan": None, "stage_order": None}
+            "status_lag": None, "task_not_in_plan": None, "stage_order": None,
+            "gate_id": None, "recovered": False}
 
 
 def execution_module():
@@ -1596,9 +1603,6 @@ def run_finished(state, root, plan_path):
         return False    # an unreadable plan is not shown finished
 
 
-GIT_IDENTITY = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
-
-
 def fresh_runs_elsewhere(root):
     """[(state file, state)] for each fresh run in the repo's OTHER worktrees.
 
@@ -1616,35 +1620,6 @@ def fresh_runs_elsewhere(root):
         except Exception:
             continue
     return fresh
-
-
-def records_root(root):
-    """The path to resolve the records home for: the main worktree's when `root` is
-    in a linked worktree, which the resolver would give a home of its own; else
-    `root` unchanged. Costs no process unless the nearest `.git` is a file."""
-    try:
-        start = Path(root).resolve()
-        for d in [start, *start.parents]:
-            marker = d / ".git"
-            if marker.is_dir():
-                return root
-            if marker.is_file():
-                break
-        else:
-            return root
-        env = {k: v for k, v in os.environ.items() if k not in GIT_IDENTITY}
-        r = subprocess.run(["git", "-C", str(d), "worktree", "list", "--porcelain"],
-                           capture_output=True, text=True, errors="replace", timeout=10,
-                           env=env)
-        if r.returncode != 0:
-            return root
-        first = r.stdout.split("\n\n", 1)[0].splitlines()
-        if not first or not first[0].startswith("worktree ") or "bare" in first:
-            return root
-        main = Path(first[0][len("worktree "):])
-        return root if main.resolve() == d.resolve() else main
-    except Exception:
-        return root
 
 
 def missing_projection_error(cwd):
@@ -1695,6 +1670,9 @@ def pinned_row(state_file, state=None, width=0, label=None, text=None):
         tail.append(part)
     if state.get('schema_version')==2 and state.get('qualification') in ('no_go','blocked'):
         tail.append('qualification '+state['qualification'])
+    recovered = run_recovered(state)
+    if recovered:
+        tail.append('⚠ recovered')
     if tail:
         if total:
             out += f" {DIM}·{RESET} "
@@ -1719,6 +1697,12 @@ def pinned_row(state_file, state=None, width=0, label=None, text=None):
     rem = remediation(state)
     if rem is not None:
         fields["remediation_round"], fields["remediation_budget"] = rem
+    # The run's last gate, kept after the run leaves it: pair it with `phase` to tell
+    # an open gate's round from one a later stage carries.
+    gate = state.get("gate")
+    gid = gate.get("id") if isinstance(gate, dict) else None
+    fields["gate_id"] = gid if isinstance(gid, str) and gid else None
+    fields["recovered"] = recovered
     if fields["phase"] == "blocked":
         # Unclipped: the text cuts it to NOTE_WIDTH, the JSON has no column.
         fields["blocked_note"] = plain(blocker_note(state)) or None
@@ -1956,9 +1940,9 @@ def build_model(cwd, with_detail=False):
 
     chosen = []
     try:
-        # A linked worktree shares the main worktree's managed home, but its in-tree
-        # records (exit 3) are this checkout's own docs/. One resolver call either way.
-        plans_dir = records_plans_dir(records_root(own_root), in_tree_root=own_root)
+        # lib/records_home.py asks about a linked worktree's main worktree, so a managed
+        # home is shared, while in-tree records (exit 3) stay this checkout's own docs/.
+        plans_dir = records_plans_dir(own_root)
         if plans_dir is not None:
             cache = own_root / ".claude" / CACHE_NAME
             chosen = discover_plans(plans_dir, pinned=pinned, cache_file=cache)
@@ -2402,6 +2386,9 @@ def stage_order_check(cwd, args=()):
 # allow 5 s (the chain's BAR_TIMEOUT, the band's timeoutMs); this leaves room for
 # interpreter start-up inside that.
 CHILD_DEADLINE_S = 3.0
+# Below this much time left once the reader lock is won, no reader is forked: it could
+# not answer before the deadline, so the fork would cost a process and buy no bar.
+READER_FLOOR_S = 0.5
 # The parent's read size on the answer pipe; correctness does not depend on it.
 ANSWER_CHUNK = 65536
 # Where /dev/fd cannot be listed, the child closes inherited fds below this one.
@@ -2521,7 +2508,8 @@ def _reader_lock(cwd, deadline):
 
 def _bounded(compute, cwd):
     """compute(cwd)'s answer, read in a forked child; None if it did not come in time,
-    or if an earlier reader of this cwd was still stuck.
+    if an earlier reader of this cwd was still stuck, or if less than READER_FLOOR_S was
+    left once the lock was won (then no child is forked).
 
     The answer is {"lines", "status", "out", "err"}. Where there is no
     fork, compute runs here, unbounded, exactly as before. One deadline covers the
@@ -2534,6 +2522,10 @@ def _bounded(compute, cwd):
     lock = _reader_lock(cwd, deadline)
     if lock == "busy":
         return None
+    if deadline - time.monotonic() < READER_FLOOR_S:
+        if lock is not None:
+            os.close(lock)
+        return None     # too late to wait for an answer: fork nothing, draw no bar
     sys.stdout.flush()
     sys.stderr.flush()
     try:

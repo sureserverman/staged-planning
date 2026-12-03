@@ -310,6 +310,9 @@ def structural(text, stages, tasks, sub=None, master_reg=None, bad=()):
         return None, "names more than one position (Preflight, close-out and Stage N never combine)"
     if len(p["stages"]) > 1 or len(p["tasks"]) > 1:
         return None, "names more than one stage or task; one entry covers one"
+    if len(p["subplans"]) > 1:
+        # As for a Rule entry: match reads one Sub-plan, so check must refuse more.
+        return None, "names more than one Sub-plan; one entry covers one"
     task = next(iter(p["tasks"]), None)
     if task and p["stages"] and int(task.split(".")[0]) not in p["stages"]:
         return None, f"names Task {task} outside Stage {next(iter(p['stages']))}"

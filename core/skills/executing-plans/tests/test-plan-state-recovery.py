@@ -10,7 +10,7 @@ import unittest
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from workflow_state_cases import Case, SCRIPT
+from workflow_state_cases import Case, HERMETIC_ENV, SCRIPT
 
 CONTRACT = HERE.parent / 'references/execution-state-contract.md'
 PROGRESS = HERE.parent / 'scripts/plan-progress.py'
@@ -342,7 +342,7 @@ class Recovery(Case):
         self.recover()
         def check():
             return subprocess.run([sys.executable, str(PROGRESS), '--budget-check'], cwd=self.repo,
-                                  capture_output=True, text=True, timeout=20)
+                                  capture_output=True, text=True, timeout=20, env=HERMETIC_ENV)
         p = check()
         self.assertNotEqual(p.returncode, 0, p.stdout+p.stderr)
         self.assertIn('unresolved', p.stdout+p.stderr)

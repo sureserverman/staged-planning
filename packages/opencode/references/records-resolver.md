@@ -51,6 +51,14 @@ records home is resolved.
 `records_home.py` runs `<argv…> --project <abs repo>`, adding `--for-write` when the caller
 is about to write, with a 10 second timeout. It then maps the result.
 
+**A linked git worktree is asked about as its main worktree.** When `--project` lies in a
+linked worktree, the resolver is given the main worktree's path (the first entry of
+`git worktree list --porcelain`), so every worktree of one repository gets the same records
+home, for every caller: the status line, backlog, decisions and planning alike. The exit 3
+default is still `<the given project>/docs`, so with no resolver, or one that does not
+manage the repository, a linked worktree's records stay in its own `docs/`. A main
+worktree, a plain checkout and a folder outside git are passed unchanged.
+
 ### Exit 0
 
 The resolver printed exactly one line, an absolute directory: that is the records home.
@@ -158,8 +166,9 @@ order.
 
 A resolver is any program that honours the arguments and exit codes in **The call**:
 
-- `--project <abs repo>` is always passed; `--for-write` and `--decision-registers` are
-  optional and never passed together.
+- `--project <abs repo>` is always passed, a main worktree's path rather than a linked
+  worktree's; `--for-write` and `--decision-registers` are optional and never passed
+  together.
 - Print the records home as one absolute path on stdout and exit 0, or exit 3 for a
   project you do not manage, or exit 2 with a message on stderr when your storage is
   unreachable.

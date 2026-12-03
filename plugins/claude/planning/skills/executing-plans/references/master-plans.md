@@ -41,6 +41,9 @@ gate and surfaces only at the master close-out — the most expensive place to f
    open the next sub-plan now (`session-handoff.md`). The master
    file — register `Status` flips plus its handoff notes — is the cross-session handoff
    artifact; a fresh session needs the master, the next sub-plan, and nothing else.
+   The closing sub-plan's close-out has already run `plan-state.py finish`, and a finished
+   run cannot be held, so a handoff here holds a fresh run (`close-out.md` § Last step,
+   every close-out), and the checkout stays on the sub-plan's branch.
 3. **On a sub-plan's close-out** — once the sub-plan file carries a terminal marker — flip the
    master register entry's `- **Status:** [ ]` to `[x]`, run that entry's `**Gate:**`
    checks (they prove integration with previously completed sub-plans — a failure here
@@ -76,17 +79,28 @@ gate and surfaces only at the master close-out — the most expensive place to f
    `**Blocked-accepted:**` is what dissolves the collision: without it there is no legal way
    through, and the executor has to break one of the three.
 4. **Version bumps are deferred to the master close-out.** Sub-plan close-outs run all
-   their usual steps (full suite, the evaluator **its own declared tier calls for**,
+   their usual steps (full suite, except the last sub-plan's, which step 5 runs once after
+   the bumps; the evaluator **its own declared tier calls for**,
    backlog reconcile, workflow audit) EXCEPT step 4, **Bump versions for what changed** — one feature landing
    across five sub-plans is one release event, not five. Note the deferral in each
    sub-plan's close-out.
 5. **Master close-out.** When every register entry is `[x]` and every gate passed: run
    the deferred version bumps once across everything the sub-plans touched (all mirrors),
-   run the full suite (cited, not re-run, when a recorded pass names the tree), run the
+   run the full suite after the bumps (the one full pass of the master, which the last
+   sub-plan deferred, `close-out.md` step 1; cited, not re-run, when a recorded pass names
+   the tree), run the
    independent evaluator pass **that the master's tier calls
    for** (*Which tier the master close-out runs at*), reconcile the review ledger (*The
    master close-out reconciles the review ledger plan-wide*), then append to the master:
    `**Completed:** YYYY-MM-DD — sub-plans: <list>`.
+   A sub-plan closed by `**Abandoned:**` is named in that line as abandoned — `Sub-plan N
+   was abandoned` (or `Sub-plan N abandoned`) — so the list cannot read as though its work was
+   done; `check-master-register.py` reports `MASTER-CLOSED-OVER-ABANDONED` for one it does not
+   name that way.
+   The master close-out deletes the sub-plan branches its owner decisions name, each only
+   where `owner-decision.py match --at closeout --command '<it>' --require-command` lists it,
+   and only once every boundary handoff has been accepted: a sub-plan close-out leaves its
+   branch, because the successor's run is held there (`close-out.md` step 10).
 
    **"Every register entry is `[x]`" is re-derived from the sub-plan files, not read off the
    register.** The register records a flip somebody performed; it is not evidence the flip was

@@ -7,8 +7,10 @@ syntax in `references/maturity-axes.md`, never from what the script prints:
   - an item's `state` is auto | claim | na | unticked | stale-detector; `stale` is true
     for a claim more than 90 days old;
   - `ticked` counts auto + claim lines; `total` counts the lines present minus `[N/A]`;
-  - `axis_ship_ready` is true iff every counted line is ticked, or the axis is empty or
-    N/A-only (ship-ready by vacuity); `stale_count` counts `[STALE-90D]` markers;
+  - `axis_ship_ready` is true iff every counted line is ticked (or the axis is empty or
+    N/A-only) and the axis meets its minimum (`minimum_met`, with `missing` and
+    `na_not_accepted`), per maturity-axes.md's key table; `stale_count` counts
+    `[STALE-90D]` markers;
   - `ship_ready` is true iff every axis is ship-ready, no `[?] stale-detector` marker
     is anywhere in the file, and `errors` is empty;
   - a missing MATURITY.md exits 2 naming its path;
@@ -25,8 +27,10 @@ Run locally:  python3 core/skills/project-maturity/tests/test-maturity-get.py
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -97,13 +101,15 @@ SIX_AXES = HEAD + f"""
 SIX_AXES_EXPECTED = {
     "documentation": {"ticked": 2, "total": 2, "axis_ship_ready": True, "stale_count": 0,
                       "states": ["auto", "auto"]},
-    "security": {"ticked": 1, "total": 1, "axis_ship_ready": True, "stale_count": 0,
+    # A claim that names no item does not meet Security's minimum (security-audit).
+    "security": {"ticked": 1, "total": 1, "axis_ship_ready": False, "stale_count": 0,
                  "states": ["claim"]},
     "packaging": {"ticked": 0, "total": 0, "axis_ship_ready": True, "stale_count": 0,
                   "states": ["na"]},
     "ui_ux": {"ticked": 1, "total": 2, "axis_ship_ready": False, "stale_count": 1,
               "states": ["unticked", "claim", "na"]},
-    "i18n": {"ticked": 0, "total": 0, "axis_ship_ready": True, "stale_count": 0,
+    # An empty i18n axis meets no minimum: it needs a locale or an accepted [N/A].
+    "i18n": {"ticked": 0, "total": 0, "axis_ship_ready": False, "stale_count": 0,
              "states": []},
     "testing": {"ticked": 2, "total": 2, "axis_ship_ready": True, "stale_count": 0,
                 "states": ["auto", "auto"]},
@@ -113,7 +119,7 @@ ALL_READY = HEAD + f"""
 ## Documentation
 
 - [x] auto:repo:README.md
-- [x] claim:{DAY_90}
+- [x] claim:{DAY_90} LICENSE
 
 ## Security
 
@@ -134,7 +140,7 @@ ALL_READY = HEAD + f"""
 ## Testing & CI
 
 - [x] auto:repo:tests/
-- [x] claim:{DAY_91}
+- [x] claim:{DAY_91} CI configured
 """ + NOTES
 
 # The same file with a stale-detector line in one axis.
@@ -343,13 +349,237 @@ def check_yaml(failures: list) -> None:
         failures.append(f"yaml: not block YAML with ship_ready: true:\n{out[:400]}")
 
 
+REFERENCE = HERE.parent / "references" / "maturity-axes.md"
+DETECTORS = HERE.parent / "scripts" / "audit-detectors.py"
+KEY_HEADING = "### How `get` recognises an item"
+ANY_TICKED = "any ticked line"
+
+
+def key_table(text: str) -> list:
+    """The rows of maturity-axes.md's key table, as lists of cell texts."""
+    start = text.find(KEY_HEADING)
+    if start == -1:
+        return []
+    rows = []
+    for line in text[start:].splitlines()[1:]:
+        if line.startswith("#"):
+            break
+        if line.startswith("|") and not set(line) <= set("|-: "):
+            rows.append([c.strip() for c in line.strip().strip("|").split("|")])
+    return rows[1:]  # drop the header row
+
+
+def minimums_case(failures: list, name: str, body: str, want_ready: bool,
+                  axis: str, want_met: bool, want_missing=(), want_na=()) -> None:
+    out = run_json(name, HEAD + body + NOTES, failures)
+    if out is None:
+        return
+    ax = out["axes"].get(axis, {})
+    got = (out.get("ship_ready"), ax.get("minimum_met"), ax.get("missing"),
+           ax.get("na_not_accepted"))
+    want = (want_ready, want_met, list(want_missing), list(want_na))
+    if got != want:
+        failures.append(f"{name}: (ship_ready, {axis}.minimum_met, missing, na_not_accepted) "
+                        f"= {got}, expected {want}")
+    else:
+        print(f"ok   {name}")
+
+
+# Every minimum met, each key named the way real files name it.
+MEETS_ALL = """
+## Documentation
+
+- [x] auto:repo:README.md
+- [x] auto:repo:LICENSE
+
+## Security
+
+- [x] auto:repo:sec-audit-report-20260526-2040.md
+
+## Packaging
+
+- [x] auto:repo:.claude-plugin/marketplace.json
+
+## UI/UX
+
+- [x] auto:repo:app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+
+## i18n
+
+- [N/A] english-only-by-design
+
+## Testing & CI
+
+- [x] auto:repo:app/src/test
+- [x] auto:repo:.github/workflows/ci.yml
+"""
+
+
+def check_minimums(failures: list) -> None:
+    minimums_case(failures, "a file meeting every minimum is ship-ready", MEETS_ALL,
+                  True, "documentation", True)
+    minimums_case(failures, "missing LICENSE makes Documentation short",
+                  MEETS_ALL.replace("- [x] auto:repo:LICENSE\n", ""),
+                  False, "documentation", False, ["LICENSE"])
+    minimums_case(failures, "an unaccepted N/A reason is short",
+                  MEETS_ALL.replace("- [x] auto:repo:sec-audit-report-20260526-2040.md",
+                                    "- [N/A] internal-only"),
+                  False, "security", False, ["security-audit"], ["internal-only"])
+    minimums_case(failures, "an accepted N/A reason meets the axis",
+                  MEETS_ALL.replace("- [x] auto:repo:sec-audit-report-20260526-2040.md",
+                                    "- [N/A] no-attack-surface"),
+                  True, "security", True)
+    # A word inside another word names nothing: "latest" is not "test".
+    minimums_case(failures, "a key matches only as a whole word",
+                  MEETS_ALL.replace("- [x] auto:repo:app/src/test", "- [x] claim:2026-10-01 latest build"),
+                  False, "testing", False, ["test suite"])
+
+
+def check_minimum_forms(failures: list) -> None:
+    minimums_case(failures, "a bare auto:repo:LICENSE line meets the LICENSE minimum",
+                  MEETS_ALL.replace("- [x] auto:repo:README.md\n- [x] auto:repo:LICENSE\n",
+                                    "- [x] claim:2026-10-01 README at the root\n"
+                                    "- [x] auto:repo:LICENSE\n"),
+                  True, "documentation", True)
+    minimums_case(failures, "the legacy sec-audit claim meets Security",
+                  MEETS_ALL.replace("- [x] auto:repo:sec-audit-report-20260526-2040.md",
+                                    "- [x] claim:2026-10-01 sec-audit clean (sec-audit-20260905-1313.md)"),
+                  True, "security", True)
+    minimums_case(failures, "ai-tool meets UI/UX",
+                  MEETS_ALL.replace("- [x] auto:repo:app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+                                    "- [N/A] ai-tool"),
+                  True, "ui_ux", True)
+    minimums_case(failures, "library-no-ui meets UI/UX, as its N/A guidance says",
+                  MEETS_ALL.replace("- [x] auto:repo:app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+                                    "- [N/A] library-no-ui"),
+                  True, "ui_ux", True)
+
+
+# Each evidence form audit-detectors.py writes, as (axis, key, files to create, file text).
+DETECTOR_FORMS = [
+    ("documentation", "README", {"README.md": ""}), ("documentation", "README", {"readme.rst": ""}),
+    ("documentation", "README", {"ReadMe.md": ""}), ("documentation", "README", {"READMEs.md": ""}),
+    ("documentation", "LICENSE", {"LICENSE": ""}), ("documentation", "LICENSE", {"LICENSE.txt": ""}),
+    ("security", "security-audit", {"security-audit-report-20261201-1200.md": "FINDINGS"}),
+    ("security", "security-audit", {"security-report-20261201-1200.md": "FINDINGS"}),
+    ("security", "security-audit", {"app-security-report-20261201-1200.md": "FINDINGS"}),
+    # A prefix the config names (invented; it names no real tool).
+    ("security", "security-audit", {"acme-scan-20261201-1200.md": "FINDINGS"}),
+    ("ui_ux", "icon", {"icon.png": ""}), ("ui_ux", "icon", {"app-icon.svg": ""}),
+    ("ui_ux", "icon", {"app/src/main/res/mipmap-hdpi/ic_launcher.png": ""}),
+    ("ui_ux", "icon", {"ext/icons/icon48.png": "", "ext/manifest.json": "{}"}),
+    ("testing", "test suite", {"tests/a.py": ""}), ("testing", "test suite", {"test/a.py": ""}),
+    ("testing", "test suite", {"spec/a.rb": ""}), ("testing", "test suite", {"src/test/a.kt": ""}),
+    ("testing", "test suite", {"Cargo.toml": "[[test]]\n", "src/lib.rs": ""}),
+    ("testing", "test suite", {"app/src/main/FooTest.kt": ""}),
+    ("testing", "test suite", {"pkg/x_test.go": ""}), ("testing", "test suite", {"web/a.test.ts": ""}),
+    ("testing", "test suite", {"lib/b_test.py": ""}),
+    ("testing", "CI", {".github/workflows/release.yml": ""}),
+    ("testing", "CI", {".gitlab-ci.yml": ""}), ("testing", "CI", {".circleci/config.yml": ""}),
+]
+
+
+def check_detector_forms(failures: list) -> None:
+    """Every line `audit` writes names the key it was written for, so a file the audit
+    filled is never read as short of a minimum."""
+    name = "every detector evidence form names its key"
+    saved = {k: os.environ.get(k) for k in ("STAGED_PLANNING_CONFIG", "XDG_CONFIG_HOME")}
+    with tempfile.TemporaryDirectory() as tmp:
+      try:
+        os.environ.pop("STAGED_PLANNING_CONFIG", None)
+        os.environ["XDG_CONFIG_HOME"] = str(Path(tmp) / "xdg")
+        conf = Path(tmp) / "xdg" / "staged-planning" / "config.yaml"
+        conf.parent.mkdir(parents=True)
+        conf.write_text("security_report_prefixes: [acme-scan-]\n")
+        load = lambda n, f: (lambda s: (s.loader.exec_module(m := importlib.util.module_from_spec(s)), m)[1])(
+            importlib.util.spec_from_file_location(n, f))
+        det, get = load("audit_detectors", DETECTORS), load("maturity_get_forms", SCRIPT)
+        problems = []
+        for i, (axis, key, files) in enumerate(DETECTOR_FORMS):
+            root = Path(tmp) / f"p{i}"
+            for rel, body in files.items():
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text(body.replace("FINDINGS", "**Findings:** 0 CRITICAL, 0 HIGH\n"))
+            fired, _, errs = getattr(det, f"detect_{axis}")(root)
+            ev = [f["evidence"] for f in fired if f["item"] == key]
+            if not ev:
+                problems.append(f"{files}: the detector fired no {key!r} ({fired}, {errs})")
+                continue
+            line = f"auto:repo:{ev[0]}"
+            item = {"label": line, "state": "auto", "evidence": f"repo:{ev[0]}", "stale": False}
+            met, missing, _ = get.minimum(axis, [item])
+            if key in missing:
+                problems.append(f"{line!r} does not name {key!r} "
+                                f"(words {dict(get.MINIMUMS[axis][0])[key]})")
+      finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    if problems:
+        failures.append(f"{name}: " + "; ".join(problems))
+    else:
+        print(f"ok   {name} ({len(DETECTOR_FORMS)} forms)")
+
+
+def check_key_table(failures: list) -> None:
+    """Every minimum is keyed by a name the detectors emit, so `get` and `audit`
+    agree on what an item is called."""
+    name = "the reference's key table names a detector item for every minimum"
+    emitted = set(re.findall(r'"item":\s*"([^"]+)"', DETECTORS.read_text(encoding="utf-8")))
+    rows = key_table(REFERENCE.read_text(encoding="utf-8"))
+    problems = []
+    if not rows:
+        problems.append(f"no table under {KEY_HEADING!r} in maturity-axes.md")
+    axes_seen = set()
+    for row in rows:
+        if len(row) < 4:
+            problems.append(f"row {row} has fewer than 4 cells")
+            continue
+        axes_seen.add(row[0].lower())
+        keys = re.findall(r"`([^`]+)`", row[1])
+        if row[1].lower() != ANY_TICKED and not keys:
+            problems.append(f"row {row[0]}: key cell {row[1]!r} names no item")
+        for k in keys:
+            if k not in emitted:
+                problems.append(f"row {row[0]}: key {k!r} is not an item audit-detectors.py emits")
+    want = {"documentation", "security", "packaging", "ui/ux", "i18n", "testing"}
+    if rows and axes_seen != want:
+        problems.append(f"axes keyed {sorted(axes_seen)}, expected {sorted(want)}")
+    # The script's constants mirror the table, so the two cannot drift apart.
+    spec = importlib.util.spec_from_file_location("maturity_get", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    table = {}
+    for row in rows:
+        if len(row) < 4:
+            continue
+        axis = {"ui/ux": "ui_ux"}.get(row[0].lower(), row[0].lower())
+        key = (re.findall(r"`([^`]+)`", row[1]) or [ANY_TICKED])[0]
+        words = tuple(w.strip() for w in row[2].split(",") if w.strip() not in ("", "—"))
+        reasons = tuple(w.strip() for w in row[3].split(",") if w.strip() not in ("", "—"))
+        table.setdefault(axis, ([], set()))[0].append((key, words))
+        table[axis][1].add(reasons)
+    # Every row of an axis states the same reasons: the axis is met by any of them.
+    script = {a: (list(keys), {tuple(reasons)}) for a, (keys, reasons) in
+              getattr(mod, "MINIMUMS", {}).items()}
+    if table != script:
+        problems.append(f"maturity-get.py MINIMUMS {script} differ from the table {table}")
+    if problems:
+        failures.append(f"{name}: " + "; ".join(problems))
+    else:
+        print(f"ok   {name}")
+
+
 def main() -> int:
     if not SCRIPT.exists():
         print(f"FAIL: script not found at {SCRIPT}", file=sys.stderr)
         return 2
     failures: list = []
     checks = [check_six_axes, check_ready_and_stale_detector, check_missing,
-              check_malformed, check_yaml]
+              check_malformed, check_yaml, check_key_table, check_minimums,
+              check_minimum_forms, check_detector_forms]
     for check in checks:
         check(failures)
     if failures:
@@ -358,7 +588,8 @@ def main() -> int:
             print(f"  - {f}")
         return 1
     print(f"OK — {len(checks)} checks passed (six axes, ready + stale-detector, "
-          f"missing file, malformed, yaml)")
+          f"missing file, malformed, yaml, key table, minimums, minimum forms, "
+          f"detector forms)")
     return 0
 
 

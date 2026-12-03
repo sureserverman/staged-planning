@@ -80,7 +80,7 @@ def throwaway_repo(td: str) -> tuple[Path, Path]:
     to come from the tree, not from cleanup.
 
     This does not weaken the planting claims. Discovery is location-independent by
-    construction — run-tests.sh derives REPO from its own path (line 29) and matches by
+    construction — run-tests.sh derives REPO from its own path (its `REPO=` line) and matches by
     filename — so a claim proved in a copied tree holds in the real one. Group 1 is
     what pins discovery against the real repo's size and prune rules; the planting
     groups pin its generality, which is orthogonal.
@@ -92,12 +92,24 @@ def throwaway_repo(td: str) -> tuple[Path, Path]:
     return tmp, runner
 
 
+def git_ignored(root: Path, paths: set[str]) -> set[str]:
+    """The paths git ignores in `root`'s work tree; none outside a work tree."""
+    if not paths or subprocess.run(["git", "-C", str(root), "rev-parse", "--is-inside-work-tree"],
+                                   capture_output=True).returncode != 0:
+        return set()
+    # -z: without it git C-quotes a non-ASCII path, which then matches nothing.
+    out = subprocess.run(["git", "-C", str(root), "check-ignore", "-z", "--stdin"],
+                         input="\0".join(sorted(paths)) + "\0", capture_output=True, text=True)
+    return {p for p in out.stdout.split("\0") if p}
+
+
 def walk_disk() -> set[str]:
     """Every suite file on disk, walked WITHOUT re-using the runner's glob.
 
     Deliberately an independent implementation: a test that asked the runner what
     it found and then checked the runner found it would pass no matter how narrow
-    the runner's discovery became.
+    the runner's discovery became. Paths git ignores are dropped, as the runner drops
+    them: a local suite under an ignored directory is not part of the tree.
     """
     found = set()
     for dirpath, dirnames, filenames in os.walk(ROOT):
@@ -108,7 +120,7 @@ def walk_disk() -> set[str]:
         for fn in filenames:
             if fn.startswith("test-") and (fn.endswith(".py") or fn.endswith(".sh")):
                 found.add(str(Path(dirpath, fn).relative_to(ROOT)))
-    return found
+    return found - git_ignored(ROOT, found)
 
 
 print("group 1 — every suite on disk is discovered")
@@ -166,8 +178,8 @@ print("group 4 — a suite in an unrunnable language fails loudly, never silentl
 #
 # The runnable .py alongside the .rb keeps the tree shaped like the real case (one suite
 # the runner can execute, one it cannot) rather than a tree with nothing runnable in it.
-# It is not what makes the assertions bite: UNSUPPORTED is checked at run-tests.sh:109,
-# ahead of the empty-sweep guard at :121, so the message appears either way.
+# It is not what makes the assertions bite: run-tests.sh checks UNSUPPORTED ahead of its
+# empty-sweep guard, so the message appears either way.
 with tempfile.TemporaryDirectory() as td:
     tmp, tmp_runner = throwaway_repo(td)
     (tmp / "scripts" / "tests").mkdir(parents=True)
@@ -269,6 +281,73 @@ chk(set(ARG_VALIDATORS) <= set(shipped),
     f"every exempt argument-validator still exists ({sorted(set(ARG_VALIDATORS) - set(shipped)) or 'all present'})")
 chk(shipped, f"the plugin ships validators at all ({shipped})")
 chk(not unlisted, f"every shipped validate-*.py is in EXTRA_VALIDATORS (unlisted: {unlisted or 'none'})")
+
+print("group 10 — a suite git ignores is not part of the tree")
+# A local, ignored suite (under .claude/, say) is not the tree's: one that fails, or
+# one in a language the runner cannot run, must not fail a checkout that never held it.
+# An untracked suite not ignored is a new suite and still runs.
+def run_git(root, *args):
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True,
+                   env=dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                            GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t"))
+
+
+def ignored_world(td):
+    tmp, tmp_runner = throwaway_repo(td)
+    files = {
+        ".gitignore": ".claude/\n",
+        "core/tests/test-tracked.py": "import sys\nsys.exit(0)\n",
+        # The runner's fixed steps, made to pass here so the run's exit is the suites'.
+        "core/skills/executing-plans/scripts/validate-stack-routing.py": "",
+        "hosts/opencode/add/test/index.js": "require('node:test')('ok', () => {});\n",
+        ".claude/tests/test-local-failing.py": "import sys\nsys.exit(1)\n",
+        ".claude/tests/test-local-other.rb": "exit 1\n",
+        # git C-quotes a non-ASCII path unless asked not to (-z).
+        ".claude/tests/test-local-caf\u00e9.py": "import sys\nsys.exit(1)\n",
+    }
+    for rel, text in files.items():
+        (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp / rel).write_text(text)
+    # An empty --template and core.hooksPath=/dev/null keep the host's git templates
+    # and hooks out of the fixture, as test-plan-flip-audit.py's newrepo() does.
+    run_git(tmp, "init", "-q", "--template=")
+    run_git(tmp, "config", "core.hooksPath", "/dev/null")
+    run_git(tmp, "add", "-A")
+    run_git(tmp, "commit", "-qm", "init")
+    new = tmp / "mobile-kit" / "tests" / "test-untracked.sh"
+    new.parent.mkdir(parents=True)
+    new.write_text("exit 0\n")
+    return tmp, tmp_runner
+
+
+with tempfile.TemporaryDirectory() as td:
+    tmp, tmp_runner = ignored_world(td)
+    got = listing(tmp_runner, tmp)
+    chk("core/tests/test-tracked.py" in got, f"a tracked suite is listed ({sorted(got)})")
+    chk("mobile-kit/tests/test-untracked.sh" in got,
+        "an untracked suite git does not ignore is listed")
+    chk(not any(p.startswith(".claude/") for p in got),
+        f"no suite under the ignored .claude/ is listed ({sorted(got)})")
+    res = subprocess.run(["bash", str(tmp_runner)], capture_output=True, text=True, cwd=tmp)
+    chk(res.returncode == 0 and "test-local" not in res.stdout + res.stderr,
+        f"a failing or unrunnable suite under the ignored .claude/ does not fail the run "
+        f"(exit {res.returncode}: {(res.stderr or res.stdout).strip()[-200:]})")
+    # A failing grep in the ignore filter fails the run; it must not empty a scan quietly.
+    shim = tmp / "shim"
+    shim.mkdir()
+    (shim / "grep").write_text("#!/bin/sh\nexit 2\n")
+    (shim / "grep").chmod(0o755)
+    res = subprocess.run(["bash", str(tmp_runner), "--list"], capture_output=True, text=True,
+                         cwd=tmp, env=dict(os.environ, PATH=f"{shim}:{os.environ['PATH']}"))
+    chk(res.returncode != 0 and "ignore" in res.stderr,
+        f"a failing grep in the ignore filter fails the run (exit {res.returncode}: "
+        f"{res.stderr.strip()[-160:]})")
+    shutil.rmtree(shim)
+    shutil.rmtree(tmp / ".git")
+    (tmp / ".claude" / "tests" / "test-local-other.rb").unlink()   # would fail the run here
+    got = listing(tmp_runner, tmp)
+    chk(".claude/tests/test-local-failing.py" in got,
+        "outside a git work tree nothing is dropped: the .claude/ suite is listed")
 
 if fails:
     print(f"FAILED — {len(fails)} check(s):")

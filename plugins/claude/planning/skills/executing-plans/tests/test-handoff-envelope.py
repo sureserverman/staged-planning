@@ -620,10 +620,10 @@ try:
         r9.mkdir()
         real = mod._replace_at
 
-        def boom(hfd, name, body):
+        def boom(hfd, name, body, exclusive=False):
             if name.endswith(".accepted.json"):
                 raise OSError("disk full")
-            return real(hfd, name, body)
+            return real(hfd, name, body, exclusive)
         mod._replace_at = boom
         hid9 = "h-" + "7" * 20
         wrote = mod.write_handoff_file(str(r9), f"{hid9}.accepted.json", b"{}", f".{hid9}.claim")
@@ -631,6 +631,174 @@ try:
         check(wrote is False and not (r9 / ".claude" / "handoffs" / f".{hid9}.claim").exists(),
               "a claim whose envelope fails to write is removed, so a retry is not refused "
               "(red if the claim outlives the failed write)")
+
+        print("a refusal names its cause")
+
+        def refused_fail(root, hid, patch=""):
+            code = ("import importlib.util, os, sys\n"
+                    f"sys.path.insert(0, {str(pathlib.Path(SCRIPT).parent)!r})\n"
+                    f"spec = importlib.util.spec_from_file_location('w', {str(SCRIPT)!r})\n"
+                    "mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)\n"
+                    + patch +
+                    f"sys.exit(mod.main(['fail', '--root', {str(root)!r}, '--handoff-id', {hid!r},"
+                    " '--code', 'no-ready']))\n")
+            r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                               env=env_for(SID), timeout=60)
+            return r.returncode, r.stderr
+
+        r10 = pathlib.Path(tmp) / "sandboxed"
+        (r10 / ".claude" / "handoffs").mkdir(parents=True)
+        hid10 = "h-" + "6" * 20
+        rc, err = refused_fail(r10, hid10, (
+            "real = mod._replace_at\n"
+            "def denied(hfd, name, body, exclusive=False):\n"
+            "    if name.endswith('.json'):\n"
+            "        raise PermissionError(13, 'Permission denied', name)\n"
+            "    return real(hfd, name, body, exclusive)\n"
+            "mod._replace_at = denied\n"))
+        target10 = str(r10 / ".claude" / "handoffs" / f"{hid10}.failed.json")
+        check(rc == 1 and "errno 13" in err and target10 in err
+              and "already accepted" not in err,
+              f"a sandbox write refusal names errno and path ({rc}, {err[:160]!r})")
+        check(not (r10 / ".claude" / "handoffs" / f".{hid10}.claim").exists(),
+              "and its claim is freed for a retry")
+
+        hid11 = "h-" + "5" * 20
+        (r10 / ".claude" / "handoffs" / f".{hid11}.claim").write_bytes(b"")
+        rc, err = refused_fail(r10, hid11)
+        check(rc == 1 and "cannot be read" in err and "already accepted" not in err
+              and f"release-claim --root {r10} --id {hid11}" in err and "owner may run" in err,
+              f"a stuck empty claim names release-claim ({rc}, {err[:200]!r})")
+
+        print("release-claim")
+        claim11 = r10 / ".claude" / "handoffs" / f".{hid11}.claim"
+        rc, out, err = run(["release-claim", "--root", str(r10), "--id", hid11])
+        freed = not claim11.exists()
+        rc2, _o2, err2 = run(["accept", "--root", str(r10), "--handoff-id", hid11,
+                              "--plan", "plan.md"], sid=SID, cwd=str(r10))
+        check(rc == 0 and out == str(claim11) and freed and rc2 == 0
+              and (r10 / ".claude" / "handoffs" / f"{hid11}.accepted.json").is_file(),
+              f"release-claim frees an empty claim and the next accept succeeds "
+              f"({rc}, {out!r}, {err!r}; then {rc2}, {err2[:120]!r})")
+
+        hid13 = "h-" + "3" * 20
+        claim13 = r10 / ".claude" / "handoffs" / f".{hid13}.claim"
+        held = json.dumps({"protocol": PROTOCOL, "version": 1, "event": "HANDOFF_ACCEPTED",
+                           "handoff_id": hid13, "managed_session_id": "s-a", "plan": "p.md",
+                           "timestamp": "2026-10-30T10:00:00Z"}).encode() + b"\n"
+        claim13.write_bytes(held)
+        rc, out, err = run(["release-claim", "--root", str(r10), "--id", hid13])
+        check(rc == 1 and "holds an outcome" in err and claim13.read_bytes() == held,
+              f"release-claim refuses a claim holding an outcome ({rc}, {err!r})")
+
+        hid14 = "h-" + "2" * 20
+        hd14 = r10 / ".claude" / "handoffs"
+        (hd14 / f".{hid14}.claim").write_bytes(b"")
+        (hd14 / f"{hid14}.failed.json").write_bytes(b"{}")
+        rc, out, err = run(["release-claim", "--root", str(r10), "--handoff-id", hid14])
+        check(rc == 1 and "an outcome exists" in err and (hd14 / f".{hid14}.claim").exists(),
+              f"release-claim refuses beside an existing outcome ({rc}, {err!r})")
+        rc, out, err = run(["release-claim", "--root", str(r10), "--id", "h-" + "1" * 20])
+        check(rc == 1 and "no claim" in err, f"release-claim with no claim says so ({rc}, {err!r})")
+
+        def release_case(name, content, expect_rc, beside=None):
+            hid = "h-" + name.encode().hex()[:20].ljust(20, "0")
+            root = pathlib.Path(tmp) / f"release-{name}"
+            hd = root / ".claude" / "handoffs"
+            hd.mkdir(parents=True)
+            c = hd / f".{hid}.claim"
+            content(c, hid)
+            if beside:
+                (hd / f"{hid}.{beside}.json").write_bytes(b"{}")
+            rc, out, err = run(["release-claim", "--root", str(root), "--id", hid])
+            return rc == expect_rc and (os.path.lexists(c) == (expect_rc == 1)), (rc, out, err)
+
+        def body_for(hid, **kw):
+            return json.dumps({"protocol": PROTOCOL, "version": 1, "event": "HANDOFF_ACCEPTED",
+                               "handoff_id": hid, "managed_session_id": "s-a", "plan": "p.md",
+                               "timestamp": "2026-10-30T10:00:00Z", **kw}).encode()
+        for name, content, rc_want, beside, what in (
+                ("malformed", lambda c, h: c.write_bytes(b"{"), 0, None,
+                 "a malformed claim is released"),
+                ("partial", lambda c, h: c.write_bytes(body_for(h)[:40]), 0, None,
+                 "a partial claim is released"),
+                ("foreignid", lambda c, h: c.write_bytes(body_for("h-" + "9" * 20)), 0, None,
+                 "a claim naming another id is released"),
+                ("ready", lambda c, h: c.write_bytes(body_for(h, event="HANDOFF_READY")), 0, None,
+                 "a claim holding a non-outcome event is released"),
+                ("failedheld", lambda c, h: c.write_bytes(body_for(h, event="HANDOFF_FAILED")), 1,
+                 None, "a claim holding a failed outcome is kept"),
+                ("accbeside", lambda c, h: c.write_bytes(b""), 1, "accepted",
+                 "an empty claim beside an accepted outcome is kept"),
+                ("dir", lambda c, h: c.mkdir(), 1, None, "a claim that is a directory is refused")):
+            ok, got = release_case(name, content, rc_want, beside)
+            check(ok, f"release-claim: {what} ({got})")
+
+        target = pathlib.Path(tmp) / "release-link-target"
+        target.write_bytes(b"keep")
+        ok, got = release_case("symlink", lambda c, h: c.symlink_to(target), 0)
+        check(ok and target.read_bytes() == b"keep",
+              f"release-claim: a claim that is a link is removed, its target kept ({got})")
+
+        bare = pathlib.Path(tmp) / "release-bare"
+        bare.mkdir()
+        rc, out, err = run(["release-claim", "--root", str(bare), "--id", "h-" + "8" * 20])
+        check(rc == 1 and not (bare / ".claude").exists(),
+              f"release-claim on a project with no handoffs folder creates nothing ({rc}, {err!r})")
+        elsewhere = pathlib.Path(tmp) / "release-elsewhere"
+        elsewhere.mkdir()
+        rc, out, err = run(["release-claim", "--root", "../release-bare", "--id", "h-" + "8" * 20],
+                           cwd=str(elsewhere))
+        check(rc == 1 and str(bare.resolve() / ".claude") in err,
+              f"release-claim from another folder names the real missing path ({rc}, {err!r})")
+
+        foreign = pathlib.Path(tmp) / "release-foreign"
+        (foreign / ".claude" / "handoffs").mkdir(parents=True)
+        fclaim = foreign / ".claude" / "handoffs" / (".h-" + "7" * 20 + ".claim")
+        fclaim.write_bytes(b"")
+        real_uid = mod.os.getuid
+        mod.os.getuid = lambda: real_uid() + 4242
+        try:
+            code, msg = mod.release_claim(str(foreign), "h-" + "7" * 20)
+        finally:
+            mod.os.getuid = real_uid
+        check(code == 1 and fclaim.exists() and "not owned" in msg,
+              f"release-claim refuses a handoffs folder another user owns ({code}, {msg!r})")
+
+        why = []
+        cwd = os.getcwd()
+        os.chdir(tmp)
+        try:
+            mod.write_handoff_file("no-such-root", "x.json", b"{}", why=why)
+        finally:
+            os.chdir(cwd)
+        expect = os.path.join(os.path.realpath(tmp), "no-such-root")
+        check(len(why) == 1 and why[0].endswith(": " + expect) and "errno 2" in why[0],
+              f"a missing relative root is named once, absolute ({why})")
+
+        hd10 = r10 / ".claude" / "handoffs"
+        (hd10 / "taken.json").write_bytes(b"{}")
+        why = []
+        mod.write_handoff_file(str(r10), "taken.json", b"{}", exclusive=True, why=why)
+        check(len(why) == 1 and str(hd10 / "taken.json") in why[0] and ".tmp" not in why[0],
+              f"an exclusive write that finds its target names the target, not a temp ({why})")
+
+        hid12 = "h-" + "4" * 20
+        (hd10 / f".{hid12}.claim").write_bytes(b"")
+        real_stat = os.stat
+
+        def stat_denied(path, *a, **k):
+            if str(path).endswith(".accepted.json"):
+                raise PermissionError(13, "Permission denied", path)
+            return real_stat(path, *a, **k)
+        mod.os.stat = stat_denied
+        why = []
+        try:
+            mod.write_handoff_file(str(r10), f"{hid12}.failed.json", b"{}", f".{hid12}.claim", why=why)
+        finally:
+            mod.os.stat = real_stat
+        check(len(why) == 1 and "errno 13" in why[0] and why[0] != mod.OUTCOME_EXISTS,
+              f"an unreadable outcome folder is an OS error, not an existing outcome ({why})")
 
         # A claim appears whole in one step, so no kill leaves an empty one.
         kid = "h-" + "7" * 20

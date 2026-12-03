@@ -127,7 +127,8 @@ def verify(wire, root, source, handoff_id, plan, ready, *, adopting=False):
     destination.require(Path(plan).resolve() == Path(ready['plan']), 'plan-mismatch')
     destination.require(Path.cwd().resolve() == Path(root).resolve()
                         == Path(ready['destination']['root']), 'cwd-mismatch')
-    destination.git_identity(root, ready['destination']['branch'])
+    destination.git_identity(root, ready['destination']['branch'],
+                             allow_absent=Path(source).resolve() != Path(root).resolve())
     if adopting:
         # A same-root stage successor resumes the one owned run before accepting.
         # Its current state cannot still be handoff. Prove that the latest saved
@@ -182,8 +183,18 @@ def ready(wire, args, env, sid):
         same = {k: v for k, v in data.items() if k != 'timestamp'}
         destination.require({k: v for k, v in previous.items() if k != 'timestamp'} == same, 'stale-destination')
         return previous
-    destination.require(wire.write_handoff_file(root, path, canonical(data) + b'\n', exclusive=True), 'stale-destination')
+    write_once(wire, root, path, data, 'stale-destination')
     return data
+
+
+def write_once(wire, root, name, data, code):
+    """Write `data` exclusively under the handoff channel, or refuse with `code`, the
+    writer's reason on stderr (the code alone is what a reader sees)."""
+    why = []
+    wrote = wire.write_handoff_file(root, name, canonical(data) + b'\n', exclusive=True, why=why)
+    if not wrote:
+        print(f'refused: could not write {name}: {why[0] if why else "unknown"}', file=sys.stderr)
+    destination.require(wrote, code)
 
 
 def outcome(wire, args, source, data, sid):
@@ -193,7 +204,10 @@ def outcome(wire, args, source, data, sid):
     if args.cmd == 'accept':
         verify(wire, args.root, source, args.handoff_id, args.plan, data,
                adopting=Path(source).resolve() == Path(args.root).resolve())
-        owned(args.root, data['plan'], adopting=True, locator=data['destination']['locator'])
+        state = owned(args.root, data['plan'], adopting=True, locator=data['destination']['locator'])
+        # verify lets a branch absent here pass; the run accepting must own it by now.
+        destination.require(state['owner']['branch'] == data['destination']['branch'],
+                            'branch-mismatch')
     result = dict(data)
     result.update(event=wire.EVENTS[args.cmd][0], managed_session_id=sid,
                   timestamp=wire.envelope('', '', '', None)['timestamp'], ready_sha256=fingerprint(data))

@@ -104,7 +104,8 @@ After the stage's own gate checks pass, if the project's platform ships a stage-
 invoke it as the final gate step — it proves the stage on the real artifact, not just the test
 suite. A failure there is a gate failure (handle it like any other). Brief the stage-verify
 skill with the gate's tier: at an intermediate gate it verifies at stage-scope (touched-module
-instrumented tests); at the final gate it runs the full device suite (plan-scope) — and that
+instrumented tests); at the final gate it runs the full device suite (plan-scope; on a master's last sub-plan,
+stage-scope, because the master close-out runs the full suite, `close-out.md` step 1) — and that
 run IS the plan-scope pass's device portion, not an addition to it (don't run the declared
 `plan-scope:` device suite separately and then the hook's again). Match by project type:
 
@@ -334,6 +335,20 @@ set**, per `honest-gates` and its rule that a behavioral claim is a gate too —
 claim that was true when written and false after a later task shows up. Brief it, as the
 evaluator is briefed, that it returns only after its own background work has finished or been
 stopped, and says which.
+
+**Environment checklist.** When the stage diff reads or writes system files, runs as another
+user, or talks to a peer over a protocol, the brief carries these lines, and the reviewer
+answers each one or marks it not applicable:
+
+- the caller's uid and groups: root, a member, a non-member, a session that lacks the group;
+- each target platform;
+- a file that is missing, unreadable, root-only, a symlink or a FIFO;
+- an older peer on the other end of a protocol;
+- a lost or partial answer.
+
+A brief that names no environment gets none checked: in a recorded run, three environment
+defects each reached a review one round late, and the one brief that named them found them
+in one round.
 
 ## Decisions-conformance check (gate criterion, not advisory)
 

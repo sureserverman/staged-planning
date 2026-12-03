@@ -98,8 +98,9 @@ the one fresh run among the repo's other worktrees (read as the hooks read them)
 two or more there mark none current, this worktree's stale run included, and each plan
 shows as an ordinary row; else this worktree's stale run, with `(stale Nh)`. A run elsewhere that is stale, finished, unreadable,
 or in a worktree whose folder is gone does not compete. From a linked worktree, where a
-records resolver manages the repo, the records home is resolved for the main worktree's path,
-so the same plans show from every worktree; in-tree records stay each checkout's own `docs/`. `context-usage.py` keeps the live-window
+records resolver manages the repo, the records home is resolved for the main worktree's path
+(`lib/records_home.py` does this for every caller, not only the display), so the same plans
+show from every worktree; in-tree records stay each checkout's own `docs/`. `context-usage.py` keeps the live-window
 sidecar in the worktree of the run the display marks current, so the mod writes it where the
 executor reads it.
 
@@ -113,6 +114,7 @@ executor reads it.
 | `⊘ STAGE ORDER` | this file's `stage` depends (its `**Depends on:**` line) on a stage whose gate is not fully `[x]` — an open `[ ]` or a blocked `[~]`. The stage opened too early; `plan-progress.py --stage-order-check` exits 2 on the same condition. |
 | `◌ close-out pending` | a plan that is not the current row has every task done and no **Completed:** or **Abandoned:** line, and no gate check blocked. Dim. The current row never carries it: its phase already says where the run is. |
 | `↻N/M` | a gate being re-run after a failure; see `remediation_round`. |
+| `⚠ recovered` | the run was rebuilt after its snapshot was lost: its `recovery` record names history (receipts, verifications, …) that no recovery brings back, so what the run did before the loss cannot be proven from the state. It stays for the life of the run, also after the owner resolves the recovery: resolving it does not bring the history back. `--json` says `recovered: true`. |
 | `⏸ HANDOFF` | the executor stopped on purpose at a stage gate because a measured stop rule fired (or the owner asked, `rule requested`). Followed by `reason`. Not a failure: the next session resumes from the plan's `**RESUME HERE (<date>):**` block, whose `handoff_id: <id>` line names the handoff. |
 
 **Two front ends draw it.** On Claude Code 2.1.288 or later the plugin's mod
@@ -129,6 +131,8 @@ What `--json` adds for the band, beside each group's counts, markers and `tail`:
 |---|---|---|
 | `id` | each group | 8 hex of the sha1 of the plan's resolved path: the key into `details`, and the suffix of the plan's own pane, `planning-plan-<id>` |
 | `tail_spans` | each group | `tail` split at the line's own colour codes, `[{text, color, dim}]`: `color` a `#rrggbb` from a `38;2;r;g;b` code or null, `dim` from code `2`. Each text is plain (no control or hidden character), and the texts join to `tail` |
+| `gate_id` | each group | the run's last gate id (`gate.id` in the state), or null; it stays after the run leaves the gate, so `phase: "gate"` is what says the gate, and its `remediation_round`, are current. The pane draws a recorded round only then |
+| `recovered` | each group | true when the bar shows `⚠ recovered` (the run's `recovery.missing_history` is not empty); false otherwise, and on every group that is not the pinned run |
 | `palette` | the document | `{green, red, yellow, cyan, purple}` as `#rrggbb`, read from the colour constants the text uses |
 | `details` | the document | every group's stage/task breakdown keyed by its `id` (null where it could not be built); `detail` stays the pinned plan's |
 

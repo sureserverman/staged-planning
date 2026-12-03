@@ -220,6 +220,9 @@ def marker_disagreements(i, line, g):
                       ("⊘ GATE BLOCKED", "gate_blocked")):
         if (text in line) != (g.get(key) is True):
             out.append(f"line {i} {text!r} shown={text in line} vs json {key}={g.get(key)!r}")
+    if ("⚠ recovered" in line) != (g.get("recovered") is True):
+        out.append(f"line {i} '⚠ recovered' shown={'⚠ recovered' in line} vs json "
+                   f"recovered={g.get('recovered')!r}")
     return out
 
 
@@ -3028,6 +3031,41 @@ def case_json_spans():
     shutil.rmtree(tmp, ignore_errors=True)
 
 
+def case_recovered_marker():
+    """Catches: a run rebuilt after its snapshot was lost (state.recovery) drawn as an
+    ordinary run, so nobody watching knows its receipts and history are gone."""
+    print("a recovered run says so:")
+    tmp = Path(tempfile.mkdtemp(prefix="pp-recovered-"))
+    repo = tmp / "repo"
+    (repo / "plans").mkdir(parents=True)
+    env = dict(os.environ, HOME=str(tmp))
+    plan = repo / "plans" / "demo-plan.md"
+    plan.write_text(PLAN)
+    try:
+        write_state(repo, plan=str(plan), phase="task", stage=2, task="2.2",
+                    task_desc="render output",
+                    recovery={"missing_history": ["receipts", "verifications"]})
+        _, line = run(repo)
+        g = (jdoc(run_json(repo, env=env)).get("groups") or [{}])[0]
+        check("⚠ recovered" in line and g.get("recovered") is True,
+              f"a recovered run shows the recovered marker and recovered: true "
+              f"({line.strip()!r}, {g.get('recovered', '<missing>')!r})")
+        write_state(repo, plan=str(plan), phase="task", stage=2, task="2.2",
+                    task_desc="render output")
+        _, line = run(repo)
+        g = (jdoc(run_json(repo, env=env)).get("groups") or [{}])[0]
+        check("⚠ recovered" not in line and g.get("recovered") is False,
+              f"a run with no recovery shows neither ({line.strip()!r}, "
+              f"{g.get('recovered', '<missing>')!r})")
+        write_state(repo, plan=str(plan), phase="task", stage=2, task="2.2",
+                    task_desc="render output", recovery={"missing_history": []})
+        g = (jdoc(run_json(repo, env=env)).get("groups") or [{}])[0]
+        check(g.get("recovered") is False,
+              f"an empty missing_history is not a recovered run ({g.get('recovered', '<missing>')!r})")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def case_json_mode():
     """`--json` — one object, built from the same model as the text bars."""
     print("--json mode — the structured twin of the text bars:")
@@ -3074,14 +3112,22 @@ def case_json_mode():
     want = {"name": "demo", "done": 3, "total": 5, "role": "pinned", "stage": 2,
             "stage_count": 2, "task": "2.2", "phase": "task", "stale_hours": None,
             "remediation_round": None, "blocked_note": None, "status_lag": None,
-            "stage_order": False}
+            "stage_order": False, "gate_id": None, "recovered": False}
     got = {k: g.get(k, "<missing>") for k in want}
     check(got == want, f"json: pinned group fields ({got})")
     every = ("name", "done", "total", "role", "stage", "stage_count", "task", "phase",
              "stale_hours", "remediation_round", "remediation_budget", "blocked_note",
-             "status_lag", "stage_order")
+             "status_lag", "stage_order", "gate_id", "recovered")
     check(all(k in g for k in every),
           f"json: every listed group key is present (missing {[k for k in every if k not in g]})")
+    write_state(repo, plan=str(plan), phase="gate", stage=2, task=None,
+                gate={"id": "stage-2", "checks": ["suite"], "repair_revision": "abc1234"})
+    gdoc = jdoc(run_json(repo, env=env)) or {}
+    gg = (gdoc.get("groups") or [{}])[0]
+    check(gg.get("gate_id") == "stage-2",
+          f"json: gate_id names the run's gate ({gg.get('gate_id', '<missing>')!r})")
+    write_state(repo, plan=str(plan), phase="task", stage=2, task="2.2",
+                task_desc="render output")
     detail = doc.get("detail") if isinstance(doc, dict) else None
     stages = (detail or {}).get("stages") or []
     check([(s.get("number"), s.get("name")) for s in stages]
@@ -3771,6 +3817,39 @@ def case_reader_lock_is_a_short_wait():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def case_late_reader_forks_nothing():
+    """Catches: a redraw that won the reader lock near its deadline still forking a
+    reader it has no time to wait for, so the fork's cost buys no bar."""
+    print("a redraw with less than the floor left:")
+    mod = load_module()
+    tmp = Path(tempfile.mkdtemp(prefix="pp-floor-"))
+    forked = []
+
+    def no_fork():
+        forked.append(1)
+        raise AssertionError("os.fork called")
+
+    real_fork, real_deadline = mod.os.fork, mod.CHILD_DEADLINE_S
+    try:
+        # The whole deadline below the floor: the lock is won at once, with too little left.
+        mod.CHILD_DEADLINE_S = getattr(mod, "READER_FLOOR_S", 0.5) / 2
+        mod.os.fork = no_fork
+        try:
+            got = mod._bounded(lambda cwd: ([], "x"), str(tmp))
+        except AssertionError:
+            got = "forked"
+        check(got is None and not forked,
+              f"a redraw with less than the floor left forks no reader (got {got!r})")
+        mod.os.fork = real_fork
+        lock = mod._reader_lock(str(tmp), time.monotonic() + 1)
+        check(lock != "busy", "...and the reader lock is free afterwards")
+        if isinstance(lock, int):
+            os.close(lock)
+    finally:
+        mod.os.fork, mod.CHILD_DEADLINE_S = real_fork, real_deadline
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def case_reader_lock_fallbacks():
     """Where no lock can be had, redraws fork as before and draw: an unusable lock
     must never cost the bar. Not covered: a lock file another user owns (needs a
@@ -3983,6 +4062,7 @@ def main():
     case_stage_order()
     case_palette_contrast()
     case_json_mode()
+    case_recovered_marker()
     case_json_spans()
     case_detail_folds_repeated_stages()
     case_master_subplans()
@@ -3994,6 +4074,7 @@ def main():
     case_output_released_before_cache_write()
     case_one_stuck_reader_per_cwd()
     case_reader_lock_is_a_short_wait()
+    case_late_reader_forks_nothing()
     case_reader_lock_fallbacks()
     print(f"  --json parity asserted over {len(JSON_PARITY_RUNS)} rendered fixture states")
     check(len(JSON_PARITY_RUNS) >= 50,

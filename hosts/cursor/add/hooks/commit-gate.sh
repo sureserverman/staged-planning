@@ -36,7 +36,8 @@
 # A snapshot the gate cannot read or that names another branch (`state_error`, which a
 # detached HEAD gives in a worktree whose run started on a branch) and a finished run
 # are not "no plan": the gate allows them, so a new plan started after a finished one
-# is ungated until `plan-state.py init` records it.
+# is ungated until `plan-state.py init` records it. Another worktree's state that cannot
+# be read, for a worktree with none of its own, is allowed the same way, named on stderr.
 # A message that merely mentions hooksPath is denied too; the deny says why. These are
 # text rules, a rail and not a sandbox: a command that hides a word from them (a glob,
 # split quoting, an interpreter's -c, a message read from a file) is not seen; where the git
@@ -46,11 +47,10 @@
 # THE ANSWER. beforeShellExecution is a permission hook: every exit prints JSON,
 # {"permission":"allow"} or {"permission":"deny","user_message":…,"agent_message":…}.
 #
-# IT FAILS OPEN on its own errors —
-# with one exception:
-# when the install check's git calls error or time out, it cannot tell whether the shim
-# is installed, and denies as "not installed". CURSOR_COMMIT_GATE=0 disables it — set in
-# Cursor's environment, which the agent's commands do not reach.
+# IT FAILS OPEN on its own errors, the install check's included: a git call there that
+# raises, times out, exits non-zero or prints nothing lets the command through with a
+# stderr note. Only a check that ran and found no current shim denies. CURSOR_COMMIT_GATE=0
+# disables it — set in Cursor's environment, which the agent's commands do not reach.
 set -uo pipefail
 allow() { printf '{"permission":"allow"}\n'; exit 0; }
 PAYLOAD="$(cat)"
@@ -149,14 +149,15 @@ if pcc.mentions_git_commit(command):
                  f"This command was denied because it commits in {r}, and {live}")
 
 
-UNREADABLE = []  # other worktrees' state files present but unreadable, named in the deny
+NOTED = []  # other worktrees' unreadable state files already named on stderr
 
 
 def run_root(repo):
     """The worktree whose run gates `repo`, its state, and whether that state is another
-    worktree's unreadable one. .claude/plan-progress.json is git-ignored, so each worktree
-    has its own: the repo's own run first, and only when it has none in flight (no state, or
-    a finished run) one in flight among the others (pcc.other_runs). What this gate denies
+    worktree's unreadable one (named on stderr; then nothing is in flight). Each worktree
+    has its own .claude/plan-progress.json, which is git-ignored: the repo's own run first,
+    and only when it has none in flight (no state, or a finished run) one in flight among
+    the others (pcc.other_runs). What this gate denies
     without a shim is shared by every worktree, so any one of them gates; two need no
     choosing."""
     state = pcc.read_state(repo)
@@ -169,8 +170,10 @@ def run_root(repo):
         return runs[0][0], runs[0][1], False
     if unreadable:
         for path in unreadable:
-            if path not in UNREADABLE:
-                UNREADABLE.append(path)
+            if path not in NOTED:
+                NOTED.append(path)
+                sys.stderr.write(f"commit-gate: {path} present but unreadable or untrusted; "
+                                 "allowing\n")
         return repo, None, True
     return repo, state, False
 
@@ -190,11 +193,12 @@ def in_flight(repo):
 
 def unstated(repo):
     """True when no execution state names a plan: none, an untrusted one, no plan named,
-    or the named plan gone — or another worktree's state, read for a worktree with none,
-    present but unreadable. A state_error and a finished plan are not this case."""
+    or the named plan gone. A state_error, a finished plan and another worktree's state,
+    read for a worktree with none, present but unreadable are not this case: the gate cannot
+    tell what that run would judge, so it allows, as with its own unreadable state."""
     root, state, unreadable = run_root(repo)
     if unreadable:
-        return True
+        return False
     if isinstance(state, dict) and state.get("state_status") == "state_error":
         return False
     if pcc.finished(state, root):
@@ -213,9 +217,7 @@ if not gated:
     if STAGE_GREEN_COMMIT.search(command) and any(unstated(r) for r in repos):
         deny("Command blocked: a Stage N green commit with no plan in flight.",
              "This command was denied because it commits `Stage N green` while no execution "
-             "state names a plan in this repo, so the stage could never be checked"
-             + "".join(f" ({p} is present but unreadable or untrusted)" for p in UNREADABLE)
-             + ". Record "
+             "state names a plan in this repo, so the stage could never be checked. Record "
              "the run first — `python3 <planning-plugin>/skills/executing-plans/scripts/"
              "plan-state.py init` (executing-plans § Progress state file) — and commit "
              "again; if this commit closes no plan's stage, reword its subject.")
@@ -246,19 +248,27 @@ if re.search(r"\bgit\b", command) and not installer:
         hi = load("hooks_install", INSTALLER)
     except Exception as e:
         allow(f"cannot load {INSTALLER} ({e}); allowing")
+    def git_out(r, *a):
+        # A failed or silent git is a check that did not run, not "not installed".
+        res = git(r, *a)
+        if res.returncode != 0 or not res.stdout.strip():
+            raise RuntimeError(f"git {' '.join(a)} exited {res.returncode}"
+                               + ("" if res.stdout.strip() else " with no output"))
+        return res.stdout.strip()
+
     for r in gated:
         hook = None
         try:
-            hooks = git(r, "rev-parse", "--git-path", "hooks").stdout.strip()
+            hooks = git_out(r, "rev-parse", "--git-path", "hooks")
             hook = Path(hooks) if os.path.isabs(hooks) else r / hooks
-            common = git(r, "rev-parse", "--git-common-dir").stdout.strip()
+            common = git_out(r, "rev-parse", "--git-common-dir")
             common = Path(common) if os.path.isabs(common) else r / common
             # A hooks directory the repo owns, as the installer requires: a shared one
             # gates other repos too, and the installer refuses to write there.
             owned = any(hi.within(hook, b) for b in (r, common))
             ours = owned and hi.shim_is_current(hook / HOOK_NAME)
-        except Exception:
-            owned, ours = True, False
+        except Exception as e:
+            allow(f"could not check the hook install ({e}); allowing")
         if not owned:
             deny("Command blocked: this repo's git hooks directory is shared, so the commit "
                  "gate cannot be installed here.",

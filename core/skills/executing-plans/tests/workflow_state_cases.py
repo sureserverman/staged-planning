@@ -10,6 +10,10 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).resolve().parent.parent/'scripts/plan-state.py'
+# The readers run with no records configuration from this machine, as
+# test-plan-progress.py does: the machine's resolver may sit on a dead mount.
+HERMETIC_ENV={k:v for k,v in os.environ.items() if k!='STAGED_PLANNING_CONFIG'}
+HERMETIC_ENV['XDG_CONFIG_HOME']=tempfile.mkdtemp(prefix='wsc-xdg-')
 
 
 class Case(unittest.TestCase):
@@ -425,24 +429,24 @@ class Rounds(Case):
         for n in (1,2):
             self.begin()
             p=subprocess.run([sys.executable,str(SCRIPT.parent/'plan-progress.py'),'--budget-check'],
-                cwd=self.repo,capture_output=True,text=True,timeout=10)
+                cwd=self.repo,capture_output=True,text=True,timeout=10,env=HERMETIC_ENV)
             self.assertEqual(p.returncode,0,p.stderr)
             self.verify();self.call('complete-round',{'gate_id':'stage-1'})
         p=subprocess.run([sys.executable,str(SCRIPT.parent/'plan-progress.py'),'--budget-check'],
-            cwd=self.repo,capture_output=True,text=True,timeout=10)
+            cwd=self.repo,capture_output=True,text=True,timeout=10,env=HERMETIC_ENV)
         self.assertEqual(p.returncode,2,p.stderr)
         path=self.repo/'.claude/plan-progress.json'
         original=path.read_text();downgraded=json.loads(original)
         del downgraded['schema_version'];del downgraded['remediation_round']
         path.write_text(json.dumps(downgraded))
         p=subprocess.run([sys.executable,str(SCRIPT.parent/'plan-progress.py'),'--budget-check'],
-            cwd=self.repo,capture_output=True,text=True,timeout=10)
+            cwd=self.repo,capture_output=True,text=True,timeout=10,env=HERMETIC_ENV)
         self.assertEqual(p.returncode,3,p.stderr)
         self.assertIn('state_error',p.stderr)
         path.write_text(original)
         (self.repo/'.claude/plan-progress.json').write_text('{corrupt')
         p=subprocess.run([sys.executable,str(SCRIPT.parent/'plan-progress.py'),'--budget-check'],
-            cwd=self.repo,capture_output=True,text=True,timeout=10)
+            cwd=self.repo,capture_output=True,text=True,timeout=10,env=HERMETIC_ENV)
         self.assertEqual(p.returncode,3,p.stderr)
 
     def test_no_go_is_independent_of_active_repair(self):
@@ -472,7 +476,8 @@ class ProjectionReaders(Case):
         path=(SCRIPT.parent/name if name=='plan-progress.py' else
               SCRIPT.parents[3]/'hooks'/name)
         return subprocess.run([sys.executable,str(path),*args],cwd=self.repo,
-            input=json.dumps(stdin or {}),capture_output=True,text=True,timeout=10)
+            input=json.dumps(stdin or {}),capture_output=True,text=True,timeout=10,
+            env=HERMETIC_ENV)
 
     def test_a_detached_head_owns_no_run(self):
         # A checkout with no branch (a tag build, a rebase, a bisect) is idle when no run

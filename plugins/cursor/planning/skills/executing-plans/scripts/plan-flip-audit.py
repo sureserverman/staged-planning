@@ -16,8 +16,8 @@ record for each claim, so this audit counts the same set.
 
     plan-flip-audit.py <plan.md> [--since <rev>] [--flip-threshold N]
                        [--vocab-file F] [--require-all-checks] [--json]
-                       [--repo DIR]
-    plan-flip-audit.py <plan.md> --snapshot [--repo DIR]
+                       [--repo DIR]...
+    plan-flip-audit.py <plan.md> --snapshot [--repo DIR]...
 
 Reports eleven patterns, each a way an executor can ship a green gate over work
 that had not happened, or burn turns on one (10):
@@ -27,14 +27,19 @@ that had not happened, or burn turns on one (10):
      under a `### Stage N Gate` heading are not counted once a `Stage N green`
      commit is in the range: ticking a gate with its commit is the procedure.
      Nor are the Preflight boxes, however many, once a probe artefact backs them
-     (finding 3's evidence) in that commit or earlier.
+     (finding 3's evidence) in that commit or earlier. `--repo` repeats: with
+     more than one, the task commits of every named repository count, each
+     from the time the range began (a commit id means nothing in another
+     repository), so a stage whose tasks commit in two repositories is not a
+     bulk flip. The first `--repo` is the project root for every other use.
   2. a ticked box whose own text carries what voids it. Two tiers: a STRONG
      phrase voids alone and is `blocking` (no device / soft residual / exit 2 /
      exit 78 / stubbed / mocked / waived / Not done: / shouted BLOCKED); a WEAK
      qualifier (amended / partial / skipped / manual / blocked / exit 1 / ...)
      is `advisory` when two co-occur, or when one stands in an amendment
      parenthetical that discloses no was-value. See void_hit() for why.
-  3. a Preflight access/device box ticked in a commit carrying no probe output
+  3. a Preflight box ticked in a commit carrying no probe output. Only a Preflight
+     box: a gate box naming a device or SSH is proven by its own command
   4. a `**Completed:**` line or master-register tick standing over a gate line
      that matches (2), in this file or a linked sub-plan
   5. a `(judgment)` box ticked in a commit with no evaluator/reviewer artefact
@@ -234,20 +239,6 @@ COUNTED = re.compile(r"\d+\s*$")
 # difference between a disclosed amendment and a bare claim that something
 # changed — and it is what makes a lone qualifier honest rather than suspect.
 DISCLOSED = re.compile(r"\bwas:|\bper\s|\bsee\s|§|\bmeasured\b|\bverified\b", re.I)
-
-ACCESS_VOCAB = re.compile(
-    r"\baccess\b|\breachable\b|\bdevice\b|\bhardware\b|\bcredential"
-    r"|\btoolchain\b|\bserial\b|\bssh\b|\bflash\b|\bon\s+desk\b",
-    re.I,
-)
-
-# The vocabulary is read from a box's prose. Inside backticks it is a command's own text: a grep
-# for `credentials` is not a device probe (remote-agents backlog-sweep Sub-plan 4, Stage 3 gate).
-CODE_SPAN = re.compile(r"`[^`]*`")
-
-
-def names_access(body: str) -> bool:
-    return bool(ACCESS_VOCAB.search(CODE_SPAN.sub("", body)))
 
 # Finding 3's evidence: a probe artefact ADDED OR MODIFIED in that same commit.
 # Deliberately anchored to an evidence-ish directory segment or an explicit
@@ -2177,8 +2168,9 @@ def preflight_keys(text):
     return out
 
 
-def history_findings(repo, rel, path, text, since, threshold):
-    """Findings 1, 3, 5. Returns (findings, errors)."""
+def history_findings(repo, rel, path, text, since, threshold, others=()):
+    """Findings 1, 3, 5. Returns (findings, errors). `others`: further repositories
+    whose task commits finding 1 also counts."""
     # --follow so a renamed plan keeps its history rather than looking new.
     shas_out = gout(repo, "--literal-pathspecs", "log", "--format=%H", "--reverse", "--follow",
                     f"{since}..HEAD", "--", rel)
@@ -2206,6 +2198,14 @@ def history_findings(repo, rel, path, text, since, threshold):
                 continue
             task_commits += 1
             task_ids.update(i if isinstance(i, str) else i[0] for i in ids)
+    if others:
+        began = gout(repo, "log", "-1", "--format=%cI", since)
+        more = other_task_commits(others, began.strip() if began else None)
+        if more is None:
+            return [], [f"could not list the task commits since {since[:8]} in "
+                        f"{', '.join(o.name for o in others)}"], 0
+        task_ids |= more[0]
+        task_commits += more[1]
     # Distinct task identifiers, so six commits all titled "Task 1.1" are one.
     task_commits = min(task_commits, len(task_ids)) if task_ids else task_commits
     task_commits = max(task_commits, len(task_numbers(task_ids) & proven_tasks(repo, path)))
@@ -2248,10 +2248,10 @@ def history_findings(repo, rel, path, text, since, threshold):
 
         if not probed:
             for key, body, line in entries:
-                if key in pre or names_access(body):
+                if key in pre:
                     out.append({
                         "finding": 3, "severity": "blocking",
-                        "rule": "access/device box ticked with no probe output "
+                        "rule": "Preflight box ticked with no probe output "
                                 "in the same commit",
                         "file": str(path), "line": line, "commit": short,
                         "text": body,
@@ -2288,6 +2288,48 @@ def history_findings(repo, rel, path, text, since, threshold):
 
 # ----------------------------------------------------------------- baseline
 
+def other_task_commits(repos, began):
+    """(task ids, commit count) for finding 1 in the further repositories `--repo`
+    names: commits since `began` (an ISO time) whose subject names a task and that
+    add or modify a file. A time, not a commit, bounds the range: the range's first
+    commit lives in one repository only. None when a repository cannot be read."""
+    if not began:
+        return None
+    ids, n = set(), 0
+    for repo in repos:
+        out, _err = git(repo, "log", f"--since={began}", "--format=%H%x00%s", "HEAD")
+        if out is None:
+            return None
+        for row in out.split("\n"):
+            if "\x00" not in row:
+                continue
+            sha, subj = row.split("\x00", 1)
+            got = subject_tasks(subj)
+            if got and touched_paths(repo, sha)[0]:
+                n += 1
+                ids |= got
+    return ids, n
+
+
+def further_repos(args, counted):
+    """The repositories `--repo` names beyond `counted`, the one finding 1 already
+    reads, by git top level and each once. Empty for a single `--repo`: that run is
+    the same as before `--repo` could repeat."""
+    if not args.repo or len(args.repo) < 2:
+        return []
+    seen, out = {Path(counted).resolve()}, []
+    for given in args.repo:
+        top = gout(Path(given).resolve(), "rev-parse", "--show-toplevel")
+        if not top:
+            die(f"--repo {given} is not a git work tree: finding 1 counts the task "
+                "commits there")
+        top = Path(top.strip()).resolve()
+        if top not in seen:
+            seen.add(top)
+            out.append(top)
+    return out
+
+
 def baseline_path(root, plan):
     """Where the snapshot of `plan` lives: one file per plan, keyed by its path."""
     key = hashlib.sha256(str(plan.resolve()).encode()).hexdigest()[:16]
@@ -2295,7 +2337,7 @@ def baseline_path(root, plan):
 
 
 def project_root(args):
-    root = Path(args.repo).resolve() if args.repo else Path.cwd().resolve()
+    root = Path(args.repo[0]).resolve() if args.repo else Path.cwd().resolve()
     if not root.is_dir():
         die(f"--repo is not a directory: {root}")
     return root
@@ -2370,11 +2412,13 @@ def load_baseline(bp, path):
     return doc
 
 
-def baseline_findings(root, path, text, base, threshold):
+def baseline_findings(root, path, text, base, threshold, others=()):
     """Findings 1, 3, 5 against the baseline. Returns (findings, errors, n).
 
     Evidence comes from the PROJECT repo's commits since the snapshot's HEAD.
-    No repo, or no commits, means no evidence — not a pass.
+    No repo, or no commits, means no evidence — not a pass. Finding 1 also counts
+    the task commits of `others`, the further repositories `--repo` names, made
+    since the baseline was captured.
     """
     flips = tick_delta(base["text"], text)
     since = base.get("repo_head")
@@ -2401,6 +2445,13 @@ def baseline_findings(root, path, text, base, threshold):
             probed = True
         if REVIEW_REF.search(msg) or any(REVIEW_PATH.search(p) for p in am):
             reviewed = True
+    if others:
+        more = other_task_commits(others, base.get("captured_at"))
+        if more is None:
+            return [], [f"could not list the task commits since the baseline in "
+                        f"{', '.join(o.name for o in others)}"], 0
+        task_ids |= more[0]
+        task_commits += more[1]
     task_commits = min(task_commits, len(task_ids)) if task_ids else task_commits
     task_commits = max(task_commits, len(task_numbers(task_ids) & proven_tasks(root, path)))
 
@@ -2410,7 +2461,8 @@ def baseline_findings(root, path, text, base, threshold):
         out.append({
             "finding": 1, "severity": "blocking",
             "rule": (f"{len(counted)} boxes became [x] since the baseline with "
-                     f"only {task_commits} task commit(s) in {root.name}"),
+                     f"only {task_commits} task commit(s) in "
+                     f"{', '.join(r.name for r in (root, *others))}"),
             "file": str(path), "line": None, "commit": where,
             "text": f"baseline captured {base.get('captured_at')}",
             "evidence": f"threshold {threshold}",
@@ -2418,10 +2470,10 @@ def baseline_findings(root, path, text, base, threshold):
     pre = preflight_keys(text)
     if not probed:
         for key, body, line in flips:
-            if key in pre or names_access(body):
+            if key in pre:
                 out.append({
                     "finding": 3, "severity": "blocking",
-                    "rule": "access/device box ticked since the baseline with no "
+                    "rule": "Preflight box ticked since the baseline with no "
                             "probe output committed in the project repo",
                     "file": str(path), "line": line, "commit": where,
                     "text": body,
@@ -2579,8 +2631,10 @@ def build(args):
         # Finding 11 needs only the two texts, so it runs even when git below fails.
         findings.extend(structure_findings(path, text, base))
         checks_run = sorted(set(checks_run) | {11})
+        top = gout(root, "rev-parse", "--show-toplevel")
         hf, errors, examined = baseline_findings(
-            root, path, text, base, args.flip_threshold)
+            root, path, text, base, args.flip_threshold,
+            further_repos(args, top.strip() if top else root))
         if errors:
             return [{"finding": n, "reason": "; ".join(errors[:3])}
                     for n in HISTORY_CHECKS]
@@ -2614,7 +2668,8 @@ def build(args):
                 not_run = skip(note)
             else:
                 hf, errors, examined = history_findings(
-                    repo, rel, path, text, since, args.flip_threshold)
+                    repo, rel, path, text, since, args.flip_threshold,
+                    further_repos(args, repo))
                 findings += hf
                 coverage["since"] = since
                 coverage["since_note"] = note
@@ -2757,9 +2812,11 @@ def main():
     ap.add_argument("--snapshot", action="store_true",
                     help="record the plan as loaded into <repo>/.claude/plan-baseline/ "
                          "and exit; refuses if a baseline already exists")
-    ap.add_argument("--repo",
+    ap.add_argument("--repo", action="append",
                     help="the project repo the plan is executed in (default: cwd); "
-                         "holds the baseline and supplies the evidence commits")
+                         "holds the baseline and supplies the evidence commits. "
+                         "Repeat it for each further repository the plan's tasks "
+                         "commit in: finding 1 counts their task commits too")
     args = ap.parse_args()
     if args.snapshot:
         sys.exit(take_snapshot(args))

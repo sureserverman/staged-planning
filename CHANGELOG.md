@@ -1,5 +1,41 @@
 # Changelog
 
+## 2.7.0 — 2026-12-03
+
+- **A sub-plan boundary hands off after a real close-out.** A stage handoff note's bullets
+  no longer read as malformed gate rows. A boundary may name a branch its successor will
+  create. Every `accept`/`fail` refusal now states its true cause: the OS error with its
+  path, an existing outcome, or an unreadable claim. New `handoff-envelope.py
+  release-claim` lets a person remove a claim that holds no publishable outcome.
+- **A master runs one full pass and closes over a named abandoned sub-plan.** The last
+  sub-plan defers its plan-scope pass to the master close-out. Sub-plan branches are kept
+  until the master close-out deletes them. `check-master-register.py` accepts a master
+  whose `**Completed:**` line names a sub-plan as abandoned.
+- **The record audit and prove-claim judge the plans they were built for.** The
+  record audit's finding 1 counts task commits across every `--repo` named. prove-claim
+  can prove a checker through a separate `&&` test command. The proof-tools mutation
+  battery finds its anchors again.
+- **The repo's own checks report only real problems.** `run-tests.sh` skips git-ignored
+  suites. An allowlisted skill description is pinned to its size. The corpus record names
+  the commit it was written at, and refuses a dirty tree. `review-ledger-check` no longer
+  reads an earlier sub-plan's `Stage N green` as this stage's end. `owner-decision.py
+  check` refuses an entry naming more than one Sub-plan, as `match` already did.
+- **The commit gates fail open on their own errors.** Cursor's commit gate allows, with a
+  note, when its install check errors. An unreadable run state in another worktree no
+  longer blocks a `Stage N green` commit.
+- **The progress display reads the right records home and tells the truth.** The
+  resolver maps a linked worktree to its main worktree, for every records caller. The
+  renderer skips a reader it has no time left to wait for. The pane shows a gate round only
+  while the gate is open. A recovered run is marked `⚠ recovered`, and `--json` groups
+  gain `recovered` and `gate_id`. Reader tests never touch the real records home.
+- **Reviewers and test authors get one environment checklist.** The Tier-2 and redesign
+  briefs carry it for a diff that touches system files, runs as another user or talks to a
+  peer. A `Test:` that touches system files names the variants its bed covers. A class
+  sweep states its predicate and checks a reused function's preconditions.
+- **`project-maturity get` holds each axis to its minimum.** The minimums have one
+  definition in `maturity-axes.md`. Each axis reports `minimum_met`, `missing` and
+  `na_not_accepted`, and a file short of a minimum is not ship-ready.
+
 ## 2.6.1 — 2026-12-01
 
 - **CI is a cost, not a checkbox.** The maturity Testing axis is satisfied by one Linux

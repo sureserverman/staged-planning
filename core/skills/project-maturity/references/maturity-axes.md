@@ -3,8 +3,8 @@
 This document is the authoritative definition for the six maturity axes used by
 the `project-maturity` skill. It specifies exactly how each axis is
 auto-detected, when a manual claim is appropriate, when N/A is valid, and what
-the minimum state is for a reader to count that axis as green (`project-maturity get`
-does not check it; see § ship_ready aggregation). Every auto-detect rule in this file runs in `../scripts/audit-detectors.py`, with no LLM
+the minimum state for that axis to count as green (`project-maturity get` checks it;
+see § ship_ready aggregation). Every auto-detect rule in this file runs in `../scripts/audit-detectors.py`, with no LLM
 judgement; the skill itself applies the AI-tool waiver and stale-detector marking,
 and `../scripts/maturity-get.py` computes the ship-ready aggregation.
 
@@ -76,33 +76,61 @@ audit`. The reason should be terse but unambiguous, e.g.
 ## ship_ready aggregation
 
 `project-maturity get` (`../scripts/maturity-get.py`) reports `ship_ready: true` if and
-only if **every counted line in the file is ticked** (`[x] auto:` or `[x] claim:`; an
-empty or `[N/A]`-only axis is ready by vacuity), no `[?] stale-detector` marker is
-anywhere in the file, and no line is malformed. It does **not** check the per-axis
-minimums below: they are what a reader of the file holds each axis to, and a file
-that falls short of one can still read `ship_ready: true`.
+only if **every counted line in the file is ticked** (`[x] auto:` or `[x] claim:`), every
+axis meets its minimum (the per-axis minimums in this section), no `[?] stale-detector` marker is anywhere in the file, and
+no line is malformed. An axis short of its minimum reads `minimum_met: false`, with
+`missing` naming the keys it lacks and `na_not_accepted` any `[N/A]` reason it does not
+accept.
 
-Per-axis minimums in the sparse model:
+Per-axis minimums in the sparse model. This list is the one definition: each axis's
+"Ship-ready threshold" below points here and adds only what it does not say. A line that is
+present and left `[ ]` blocks its axis whatever the minimum says, so an optional item is
+either absent, ticked, claimed or `[N/A]`.
 
-- **Documentation** — must contain a `[x]` for README AND for LICENSE. The
-  other two basics (CHANGELOG, CONTRIBUTING) are optional; the audit doesn't
-  add lines for them unless detected, and the user can manually omit them.
-- **Security** — must contain a `[x]` for security-audit clean (auto or manual
-  claim acceptable). If the project has no attack surface, the user can
-  explicitly add `[N/A] no-attack-surface` and that satisfies the axis.
-- **Packaging** — must contain at least one `[x]` line OR an explicit
-  `[N/A] not-distributed`. An entirely empty Packaging section satisfies
-  the axis IFF the `[N/A] not-distributed` line is present in the section.
-- **UI/UX** — must contain a `[x]` for icon (or `[N/A] headless-cli`).
-  Theming and accessibility lines are optional (user adds via manual claim
-  when verified). **Waived for AI-agent tooling projects** — see the
-  project-type section below; the axis is auto-`[N/A] ai-tool`.
-- **i18n** — must contain at least one `[x]` line (a detected locale set)
-  OR `[N/A] english-only-tool`. **Waived for AI-agent tooling projects** —
-  auto-`[N/A] ai-tool`.
-- **Testing & CI** — must contain `[x]` for both "test suite present" AND
-  "CI configured" (auto-detected; user can `[N/A] research-throwaway` if
-  this isn't applicable).
+- **Documentation** — a `[x]` for README and a `[x]` for LICENSE, auto-detected or
+  manually claimed. CHANGELOG and CONTRIBUTING are optional.
+- **Security** — a `[x]` for the security audit: auto-detected, or a manual claim that
+  names the audit artifact (§ Security, Manual claim conditions; `get` checks that the
+  claim names the audit, and the reader checks the artifact). Or `[N/A] no-attack-surface`.
+- **Packaging** — at least one `[x]` line, or `[N/A] not-distributed`.
+- **UI/UX** — a `[x]` for icon, or `[N/A] headless-cli`, or `[N/A] library-no-ui`, or
+  `[N/A] no-launcher-presence`. Theming and accessibility are optional. AI-agent tooling:
+  `[N/A] ai-tool` (§ Project-type detection: AI-agent tooling).
+- **i18n** — at least one `[x]` line (a detected locale set), or
+  `[N/A] english-only-tool`, or `[N/A] english-only-by-design`. AI-agent tooling:
+  `[N/A] ai-tool`.
+- **Testing & CI** — a `[x]` for the test suite and a `[x]` for CI, or
+  `[N/A] research-throwaway`. "CI green on main" and coverage are optional.
+
+### How `get` recognises an item
+
+A ticked line names a key when its text, after the box, holds one of the key's words. A
+line splits into words at every character that is not a letter or digit, between letters
+and digits, at a capital after a lowercase letter, and between an acronym and a
+capitalised word after it, case ignored: `auto:repo:LICENSE`, `README.md`, `app/src/test`
+and `src/FooTest.kt` each hold their key, and `latest` does not hold `test`. A word of
+several parts (`sec-audit`, `cargo.toml`) matches those parts in order. A word ending in
+`*` matches any run of letters and digits that begins with it, as the detector finds a
+README by prefix (`ReadMe.md`, `READMEs.md`). Security also counts an `auto:` line whose
+file is a report by `audit-detectors.py`'s own rule, so a report named by a configured
+`security_report_prefixes` prefix counts. A key is the item name `audit-detectors.py`
+emits for it, and its words cover every evidence form the detector writes. Words alone decide: `[x] claim:… CI green on main`
+names `CI`. An axis also meets its minimum when it holds an `[N/A]` whose reason, the
+first word after the box, is in the last column; when it does not, `na_not_accepted` lists
+the axis's other `[N/A]` reasons, which may belong to optional items.
+
+| Axis | Key | Words that name it | `[N/A]` reasons that meet the axis |
+|---|---|---|---|
+| Documentation | `README` | readme* | — |
+| Documentation | `LICENSE` | license, licence | — |
+| Security | `security-audit` | security-audit, security-report, sec-audit, security audit | no-attack-surface |
+| Packaging | any ticked line | — | not-distributed |
+| UI/UX | `icon` | icon, ic_launcher | headless-cli, library-no-ui, no-launcher-presence, ai-tool |
+| i18n | any ticked line | — | english-only-tool, english-only-by-design, ai-tool |
+| Testing | `test suite` | test suite, test, tests, spec, cargo.toml | research-throwaway |
+| Testing | `CI` | ci, workflows, circleci | research-throwaway |
+
+`sec-audit` is the legacy name of the audit line; files still carry it.
 
 No axis may be in the `[?] stale-detector` state (see "Auto-detector failure
 handling" at the bottom of this document). Stale detectors block ship-ready
@@ -196,10 +224,8 @@ the project maintainer intentionally keeps it there. In that case, use
 
 ### Ship-ready threshold
 
-README and LICENSE must both be auto-ticked (or, in the manual-path edge case,
-manually claimed). CHANGELOG and CONTRIBUTING may be auto-ticked, manually
-claimed, or marked N/A. If either is simply absent (no tick of any kind), the
-axis is not green.
+The minimum is in § ship_ready aggregation. A README or LICENSE the detector misses is
+claimed by hand (§ Manual claim conditions above).
 
 ---
 
@@ -286,10 +312,8 @@ in doubt, run the audit.
 
 ### Ship-ready threshold
 
-The "security audit clean" sub-item must be auto-ticked, OR the axis must be marked
-`[N/A] no-attack-surface`. A manual claim on the overall axis is accepted only
-when backed by an artifact reference, as § Manual claim conditions requires. An absent audit file
-with no N/A blocks ship-ready.
+The minimum is in § ship_ready aggregation. A manual claim needs the artifact reference
+§ Manual claim conditions above requires; `get` does not verify it, the reader does.
 
 ---
 
@@ -397,9 +421,7 @@ handling").
 
 ### Ship-ready threshold
 
-At least one applicable packaging target must be auto-ticked OR manually
-claimed. If the entire axis is marked `[N/A] not-distributed`, that counts as
-green. An axis with no ticks and no N/A blocks ship-ready.
+The minimum is in § ship_ready aggregation.
 
 For **Android** projects: any one peer channel suffices (Play, F-Droid,
 IzzyOnDroid, GitHub Releases APK, Obtainium, Accrescent). Google Play is not
@@ -471,11 +493,8 @@ auto-detected across platforms and require manual claims.
 
 ### Ship-ready threshold
 
-The icon sub-item must be auto-ticked (or `[N/A] no-launcher-presence` with
-documented rationale). Theming and accessibility must each be manually claimed
-or marked N/A — they may not be left with no tick of any kind. A bare unchecked
-`[ ]` on any sub-item blocks ship-ready. For AI-agent tooling projects the
-axis is auto-`[N/A] ai-tool` and does not block.
+The minimum is in § ship_ready aggregation. `[N/A] no-launcher-presence` carries its
+rationale on the line.
 
 ---
 
@@ -536,11 +555,8 @@ A manual claim is appropriate when:
 
 ### Ship-ready threshold
 
-At least one non-default locale must be auto-ticked using any of the patterns
-above, OR the axis must be marked `[N/A] english-only-tool` or
-`[N/A] english-only-by-design`. A project with internationalized UI that has
-not yet shipped any locale files does not meet the threshold. For AI-agent
-tooling projects the axis is auto-`[N/A] ai-tool` and does not block.
+The minimum is in § ship_ready aggregation. A project with internationalized UI that has
+not yet shipped any locale files does not meet it.
 
 ---
 
@@ -609,11 +625,7 @@ require live API calls, which are out of scope here.
 
 ### Ship-ready threshold
 
-"Tests present" and "CI configured" must both be auto-ticked. "CI green on
-main" and "coverage threshold" must each be manually claimed or marked N/A —
-they may not be left as bare unchecked items. A project without a test suite
-or without CI configured does not meet the threshold, regardless of the state
-of the other five axes.
+The minimum is in § ship_ready aggregation.
 
 ---
 

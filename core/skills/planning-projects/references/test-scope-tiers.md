@@ -30,7 +30,7 @@ the merge.
 | **task-scope** | Every Red-Green cycle | The task's own `Test:` — **and nothing else**. The stage-scope command does not run inside a task. On an expensive-suite project the field is targeted *because the author scoped it* (§ Plan-authoring declaration), never as a property of being a task field. |
 | **fix-scope** | After a Tier-1/Tier-2 Critical fix, a gate-triage fix, or **any re-verification inside a gate's remediation loop** | Only the test classes/modules the fix touched, plus the originating task's own `Test:`, the gate check that failed, every cheap repo validator (the `scripts/check-*` class) and every test that doubles a changed signature. Never the full suite, and never a repeat of the gate's stage-scope command — a review or remediation fix is a targeted change and gets a targeted re-proof. |
 | **stage-scope** | Intermediate stage gates | All **cheap host-side checks in full** (unit tests, lint, static/architecture checks, build). **Expensive suites restricted to the modules touched by the stage's commits.** Never `clean`. |
-| **plan-scope** | Final stage gate + close-out — once | The full suite from a clean state, including every expensive suite and every quarantined slow test. The one place `clean` belongs. |
+| **plan-scope** | Final stage gate + close-out — once; on a master's last sub-plan, the master close-out, after the bumps | The full suite from a clean state, including every expensive suite and every quarantined slow test. The one place `clean` belongs. |
 
 `clean` appears in **exactly one command per plan**: the plan-scope pass. An
 intermediate gate that wipes incremental state re-buys the whole build for nothing —

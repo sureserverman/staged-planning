@@ -214,12 +214,16 @@ export function paneLines(state: PlanModelState | null, agents: AgentRecord[], w
   if (pinned !== undefined) {
     const indent = master !== undefined ? '└ ' : ''
     const tail = plain(pinned.tail)
-    if (register === null) lines.push({ text: `${indent}${plain(pinned.name)}${counts(pinned)}${tail ? ` ${tail}` : ''}`, colour: 'cyan', bold: true })
-    // The tail already shows ↻N/M during a gate; outside one, a recorded round
-    // gets its own line. Both numbers come from the script, never a default here.
+    // A run rebuilt from a lost snapshot is marked beside its name, from the field,
+    // unless the tail already carries the script's marker.
+    const recovered = pinned.recovered === true && !tail.includes('⚠ recovered') ? ' ⚠ recovered' : ''
+    if (register === null) lines.push({ text: `${indent}${plain(pinned.name)}${recovered}${counts(pinned)}${tail ? ` ${tail}` : ''}`, colour: 'cyan', bold: true })
+    // A recorded round belongs to the gate it was spent in: drawn only while that
+    // gate is open (phase `gate`), and once only, since the tail may already show
+    // ↻N/M. Both numbers come from the script, never a default here.
     const round = pinned.remediation_round
     const budget = pinned.remediation_budget
-    if (typeof round === 'number' && typeof budget === 'number' && !tail.includes('↻')) {
+    if (pinned.phase === 'gate' && typeof round === 'number' && typeof budget === 'number' && !tail.includes('↻')) {
       lines.push({ text: `remediation ↻${round}/${budget}`, colour: 'yellow' })
     }
   }

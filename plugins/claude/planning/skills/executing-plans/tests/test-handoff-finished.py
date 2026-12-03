@@ -201,6 +201,16 @@ class Finished(unittest.TestCase):
         self.run_cli(expected=3)
         self.assertEqual(self.finished().read_text(), '{broken')
 
+    def test_a_refused_write_prints_its_reason(self):
+        if os.geteuid() == 0:
+            self.skipTest('root ignores folder permissions')
+        self.channel.chmod(0o555)
+        self.addCleanup(self.channel.chmod, 0o755)
+        r = self.run_cli(expected=3)
+        self.assertEqual(r.stdout.strip(), 'stale-finished')
+        self.assertIn('errno 13', r.stderr)
+        self.assertIn(str(self.channel), r.stderr)
+
     def test_wrong_owned_plan_refused(self):
         other = self.root / 'other-plan.md'
         other.write_text(self.single())

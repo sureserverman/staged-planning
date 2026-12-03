@@ -431,6 +431,27 @@ def main():
           "a second finding in an already-swept class reads as another instance, so the "
           "executor fixes it and re-sweeps — the oscillation the budget bounds but cannot "
           "converge")
+    # The set is a predicate over the data or the operation, with the command beside it.
+    # Grepping the defect's own string finds the copies of one wrong line and misses the
+    # other readers of the same data, which is where a sibling defect usually lives.
+    naming = section(shapes_text, r"(?m)^## Naming the set", r"(?m)^## ")
+    check("bug-is-a-class.md has a § Naming the set to hold the predicate", bool(naming),
+          "no '## Naming the set' heading in bug-is-a-class.md")
+    check("the class sweep names a reader/writer/caller predicate",
+          affirms_predicate(naming, r"every reader\s*/\s*writer\s*/\s*caller of",
+                            r"command", window=300),
+          "bug-is-a-class.md § Naming the set lists techniques (grep the string, list the "
+          "siblings, list the callers) but states no predicate, so the sweep's set is "
+          "whatever the chosen technique happens to return")
+    # A fix that reuses a function in a new caller inherits its assumptions: a walk
+    # written for root on one host, reused in a user-run scan, fails on the files only
+    # root can read.
+    check("a reused function's preconditions are checked in its new caller",
+          affirms_predicate(section(shapes_text, r"(?m)^## Reusing a function in a new caller",
+                                    r"(?m)^## "), r"preconditions", r"new caller", window=200),
+          "bug-is-a-class.md does not ask a fix that reuses a function in a new caller to "
+          "check that function's preconditions (who runs it, as which uid, which files may "
+          "be missing) there first")
 
     # Anchored on the definition's own heading. The bare phrase first matches a forward
     # pointer in the Tier-2 paragraph ("per the **exit criterion** below"), giving a

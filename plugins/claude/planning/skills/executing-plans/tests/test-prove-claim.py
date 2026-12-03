@@ -522,7 +522,8 @@ subprocess.run(["git", "-C", str(repo_r), "add", "run.sh"], check=True)
 subprocess.run(["git", "-C", str(repo_r), "commit", "-q", "-m", "runner"], check=True, env=GIT_ENV)
 r = claim(repo_r, plan_r, 1, patch(repo_r, "run.sh", "python3 tests/test_calc.py", "exit 1"),
           test=RUNNER)
-if r.returncode == 1 and "which the test command runs" in r.stderr:
+if (r.returncode == 1 and "which the test command runs" in r.stderr
+        and "no other command" not in r.stderr):
     ok("a break of the script the test command runs is refused")
 else:
     bad(f"the test runner must not be breakable, exit {r.returncode}", r.stderr)
@@ -700,6 +701,49 @@ for runner, files, rel in [
     else:
         bad(f"the script `{runner}`'s recipe runs must not be breakable, exit {r.returncode}",
             r.stdout + r.stderr)
+
+# A task that builds a checker runs its unit tests and then the checker itself, so the
+# Test runs the file the break edits. The break is not refused at once: each
+# other `&&` command of the Test runs before and under it, and the claim stands when one of
+# them goes red. The record names that command. No such command -> refused, naming why.
+CHECK_PY = ("import sys\nsys.path.insert(0, '.')\n\n\ndef bad(add):\n"
+            "    return add(2, 3) != 5\n\n\nif __name__ == '__main__':\n"
+            "    from calc import add\n    sys.exit(1 if bad(add) else 0)\n")
+TEST_CHECK = ("import sys\nsys.path.insert(0, '.')\nfrom check_calc import bad\n"
+              "assert bad(lambda a, b: a - b)\nassert not bad(lambda a, b: a + b)\n")
+# The break `return False` blinds the checker: only its unit test sees it. `return True`
+# makes the checker fail on good code: only the checker's own command goes red.
+for test_cmd, new, want in (
+        ("python3 tests/test_check.py && python3 check_calc.py", "return False", "proven"),
+        ("python3 tests/test_calc.py && python3 check_calc.py", "return True", "no other"),
+        ("python3 tests/test_check.py && python3 check_calc.py || echo skipped", "return False",
+         "swallowed")):
+    repo_k, plan_k = world(test_cmd)
+    with_files(repo_k, {"check_calc.py": CHECK_PY, "tests/test_check.py": TEST_CHECK})
+    brk_k = patch(repo_k, "check_calc.py", "return add(2, 3) != 5", new)
+    r = claim(repo_k, plan_k, 1, brk_k, test=test_cmd)
+    got = json.loads(rec(repo_k, plan_k, "claim", 1).read_text()) \
+        if rec(repo_k, plan_k, "claim", 1).is_file() else {}
+    if want == "proven":
+        if (r.returncode == 0 and got.get("red_command") == "python3 tests/test_check.py"
+                and got.get("red", {}).get("exit") not in (None, 0)):
+            ok("a checker break is proven by the unit-test command, and the record names it")
+        else:
+            bad(f"a checker break is proven by the unit-test command: exit {r.returncode}, "
+                f"red_command {got.get('red_command')!r}", r.stdout + r.stderr)
+    elif want == "no other":
+        if (r.returncode == 1 and not got
+                and "edits check_calc.py, which the test command runs" in r.stderr
+                and "no other command of the Test goes red under it" in r.stderr):
+            ok("a checker break with no other command going red is refused, naming why")
+        else:
+            bad(f"a checker break with no other command going red is refused: exit "
+                f"{r.returncode}", r.stdout + r.stderr)
+    elif r.returncode == 1 and not got and "still PASSES" in r.stderr:
+        ok("a checker break the whole Test swallows (`|| echo`) is refused")
+    else:
+        bad(f"a checker break the whole Test swallows (`|| echo`) is refused: exit "
+            f"{r.returncode}", r.stdout + r.stderr)
 
 # Catches: the runner-file rule too wide (a file the runner never reads) or too narrow
 # (the runner run from another directory, through a wrapper, or by yarn/pnpm).

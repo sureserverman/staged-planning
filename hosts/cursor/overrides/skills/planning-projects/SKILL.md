@@ -500,7 +500,7 @@ After all tasks in a stage pass their individual tests, run a stage-level integr
 ### What a stage gate checks
 
 - **Integration**: The tasks in this stage interact correctly (e.g., the API endpoint serves data from the database schema that was just created)
-- **Regressions**: Scoped to the gate's position in the plan. Intermediate gates check at **stage-scope** — cheap host-side checks in full, any expensive suite restricted to the modules the stage touched, never `clean`. The final gate (and close-out) runs **plan-scope** — one full clean pass. A cheap full suite (well under ~5 min) skips the tiering. Scope policy: `references/test-scope-tiers.md`.
+- **Regressions**: Scoped to the gate's position in the plan. Intermediate gates check at **stage-scope** — cheap host-side checks in full, any expensive suite restricted to the modules the stage touched, never `clean`. The final gate (and close-out) runs **plan-scope** — one full clean pass — except on a master's last sub-plan, whose final gate stays at stage-scope: the master close-out runs that pass after the bumps. A cheap full suite (well under ~5 min) skips the tiering. Scope policy: `references/test-scope-tiers.md`.
 - **Goal verification**: The stage's stated goal is actually met end-to-end, not just task-by-task
 - **Early integration premise** — at the first driveable stage, author one bounded
   smoke case against the actual available artifact and configured route. Record

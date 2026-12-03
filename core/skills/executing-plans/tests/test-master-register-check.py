@@ -323,6 +323,26 @@ def main():
          silent={"state": "[x]", "sub_closeout": "\n**Completed:** 2026-01-02 — done\n",
                  "master_closeout": "\n**Completed:** 2026-01-03 — sub-plans: 1\n"})
 
+    # A master may close over an abandoned sub-plan its Completed line names as
+    # abandoned: the close-out list then cannot read as though the work was done.
+    abandoned = "\n**Abandoned:** 2026-01-02 — retired\n"
+    for said in ("Sub-plan 1 was abandoned unbuilt and is not done",
+                 "Sub-plan 1 abandoned"):
+        with tempfile.TemporaryDirectory() as tmp:
+            build(tmp, state="[x]", sub_closeout=abandoned,
+                  master_closeout=f"\n**Completed:** 2026-01-03 — sub-plans: none. {said}.\n")
+            got, _ = kinds(tmp)
+            check(f"a Completed line naming the abandoned sub-plan is silent ({said!r})",
+                  "MASTER-CLOSED-OVER-ABANDONED" not in got, f"got {got}")
+    for said in ("Sub-plan 2 was abandoned", "Sub-plan 10 was abandoned",
+                 "Sub-plan 1 was not abandoned"):
+        with tempfile.TemporaryDirectory() as tmp:
+            build(tmp, state="[x]", sub_closeout=abandoned,
+                  master_closeout=f"\n**Completed:** 2026-01-03 — sub-plans: 1. {said}.\n")
+            got, _ = kinds(tmp)
+            check(f"a Completed line naming another sub-plan still fires ({said!r})",
+                  "MASTER-CLOSED-OVER-ABANDONED" in got, f"got {got}")
+
     # A master's own `[~]` is acceptable on the same terms a sub-plan's is. Without
     # this, the kind is unclearable except by falsifying the `[~]`.
     case("master acceptance clears MASTER-GATE-BLOCKED", "MASTER-GATE-BLOCKED",

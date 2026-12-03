@@ -321,6 +321,9 @@ Parsing rules:
   unchanged.
 - A master plan with a `**Completed:** <date> — sub-plans: <list>` close-out line and
   all register entries `[x]` is fully done.
+  An entry whose sub-plan carries `**Abandoned:**` is named in that line as abandoned
+  (`Sub-plan N was abandoned`, or `Sub-plan N abandoned`); `completed_names_abandoned(text, N)`
+  reads it.
 
 **Format guarantee (parser safety, locked by `core/lib/tests/test-plan-parser.py`):** a
 master plan yields **zero** candidates without master-specific code, on both paths. Its

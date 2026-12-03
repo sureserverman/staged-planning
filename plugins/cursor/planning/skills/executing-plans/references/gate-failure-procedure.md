@@ -151,6 +151,11 @@ review is not reviewed again: the gate report names it `round K: redesign — un
 loop ends on the budget, never on a reviewer going quiet. One review line is written per
 round whose redesign it covered.
 
+When the redesign's diff reads or writes system files, runs as another user, or talks to a
+peer over a protocol, this review's brief carries the **Environment checklist** from
+`stage-gate.md` § Deep code review (Tier 2), and the reviewer answers each line or marks it
+not applicable.
+
 ## Remediation that re-runs a live check
 
 A live or device-bound check — a real bot session, a device, a remote host — costs minutes per
@@ -176,7 +181,7 @@ agrees with the stub. It stays a useful test of the code around it, and the labe
 from being read as evidence about the system it imitates.
 
 Position: only a round that re-runs a live or device-bound check. A round whose
-checks all run on the host pays nothing here. `plan-flip-audit.py --repo` reports a
+checks all run on the host pays nothing here. `plan-flip-audit.py --repo` (the first, as `--repo` repeats) reports a
 `Stage N gate remediation` or `Stage N gate, remediation` commit, dated on or after the plan's
 own date, for a gate with a `**Live check` line and no `fixture-sweep:` trailer (finding 10,
 advisory). It matches by stage number and date, so plans sharing a date and stage numbers

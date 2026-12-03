@@ -23,6 +23,12 @@ export type PlanGroup = {
   status_lag?: number | null
   task_not_in_plan?: boolean | null
   stage_order?: boolean | null
+  // The run's last gate id (`state.gate.id`), kept after the run leaves the gate;
+  // `phase` says whether it is still open.
+  gate_id?: string | null
+  // True when the run was rebuilt from a lost snapshot (`state.recovery`); the tail
+  // then carries `⚠ recovered`.
+  recovered?: boolean
   // What the text line shows after its bar, plain: drawn verbatim by the band.
   tail?: string
   // A short stable id for the plan (8 hex of the sha1 of its resolved path): the

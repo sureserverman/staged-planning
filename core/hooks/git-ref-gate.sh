@@ -63,7 +63,9 @@
 #
 # IN ANY WORKTREE the plan in flight is this worktree's own, and only when it has none
 # (no state, or a finished run) the one in flight among the others (resolve_run_root):
-# .claude/ is git-ignored, so each worktree has its own state file.
+# .claude/ is git-ignored, so each worktree has its own state file. With none in flight
+# there, another worktree's state that cannot be read allows, naming the file, as this
+# worktree's own unreadable state does; a readable run elsewhere still judges.
 # IT FAILS OPEN on its own errors (no python3, unreadable state, git or
 # import failures, any uncaught exception) and says why on stderr. A record it cannot read is a problem with the
 # record, not an error of the hook: it refuses. There is deliberately NO
@@ -240,7 +242,8 @@ def resolve_run_root(state):
     is git-ignored, so each worktree has its own: this worktree's run first, and only when it
     has none in flight (no state, or a finished run) the one in flight among the others
     (pcc.other_runs). Two or more cannot be told apart (ambiguous). With none, another
-    worktree's state present but unreadable or untrusted is named, as no plan in flight: a
+    worktree's state present but unreadable or untrusted allows, with a note naming it, as
+    this worktree's own state_error does: the gate cannot tell what that run would judge. A
     worktree left detached reads that way for good, so it must not hide a readable run."""
     if state is not None and not pcc.finished(state, repo):
         return repo, state
@@ -250,7 +253,7 @@ def resolve_run_root(state):
     if runs:
         return runs[0]  # a readable run outranks another worktree's unreadable state
     if unreadable:
-        unstated(", ".join(unreadable) + " present but unreadable or untrusted")
+        allow(", ".join(unreadable) + " present but unreadable or untrusted; allowing")
     return repo, state
 
 

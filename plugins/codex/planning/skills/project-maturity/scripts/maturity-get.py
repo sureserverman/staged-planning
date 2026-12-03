@@ -3,7 +3,8 @@
 
 This is the deterministic lane for `get`. It finds `<records home>/MATURITY.md` through
 `lib/records_home.py`, classifies every line of the six axis sections, and computes the
-per-axis and overall ship-readiness by the rules in SKILL.md § `get`. There is **no
+per-axis and overall ship-readiness by the rules in SKILL.md § `get`, each axis held to
+its minimum in `../references/maturity-axes.md` (`MINIMUMS` below). There is **no
 LLM judgement here** — a line either matches one of the tick-state syntaxes in
 `../references/maturity-axes.md` or it is reported under `errors`, never guessed at.
 
@@ -15,8 +16,9 @@ Output shape (stdout, JSON; `--format yaml` prints the same shape as YAML):
       "file":    "<absolute path of MATURITY.md>",
       "audited": "<YYYY-MM-DD the file was last written>",
       "axes": {
-        "documentation": {"ticked": 2, "total": 2, "axis_ship_ready": true,
-                          "stale_count": 0, "items": [
+        "documentation": {"ticked": 2, "total": 2, "minimum_met": true,
+                          "missing": [], "na_not_accepted": [],
+                          "axis_ship_ready": true, "stale_count": 0, "items": [
           {"label": "auto:repo:README.md", "state": "auto",
            "evidence": "repo:README.md", "stale": false}, ...]},
         "security": {...}, "packaging": {...}, "ui_ux": {...}, "i18n": {...},
@@ -58,6 +60,24 @@ AXIS_HEADINGS = {
 }
 AXES = ["documentation", "security", "packaging", "ui_ux", "i18n", "testing"]
 STALE_DAYS = 90
+
+# The per-axis minimums, mirroring maturity-axes.md § How `get` recognises an item
+# (test-maturity-get.py holds the two equal). Per axis: the keys a ticked line must name,
+# each with the words that name it, and the [N/A] reasons that meet the axis instead.
+ANY_TICKED = "any ticked line"
+MINIMUMS = {
+    "documentation": ([("README", ("readme*",)), ("LICENSE", ("license", "licence"))], ()),
+    "security": ([("security-audit", ("security-audit", "security-report", "sec-audit",
+                                       "security audit"))],
+                 ("no-attack-surface",)),
+    "packaging": ([(ANY_TICKED, ())], ("not-distributed",)),
+    "ui_ux": ([("icon", ("icon", "ic_launcher"))],
+              ("headless-cli", "library-no-ui", "no-launcher-presence", "ai-tool")),
+    "i18n": ([(ANY_TICKED, ())], ("english-only-tool", "english-only-by-design", "ai-tool")),
+    "testing": ([("test suite", ("test suite", "test", "tests", "spec", "cargo.toml")),
+                 ("CI", ("ci", "workflows", "circleci"))],
+                ("research-throwaway",)),
+}
 
 HEADING_RE = re.compile(r"^(#{1,2})\s+(.*?)\s*#*\s*$")
 BULLET_RE = re.compile(r"^(\s*)[-*+]\s+(.*)$")
@@ -201,16 +221,81 @@ def parse(text: str, today: date):
     return axes, errors, stale_detector_anywhere
 
 
+# A word is a run of letters or digits, and a capital after a lowercase letter starts a
+# new one: `FooTest.kt` holds foo, test, kt; `README.md` holds readme, md; `latest` is one.
+WORD_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+")
+
+
+def words(text: str) -> list:
+    return [w.lower() for w in WORD_RE.findall(text)]
+
+
+def names(text: str, word: str) -> bool:
+    """`text` holds `word`'s words, in order and adjacent (`sec-audit` is sec, audit). A
+    word ending in `*` is a prefix, as the detector's README rule is: it matches any run of
+    letters and digits that begins with it (`ReadMe.md`, `READMEs.md`)."""
+    if word.endswith("*"):
+        stem = word[:-1].lower()
+        return any(run.startswith(stem) for run in re.split(r"[^a-z0-9]+", text.lower()))
+    have, want = words(text), words(word)
+    return any(have[i:i + len(want)] == want for i in range(len(have) - len(want) + 1))
+
+
+_REPORT_RULE = []
+
+
+def is_report(evidence: str) -> bool:
+    """True when an `auto:` line's file is a security report by audit-detectors.py's own
+    rule: its default names, or a `security_report_prefixes` prefix the config names.
+    A detector that cannot be loaded makes this False, never an error."""
+    if not _REPORT_RULE:
+        try:
+            spec = importlib.util.spec_from_file_location(
+                "maturity_audit_detectors", Path(__file__).resolve().parent / "audit-detectors.py")
+            det = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(det)
+            prefixes, _ = det._configured_prefixes()
+            _REPORT_RULE.append([det.DEFAULT_REPORT_RE] + [
+                re.compile("^" + re.escape(x) + det.STAMP) for x in prefixes])
+        except Exception:
+            _REPORT_RULE.append([])
+    name = evidence.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
+    return any(r.match(name) for r in _REPORT_RULE[0])
+
+
+def minimum(axis: str, items: list):
+    """(met, missing keys, [N/A] reasons the axis does not accept) for one axis."""
+    keys, accepted = MINIMUMS[axis]
+    ticked = [i["label"] for i in items if i["state"] in ("auto", "claim")]
+    if axis == "security" and any(i["state"] == "auto" and is_report(i["evidence"] or "")
+                                  for i in items):
+        ticked.append("security-audit")
+    reasons = [(i["evidence"] or "").split()[0].rstrip(".,;:").lower()
+               for i in items if i["state"] == "na" and i["evidence"]]
+    if any(r in accepted for r in reasons):
+        return True, [], []
+    missing = [k for k, words in keys
+               if not (ticked if k == ANY_TICKED else
+                       [lab for lab in ticked if any(names(lab, w) for w in words)])]
+    if not missing:
+        return True, [], []
+    return False, missing, [r for r in reasons if r not in accepted]
+
+
 def aggregate(axes):
     out = {}
     for a in AXES:
         items = axes[a]["items"]
         ticked = sum(1 for i in items if i["state"] in ("auto", "claim"))
         total = sum(1 for i in items if i["state"] != "na")
+        met, missing, na_not_accepted = minimum(a, items)
         out[a] = {
             "ticked": ticked,
             "total": total,
-            "axis_ship_ready": ticked == total and axes[a]["errors"] == 0,
+            "minimum_met": met,
+            "missing": missing,
+            "na_not_accepted": na_not_accepted,
+            "axis_ship_ready": ticked == total and axes[a]["errors"] == 0 and met,
             "stale_count": axes[a]["stale_count"],
             "items": items,
         }

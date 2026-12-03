@@ -506,6 +506,91 @@ try:
             got = f1_of(mode, *args)
             check(got is not None and bool(got) == want, f"probed Preflight, {mode}: {why}", got)
 
+    # ---- finding 3 reads Preflight boxes only, in both modes, as core does
+    F3_PLAN = ("# Plan\n\n## Preflight\n\n- [ ] The bench device answers on its serial port.\n\n"
+               "## Stage 1\n\n### Task 1.1: thing\n- **Status:** [x]\n\n### Stage 1 Gate\n\n"
+               "- [ ] the rig is reachable over SSH from the bench host\n")
+
+    def f3_of(mode, box):
+        proj = newrepo(f"f3-{mode}")
+        with open(os.path.join(proj, "README"), "w") as fh:
+            fh.write("x\n")
+        commit(proj, "chore: initial commit")
+        plan = os.path.join(newdir("f3-plans") if mode == "snapshot" else proj, "p.md")
+        with open(plan, "w") as fh:
+            fh.write(F3_PLAN)
+        if mode == "snapshot":
+            subprocess.run([sys.executable, AUDIT, plan, "--snapshot", "--repo", proj],
+                           capture_output=True, text=True, cwd=tmp, env=dict(env0))
+        else:
+            commit(proj, "authored")
+            base = git(proj, "rev-parse", "HEAD").strip()
+        with open(os.path.join(proj, "f1.txt"), "w") as fh:
+            fh.write("1\n")
+        commit(proj, "Stage 1 Task 1.1: work")
+        with open(plan, "w") as fh:
+            fh.write(F3_PLAN.replace(f"- [ ] {box}", f"- [x] {box}"))
+        if mode == "snapshot":
+            r, doc = audit(plan, proj)
+        else:
+            commit(proj, "progress")
+            r = subprocess.run([sys.executable, AUDIT, plan, "--since", base, "--json"],
+                               capture_output=True, text=True, cwd=proj, env=dict(env0))
+            doc = json.loads(r.stdout) if r.stdout.strip().startswith("{") else None
+        if doc is None or 3 not in doc.get("checks_run", []):
+            return None
+        return [f for f in doc.get("findings", []) if f.get("finding") == 3]
+
+    for mode in ("snapshot", "history"):
+        got = f3_of(mode, "the rig is reachable")
+        check(got == [], f"a gate box naming access is not finding 3 ({mode})", got)
+        got = f3_of(mode, "The bench device answers")
+        check(got is not None and len(got) == 1,
+              f"a Preflight box naming a device without probe output is still finding 3 ({mode})", got)
+
+    # ---- finding 1 counts task commits in every --repo, in both modes, as core does
+    TWO_PLAN = "# Plan\n\n## Stage 1: split\n\n" + "".join(
+        f"### Task 1.{i}: part {i}\n- **Status:** [ ]\n\n" for i in range(1, 9))
+
+    def two_repo_f1(mode, n_repos):
+        a, b = newrepo(f"two-{mode}-a"), newrepo(f"two-{mode}-b")
+        for r in (a, b):
+            with open(os.path.join(r, "README"), "w") as fh:
+                fh.write("x\n")
+            commit(r, "chore: initial commit")
+        plan = os.path.join(newdir("two-plans") if mode == "snapshot" else a, "p.md")
+        with open(plan, "w") as fh:
+            fh.write(TWO_PLAN)
+        if mode == "snapshot":
+            subprocess.run([sys.executable, AUDIT, plan, "--snapshot", "--repo", a],
+                           capture_output=True, text=True, cwd=tmp, env=dict(env0))
+        else:
+            commit(a, "authored")
+            base = git(a, "rev-parse", "HEAD").strip()
+        for i in range(1, 9):
+            r = a if i <= 4 else b
+            with open(os.path.join(r, f"f{i}.txt"), "w") as fh:
+                fh.write(f"{i}\n")
+            commit(r, f"Stage 1 Task 1.{i}: part {i}")
+        with open(plan, "w") as fh:
+            fh.write(TWO_PLAN.replace("**Status:** [ ]", "**Status:** [x]"))
+        cmd = [sys.executable, AUDIT, plan, "--repo", a, "--json"]
+        cmd += ["--repo", b] if n_repos == 2 else []
+        if mode == "history":
+            commit(a, "progress")
+            cmd += ["--since", base]
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=a, env=dict(env0))
+        doc = json.loads(r.stdout) if r.stdout.strip().startswith("{") else None
+        if doc is None or 1 not in doc.get("checks_run", []):
+            return None
+        return [f for f in doc.get("findings", []) if f.get("finding") == 1]
+
+    for mode in ("snapshot", "history"):
+        got = two_repo_f1(mode, 1)
+        check(bool(got), f"the same ticks audited with one --repo are a bulk flip ({mode})", got)
+        got = two_repo_f1(mode, 2)
+        check(got == [], f"honest ticks over two repositories are not a bulk flip ({mode})", got)
+
     # ---- needs: notes: the fork reads an Outcome's need exactly as core does
     cspec = importlib.util.spec_from_file_location(
         "core_pfa", os.path.join(REPO, "core", REL, "plan-flip-audit.py"))

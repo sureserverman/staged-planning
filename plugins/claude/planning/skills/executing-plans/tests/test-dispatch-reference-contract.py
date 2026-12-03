@@ -12,8 +12,8 @@ not a skill of its own. What it pins:
      main-session re-run of each green task's test; the trailer check; the merge check.
   2. Gone from it: the common-mistakes table, the when-not-to-use list and any Sources
      heading. The file is at most 12000 bytes.
-  3. The trunk's reference map names the file, the trunk is no larger than 59186 bytes,
-     and the old skill folder does not exist.
+  3. The trunk's reference map names the file, the trunk is no larger than its ceiling in
+     scripts/trunk-budget.txt, and the old skill folder does not exist.
 
 (The old skill's name and the Sources heading are split in the code below: the plan's
 gates grep the whole tree for them, tests included.)
@@ -31,15 +31,30 @@ TRUNK = os.path.join(SKILL_DIR, "SKILL.md")
 REF = os.path.join(SKILL_DIR, "references", "dispatch.md")
 OLD_SKILL = os.path.join(os.path.dirname(SKILL_DIR), "dispatching-" + "parallel-agents")
 MAX_REF_BYTES = 12000
-# The ceiling scripts/trunk-budget.txt holds for this trunk, which names what each rise
-# pays for: 2.3.0 raised it for the literal prove-claim and plan-state calls, 2.4.0 for
-# the literal `owner-decision.py match --rule` call and its four events, 2.5.0 for the
-# baseline's citation of a recorded pass and the code-free clauses at the gate and close-out.
-MAX_TRUNK_BYTES = 59186
 # Three hosts ship a whole-file fork of the reference; the host-neutral part of the
 # contract binds each. Host facts (how the host spawns, its trailer wording, its notes)
 # cost up to 1500 B more. Absent from a built copy of this test.
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
+# The trunk's ceiling is the one scripts/trunk-budget.txt holds, which names what each
+# rise pays for. Read, not copied: a copy here went stale when a fix grew the trunk and
+# the budget file was raised with it, failing this suite with the budget check green.
+BUDGETS = os.path.join(REPO, "scripts", "trunk-budget.txt")
+TRUNK_KEY = "core/skills/executing-plans/SKILL.md"
+
+
+def trunk_ceiling():
+    """(ceiling, why-not): the budget file's ceiling for this trunk. A built copy has no
+    scripts/, so the check is reported not run there; a budget file without this trunk's
+    entry is a failure, never a skip."""
+    if not os.path.isfile(BUDGETS):
+        return None, "no scripts/trunk-budget.txt beside this copy (a built copy)"
+    with open(BUDGETS, encoding="utf-8") as fh:
+        for line in fh:
+            parts = line.split("#", 1)[0].split()
+            if len(parts) == 2 and parts[0] == TRUNK_KEY and parts[1].isascii() \
+                    and parts[1].isdigit():
+                return int(parts[1]), None
+    return 0, f"no entry for {TRUNK_KEY} in scripts/trunk-budget.txt"
 FORKS = [os.path.join(REPO, "hosts", h, "overrides", "skills", "executing-plans",
                       "references", "dispatch.md") for h in ("codex", "cursor", "opencode")]
 MAX_FORK_BYTES = MAX_REF_BYTES + 1500
@@ -197,8 +212,12 @@ def check_trunk():
     check("the trunk's reference map names references/stack-routing.md",
           "`references/stack-routing.md`" in text,
           "the trunk does not cite the routing table at its new path")
-    check(f"the trunk is at most {MAX_TRUNK_BYTES} bytes", len(raw) <= MAX_TRUNK_BYTES,
-          f"{len(raw)} bytes")
+    ceiling, why = trunk_ceiling()
+    if ceiling is None:
+        print(f"NOT RUN  the trunk is within its budget — {why}")
+    else:
+        check(f"the trunk is within its budget, {ceiling} bytes", len(raw) <= ceiling and not why,
+              why or f"{len(raw)} bytes")
     check("the old skill folder does not exist", not os.path.exists(OLD_SKILL),
           f"still present: {OLD_SKILL}")
     for rel in ("references/stack-routing.md", "scripts/validate-stack-routing.py"):

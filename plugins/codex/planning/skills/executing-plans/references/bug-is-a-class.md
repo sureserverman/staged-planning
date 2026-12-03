@@ -67,8 +67,13 @@ large enough to discover a set one member at a time.
 
 ## Naming the set
 
-Enumerate it with a command — grep the defect's distinguishing string, list every sibling of
-the failing artifact's kind, list every caller of the changed symbol. Start from the task's
+For a presence-shaped class, state the set as a predicate over the data or the operation
+the defect touches — **every
+reader / writer / caller of <the data or the operation>** — with the command that enumerates
+it written beside it. Grepping the defect's distinguishing string is one way to enumerate, and
+it is not the predicate: it returns the copies of one wrong line and misses the other readers
+of the same data. Listing every sibling of the failing artifact's kind, or every caller of the
+changed symbol, are others. Start from the task's
 `Scope:` field where it declares one; that is a starting point, not an authority, and a sweep
 that finds members the `Scope:` did not means the plan's `Scope:` line is wrong and is fixed
 as part of the repair. **When no `Scope:` exists, you still enumerate** — and that is the
@@ -82,6 +87,15 @@ remediation budget exists to bound, and bounding it is not the same as convergin
 see it, the repair is a technique change, not another round (above). **Write the
 command down** — in the commit body, or in the gate report when a gate is what surfaced the
 bug. The next round then argues with a command rather than a recollection.
+
+## Reusing a function in a new caller
+
+A fix that calls an existing function from a new caller checks that function's preconditions
+in the new caller before the fix is committed: who runs it, as which uid and groups, and which
+of the files it reads may be missing or unreadable there. The function is right for the callers
+it was written for. A walk of a gateway's configuration tree, written to run as root, reused in
+a scan the user runs, fails on the first file only root can read; the fix that reused it was
+green in the root-run test bed it inherited.
 
 ## The whole project is the search space, not the plan's blast radius
 

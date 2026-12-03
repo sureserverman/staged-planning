@@ -15,6 +15,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,9 +32,39 @@ def check(ok, msg):
         FAILURES.append(msg)
 
 
+GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,
+                          text=True, env=GIT_ENV).stdout.strip()
+
+
+def committed_copy(dest):
+    """A committed git repo holding this checkout's core/ and corpus-regress.py, as they
+    are on disk. --write-expected records the commit of the repo it runs from and refuses
+    a dirty one, so the runs below use this copy: they test the code being edited, and
+    pass or fail the same whatever state this checkout is in. An empty --template and
+    core.hooksPath=/dev/null keep the host's git templates and hooks out."""
+    src = pathlib.Path(SCRIPT).resolve().parents[1]
+    shutil.copytree(src / "core", dest / "core",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    (dest / "scripts").mkdir(parents=True)
+    shutil.copy(SCRIPT, dest / "scripts" / "corpus-regress.py")
+    git(dest, "init", "-q", "--template=")
+    git(dest, "config", "core.hooksPath", "/dev/null")
+    git(dest, "add", "-A")
+    git(dest, "commit", "-qm", "copy")
+    return dest
+
+
+REPO_COPY = None
+
+
 def run(*args):
-    r = subprocess.run([sys.executable, SCRIPT, *map(str, args)],
-                       capture_output=True, text=True)
+    r = subprocess.run([sys.executable, str(REPO_COPY / "scripts" / "corpus-regress.py"),
+                        *map(str, args)], capture_output=True, text=True)
     return r.returncode, r.stdout + r.stderr
 
 
@@ -75,6 +106,7 @@ if not os.path.isfile(SCRIPT):
 
 with tempfile.TemporaryDirectory() as d:
     root = pathlib.Path(d)
+    REPO_COPY = committed_copy(root / "repo")
     home = root / "corpus"
     home.mkdir()
     (home / "2026-01-05-widgets-plan.md").write_text(CLEAN, encoding="utf-8")
@@ -118,6 +150,30 @@ with tempfile.TemporaryDirectory() as d:
           f"({rec['validate-gate-checks']})")
     check(exp["plans"]["2026-01-05-widgets-plan.md"]["validate-gate-checks"]["rc"] == 0,
           "the clean plan is recorded as clean")
+    head = git(REPO_COPY, "rev-parse", "HEAD")
+    check(exp.get("commit") == head and head[:12] in out,
+          f"a written record names its commit, and the summary prints it "
+          f"({exp.get('commit')!r} vs {head}; {out.strip()[-160:]})")
+
+    print("group 2b — only a clean tree records")
+    raw = (home / "expected.json").read_text(encoding="utf-8")
+    tracked = REPO_COPY / "core" / "skills" / "planning-projects" / "scripts" / "validate-dispatch.py"
+    original = tracked.read_text(encoding="utf-8")
+    tracked.write_text(original + "\n# an uncommitted edit\n", encoding="utf-8")
+    rc, out = run("--corpus", home, "--corpus", live_glob, "--write-expected")
+    check(rc == 2 and "uncommitted" in out and "validate-dispatch.py" in out,
+          f"a dirty tree refuses to record, naming the changed file (rc {rc}; "
+          f"{out.strip()[-200:]})")
+    check((home / "expected.json").read_text(encoding="utf-8") == raw,
+          "and writes nothing")
+    tracked.write_text(original, encoding="utf-8")
+    (REPO_COPY / "scratch-notes.txt").write_text("untracked\n", encoding="utf-8")
+    rc, out = run("--corpus", home, "--corpus", live_glob, "--write-expected")
+    check(rc == 0, f"an untracked file does not refuse a record (rc {rc}; {out.strip()[-160:]})")
+    (REPO_COPY / "scratch-notes.txt").unlink()
+    rc, out = run("--corpus", home)
+    check(rc == 0 and head[:12] in out.strip().splitlines()[-1],
+          f"a compare run's summary names the record's commit ({out.strip()[-160:]})")
 
     print("group 3 — an unchanged corpus matches; the recorded sources are re-read")
     rc, out = run("--corpus", home)

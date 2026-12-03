@@ -1,6 +1,7 @@
 """Correlate a terminal workflow with its exact v2 supervisor request."""
 import os
 import re
+import sys
 from pathlib import Path
 
 import handoff_destination as destination
@@ -84,7 +85,10 @@ def finished(wire, root, plan, env):
                             == {k: v for k, v in data.items() if k != 'timestamp'}, 'stale-finished')
     else:
         bounded(data, name, wire.MAX_READ_BYTES)
-        destination.require(wire.write_handoff_file(root, name, canonical(data) + b'\n', exclusive=True),
-                            'stale-finished')
+        why = []
+        wrote = wire.write_handoff_file(root, name, canonical(data) + b'\n', exclusive=True, why=why)
+        if not wrote:
+            print(f'refused: could not write {name}: {why[0] if why else "unknown"}', file=sys.stderr)
+        destination.require(wrote, 'stale-finished')
     print(os.path.join(root, wire.CLAUDE_DIR, wire.HANDOFF_DIR, name))
     return 0

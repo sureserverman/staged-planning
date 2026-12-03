@@ -214,10 +214,10 @@ try:
     other = mkrepo("cg-idle", plan=False)
     installer = os.path.join(out, "scripts", "hooks-install.py")
 
-    def gate(cmd, root):
+    def gate(cmd, root, env=None):
         p = {"hook_event_name": "beforeShellExecution", "cursor_version": "x", "command": cmd,
              "cwd": root, "workspace_roots": [root]}
-        r = run("commit-gate.sh", p)
+        r = run("commit-gate.sh", p, env)
         try:
             return json.loads(r.stdout).get("permission"), r
         except ValueError:
@@ -227,6 +227,22 @@ try:
     check(perm == "deny" and "--install --repo" in json.loads(r.stdout)["agent_message"],
           "in flight with no shim, git is denied, naming the install command", r.stdout)
     check(gate("git status", other)[0] == "allow", "with no plan in flight git is allowed")
+    # A git that fails, or prints nothing, only for one of the install check's two
+    # rev-parse calls; every other call goes to the real git.
+    real_git = shutil.which("git", path=env0.get("PATH"))
+    assert real_git, "git is not on PATH"
+    for label, call, body in (("exits 128 with empty stdout", "--git-path hooks", "exit 128"),
+                              ("prints nothing", "--git-path hooks", "exit 0"),
+                              ("--git-common-dir exits 128", "--git-common-dir", "exit 128")):
+        fake = tempfile.mkdtemp(dir=tmp)
+        with open(os.path.join(fake, "git"), "w") as fh:
+            fh.write('#!/bin/sh\ncase " $* " in *" rev-parse %s "*) %s;; esac\n'
+                     'exec %s "$@"\n' % (call, body, real_git))
+        os.chmod(os.path.join(fake, "git"), 0o755)
+        perm, r = gate("git status", repo, {"PATH": fake + os.pathsep + env0.get("PATH", "")})
+        check(perm == "allow" and "could not check the hook install" in r.stderr,
+              f"an install check whose git fails is allowed with a note ({label})",
+              r.stdout + r.stderr)
     perm, r = gate('git commit -q -m "Stage 1 green"', other)
     check(perm == "deny" and "plan-state.py init" in json.loads(r.stdout).get("agent_message", ""),
           "with no plan in flight, a Stage N green commit is denied, naming plan-state.py init",
@@ -472,9 +488,9 @@ try:
     with open(mstate, "w") as fh:
         fh.write("not json\n")
     perm, r = gate('git commit -q -m "Stage 1 green"', linked)
-    check(perm == "deny" and mstate in json.loads(r.stdout).get("agent_message", ""),
-          "an unreadable state file in the main worktree denies a Stage N green commit, naming it",
-          r.stdout)
+    check(perm == "allow" and mstate in r.stderr,
+          "an unreadable main-worktree state allows a Stage N green with a note naming it",
+          r.stdout + r.stderr)
     main, linked = wt_pair("wt-co", plan=False)
     done = os.path.join(tmp, "done-plan.md")
     with open(done, "w") as fh:

@@ -316,6 +316,25 @@ def part5_execution_reads_the_answers():
         check(f"5 {rel(path)} step 10 runs `plan-state.py finish` before it leaves the run's branch",
               re.search(r"`plan-state\.py finish`[^.]*before[^.]*branch", " ".join(step.split())) is not None,
               step[:200])
+        # Catches: a sub-plan close-out that deletes or leaves its branch before the
+        # successor accepts — the boundary's hold is owned by that branch.
+        flat = " ".join(step.split())
+        check(f"5 {rel(path)} step 10: a sub-plan close-out defers its branch deletion to the master close-out",
+              "branch deletion waits for the master close-out" in flat
+              and re.search(r"until the successor (accepts|resumes)", flat) is not None, step[-240:])
+        # Catches: a sub-plan whose close-out ran `finish` and then tried to hold that
+        # terminal run for its boundary handoff (`ready` refuses `run-not-runnable`).
+        last = " ".join(section(read(path), "## Last step, every close-out").split())
+        check(f"5 {rel(path)} § Last step: a sub-plan close-out re-holds a fresh run after finish",
+              "A finished run cannot be held" in last and "`init`" in last
+              and "in another repository" in last, last[-240:])
+    masters = copies("executing-plans", "references/master-plans.md")
+    check("5 every master-plans.md copy is found", len(masters) >= (3 if ROOT else 1), f"{masters}")
+    for path in masters:
+        m = re.search(r"(?ms)^5\. \*\*Master close-out\.\*\*(.*?)(?=^\d+\. |^#|\Z)", read(path))
+        flat = " ".join((m.group(1) if m else "").split())
+        check(f"5 {rel(path)} step 5: the master close-out deletes the sub-plan branches",
+              "deletes the sub-plan branches" in flat, flat[:200])
     gates = copies("executing-plans", "references/stage-gate.md")
     check("5 every stage-gate.md copy is found", len(gates) >= (4 if ROOT else 1), f"{gates}")
     for path in gates:

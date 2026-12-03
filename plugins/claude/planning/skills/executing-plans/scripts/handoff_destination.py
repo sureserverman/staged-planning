@@ -102,8 +102,13 @@ def metadata(text, entry=False):
     return result
 
 
-def git_identity(root, branch=None):
-    """Validate the exact existing Git root/worktree and its checked out branch."""
+def git_identity(root, branch=None, allow_absent=False):
+    """Validate the exact existing Git root/worktree and its checked out branch.
+
+    With `allow_absent` (a boundary into another root), a named branch with no local ref
+    there yet passes and is returned: the successor creates it before it initializes its
+    run. An existing branch other than the checked out one, a detached HEAD, or a name git
+    could not create there is still a mismatch."""
     try:
         root = Path(root)
         require(root.is_absolute() and root.is_dir(), 'destination-unavailable')
@@ -116,7 +121,26 @@ def git_identity(root, branch=None):
                            capture_output=True, text=True, timeout=10)
         actual = p.stdout.strip()
         require(p.returncode == 0 and bool(actual), 'branch-mismatch')
-        require(branch is None or actual == branch, 'branch-mismatch')
+        if branch is not None and actual != branch:
+            require(allow_absent, 'branch-mismatch')
+            p = subprocess.run(['git', '-C', str(root), 'check-ref-format', '--branch', branch],
+                               capture_output=True, text=True, timeout=10)
+            require(p.returncode == 0 and p.stdout.strip() == branch, 'branch-mismatch')
+            p = subprocess.run(['git', '-C', str(root), 'rev-parse', '--verify', '--quiet',
+                                'refs/heads/' + branch], capture_output=True, text=True, timeout=10)
+            require(p.returncode == 1 and not p.stdout.strip(), 'branch-mismatch')
+            # A name git could not create beside an existing ref (`a` with `a/b`, or `a/b`
+            # with `a`) is refused here rather than at the successor's `git switch -c`.
+            p = subprocess.run(['git', '-C', str(root), 'for-each-ref', '--format=%(refname)',
+                                'refs/heads/' + branch + '/'], capture_output=True, text=True, timeout=10)
+            require(p.returncode == 0 and not p.stdout.strip(), 'branch-mismatch')
+            parts = branch.split('/')
+            for i in range(1, len(parts)):   # exact parents only: a sibling `a/c` is no collision
+                p = subprocess.run(['git', '-C', str(root), 'rev-parse', '--verify', '--quiet',
+                                    'refs/heads/' + '/'.join(parts[:i])],
+                                   capture_output=True, text=True, timeout=10)
+                require(p.returncode == 1 and not p.stdout.strip(), 'branch-mismatch')
+            actual = branch
         return str(root), actual
     except (OSError, subprocess.SubprocessError) as exc:
         raise DestinationError('destination-unavailable') from exc
@@ -133,23 +157,34 @@ def master_path(plan, text):
 
 
 def gates_done(text, master=False):
-    active, groups = False, []
+    """A stage gate's checklist ends at the first unindented line that is not a bullet
+    (a `**Stage N handoff:**` lead-in, a paragraph). Inside it every bullet must be a gate
+    item; after it only note bullets may follow, and a gate item there still counts."""
+    active, listing, groups = False, False, []
     for line in visible_lines(text):
         if master:
             if line.startswith('**Gate:**'):
-                active = True
+                active = listing = True
                 groups.append([])
+                continue
             elif line.startswith('#'):
                 active = False
         elif line.startswith('#'):
-            active = bool(PARSER.GATEHDR_RE.match(line))
+            active = listing = bool(PARSER.GATEHDR_RE.match(line))
             if active:
                 groups.append([])
-        if active and re.match(r'^\s*[-*]\s+', line):
+            continue
+        if not active:
+            continue
+        if re.match(r'^\s*[-*]\s+', line):
             m = PARSER.GATE_ITEM_RE.match(line)
             if m is None:
-                return False
+                if listing or re.match(r'^\s*[-*]\s*\[.?\]', line):
+                    return False
+                continue
             groups[-1].append(PARSER.gate_item_state(m[1]))
+        elif not master and line.strip() and not line[0].isspace():
+            listing = False
     return bool(groups) and all(g and all(s == 'done' for s in g) for g in groups)
 
 
@@ -276,7 +311,12 @@ def resolve_destination(plan, source_root, locator, *, boundary=False, selection
     declared = metadata(header(text))
     require(not declared or not entry_meta or declared == entry_meta, 'destination-metadata')
     declared = declared or entry_meta
-    root, branch = git_identity(declared.get('root', source_root), declared.get('branch'))
+    target = declared.get('root', source_root)
+    try:
+        other = Path(target).resolve() != Path(source_root).resolve()
+    except OSError:
+        other = True
+    root, branch = git_identity(target, declared.get('branch'), allow_absent=other)
     if locator is not ANY_TASK:
         locator_valid(text, locator)
     return {'root': root, 'branch': branch, 'plan': str(plan), 'locator': locator,

@@ -391,6 +391,7 @@ try:
         f"- **OD-2** — branch feat/m — {Q} — applies to: Sub-plan 2 Preflight",
         f"- **OD-3** — bump the version — {Q} — applies to: close-out",
         f"- **OD-4** — run it — {Q} — applies to: Sub-plan 9 Preflight",
+        f"- **OD-5** — commit the probe — {Q} — applies to: Sub-plan 2 and Sub-plan 3 at Preflight",
         "", "## Sub-plans", "",
         "### Sub-plan 1: a", "- **Status:** [x]", "- **Plan:** ./2026-10-26-m-sub-01-a-plan.md", "",
         "### Sub-plan 2: b", "- **Status:** [ ]", "- **Plan:** ./2026-10-26-m-sub-02-b-plan.md", "",
@@ -405,6 +406,8 @@ try:
     expect("outside a master's section" in out, "a sub-plan's own entry naming a Sub-plan is refused", out)
     rc, out = run("match", "--plan", sub2, "--at", "preflight")
     expect(rc == 0 and listed(out) == ["OD-2"], "a master entry for Sub-plan 2 Preflight applies to it", out)
+    expect("names more than one Sub-plan; one entry covers one" in out,
+           "a master entry naming two Sub-plans is refused as covering more than one, at the sub-plan", out)
     rc, out = run("match", "--plan", master, "--at", "closeout")
     expect(rc == 1 and listed(out) == [], "run on the master itself, its entries bind sub-plans, not the master", out)
 
@@ -567,6 +570,10 @@ try:
     rc, out = run("check", master)
     expect(rc == 1 and "no Sub-plan 9" in out and "names no Sub-plan" in out,
            "check on a master reports a sub-plan its register lacks and an entry naming none", out)
+    # Catches the backlog-sweep master's OD-13: check passed an entry naming four
+    # Sub-plans, which match then refused at every one of them.
+    expect("OD-5" in out and "names more than one Sub-plan; one entry covers one" in out,
+           "check on a master refuses an entry naming two Sub-plans, as match would", out)
     stray = plan("stray-plan.md", {1: ["1.1"]}, [
         "- OD-1 — merge — " + Q + " — applies to: close-out",
         "- none — the catalog triggered no question (swept 2026-10-26)",

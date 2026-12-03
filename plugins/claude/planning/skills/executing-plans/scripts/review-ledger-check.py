@@ -345,10 +345,15 @@ def evaluator_mandated(plan_text, stage):
 def files_moved_since(sha, stage, repo, plan):
     """The files the commit the stage ends on (its `Stage N green`, else HEAD) holds
     differently from <sha>: a command green there says nothing about those. proof/ and
-    the plan are the gate's own record, written after the command ran."""
+    the plan are the gate's own record, written after the command ran. A `Stage N green`
+    that <sha> does not precede closed another plan's stage (an earlier sub-plan on the
+    same branch), so the stage ends on HEAD."""
     green = subprocess.run(["git", "-C", str(repo), "log", "-1", "--format=%H", "-E",
                             f"--grep=^Stage {stage} green$", "HEAD"],
                            capture_output=True, text=True).stdout.strip()
+    if green and subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", sha,
+                                 green], capture_output=True).returncode != 0:
+        green = ""
     spec = [":(top)", ":(top,exclude)proof"]
     try:
         spec.append(":(top,exclude)" + Path(plan).resolve().relative_to(

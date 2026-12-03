@@ -743,6 +743,29 @@ with tempfile.TemporaryDirectory() as t:
     check("no `Stage N-1 green` commit is a usage error (exit 2), not a pass", rc == 2,
           f"rc={rc} {out}")
 
+    # Catches the Stage 2 gate of a master plan's second sub-plan: an earlier sub-plan's
+    # `Stage 2 green`, on the same branch, was read as the commit this stage ends on, so a
+    # skip at HEAD was refused as "not the tree the stage ends on", naming files the
+    # earlier sub-plan's commit held differently. A green the skip's commit does not
+    # precede closed another plan's stage; the stage ends on HEAD.
+    repo_ep = Path(t) / "r-earlier-plan"
+    repo_ep.mkdir()
+    git(repo_ep, "init", "-q", "-b", "work")
+    (repo_ep / ".claude").mkdir()
+    (repo_ep / "f").write_text("0\n")
+    git(repo_ep, "add", "f")
+    git(repo_ep, "commit", "-q", "-m", "base", date="2026-10-06T08:00:00+00:00")
+    commit(repo_ep, "Stage 1 green", "2026-10-06T09:00:00+00:00")
+    commit(repo_ep, "Stage 2 green", "2026-10-06T10:00:00+00:00")     # the earlier plan's
+    commit(repo_ep, "Stage 1 green", "2026-10-06T11:00:00+00:00")     # this plan's
+    commit(repo_ep, "Stage 2 Task 2.1: work", "2026-10-06T12:00:00+00:00")
+    write_log(repo_ep, [])
+    at = git(repo_ep, "rev-parse", "HEAD").stdout.strip()
+    rc, out = run("--plan", skip_plan(goal), "--stage", 2, "--repo", repo_ep,
+                  "--report", "-", stdin=skip_line(sha=at) + "\n")
+    check("an earlier plan's `Stage 2 green` is not the commit this stage ends on",
+          rc == 0 and "not the tree" not in out, f"rc={rc} {out}")
+
 print()
 print(f"{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

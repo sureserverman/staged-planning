@@ -734,7 +734,58 @@ def config_value_cases():
                 check(False, f"config_value() never raises ({e!r})")
 
 
+def git_pair(b):
+    """b.repo as a main worktree with one commit, plus a linked worktree of it."""
+    env = b.env()
+    g = ["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", "--template=", str(b.repo)], check=True, env=env,
+                   capture_output=True)
+    subprocess.run(g + ["-C", str(b.repo), "commit", "-q", "--allow-empty", "-m", "base"],
+                   check=True, env=env, capture_output=True)
+    linked = b.root / "work" / "proj-linked"
+    subprocess.run(g + ["-C", str(b.repo), "worktree", "add", "-q", "--detach", str(linked)],
+                   check=True, env=env, capture_output=True)
+    return linked
+
+
+def linked_worktree_cases():
+    print("a linked worktree — asks about its main worktree, keeps its own docs:")
+    with tempfile.TemporaryDirectory() as tmp:
+        b = Box(Path(tmp).resolve())
+        linked = git_pair(b)
+        home = b.root / "records" / "proj"
+        home.mkdir(parents=True)
+        argv, log = b.stub(out=f"{home}\n")
+        b.config(argv)
+        r = run(b, project=linked)
+        check(r.returncode == 0 and r.stdout.strip() == str(home)
+              and logged(log) == ["--project", str(b.repo)],
+              f"a linked worktree resolves to its main worktree's home ({tail(r)}; "
+              f"resolver got {logged(log)})")
+        argv, log = b.stub(out=f"{home}\n")
+        b.config(argv)
+        r = run(b, "--decision-registers", project=linked)
+        check(r.returncode == 0 and logged(log) == ["--project", str(b.repo), "--decision-registers"],
+              f"--decision-registers from a linked worktree asks about the main worktree "
+              f"({tail(r)}; resolver got {logged(log)})")
+        argv, log = b.stub(out=f"{home}\n")
+        b.config(argv)
+        r = run(b)
+        check(r.returncode == 0 and logged(log) == ["--project", str(b.repo)],
+              f"the main worktree resolves as itself ({tail(r)}; resolver got {logged(log)})")
+        argv, log = b.stub(code=3)
+        b.config(argv)
+        r = run(b, project=linked)
+        check(r.returncode == 3 and r.stdout.strip() == str(linked / "docs"),
+              f"a resolver that does not manage it: a linked worktree keeps its own docs ({tail(r)})")
+        (b.xdg / "config.yaml").unlink()
+        r = run(b, project=linked)
+        check(r.returncode == 3 and r.stdout.strip() == str(linked / "docs"),
+              f"with no resolver a linked worktree keeps its own docs ({tail(r)})")
+
+
 default_home_cases()
+linked_worktree_cases()
 hardening_cases()
 mapping_cases()
 registers_cases()

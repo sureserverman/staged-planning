@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: aed4ca74e17a96ec523cee904909624eb2f3bc7fc29391e60ca0bfd3fa379e0f
+  base_sha256: bd71d4f2a45f7bbda6521689a2bc560432090d7efd612ba3495f337c5fb1e2a4
 agents/architecture-researcher.md:
   base_sha256: a86aa8da79eddb2182f9a90fc0a87846a36e9ae432d2aa6f6803e0e002cc4090
 agents/claim-verifier.md:
@@ -17,43 +17,43 @@ skills/applying-design-handoff/references/handoff-pack-format.md:
 skills/architecting-projects/SKILL.md:
   base_sha256: ed3ebb1b9a9b8f98802f1c5722aa1b45c0d46aafe2fe1329bbce35fcb1c3cbb5
 skills/executing-plans/SKILL.md:
-  base_sha256: 75239a5615f3deff353166e8eb55b2da92fd836c1c0659eacf8db5269cd204af
+  base_sha256: b54fa46d74a57678971713c4750e18fb9082a480c32b13843125f25b9b0b486c
 skills/executing-plans/references/close-out.md:
-  base_sha256: 5fa7403d82a9d616b092f20f9ce836d7236b5edea325da3b1b6c9a2194fbe847
+  base_sha256: 0821a2af3dd108a59de7e6a5a545b71369d880290b10bd83a36aa9691b781c4d
 skills/executing-plans/references/dispatch-fidelity.md:
   base_sha256: b514f7aff3375cb207063cd249e10e46454d484c74f4f6ad2ca364438ff8dd11
 skills/executing-plans/references/dispatch.md:
   base_sha256: e14fff9a65b17652f1c8f52fe3493249c072578f6480bfd82fe422445420e0fd
 skills/executing-plans/references/extraction-classification.md:
-  base_sha256: fe96b2d2c17e91a1d0e9ef4b7f134b1e3137035a0d1b61631e1559ca125e5d02
+  base_sha256: 94fdd7423db9a2a62d4c2b2851e25db4c8873e780b9924efdbda27afed881469
 skills/executing-plans/references/gate-failure-procedure.md:
-  base_sha256: 40c94d4e11fb51e0ad84dd0a54eb5d8f188809cf15b6f44bd881fdb2eab12ded
+  base_sha256: ce5bc96028520b1f94fc09b80c2c7288ffed18edbf3eeff1abbe8cb28c6c8bdd
 skills/executing-plans/references/integration.md:
   base_sha256: 0d8e3069f8252fe215a6dcfd1a9a578c494d6e8d83588d0e33b915416d188cb5
 skills/executing-plans/references/master-plans.md:
-  base_sha256: f7e635753b2e834a7510ac793965d2e5055b42c399dba0bd00a2744a93087d60
+  base_sha256: 82e98bbbf7fc68b742ce383e7ffdc3cd1e6c66e9bc39cb1cda2459d6df4f49c9
 skills/executing-plans/references/plan-continue-hook.md:
   base_sha256: 0541f7d8e1817bd4bb00418fc1cdd347698a753a0063a6322e6a670dafc253f5
 skills/executing-plans/references/preflight-checks.md:
   base_sha256: bd107c08fcdcfc4e5fbf5401866248a699a629c399301c791c0c741ea2b1b6b6
 skills/executing-plans/references/progress-state-file.md:
-  base_sha256: d50973840bbf7813e22b8e7fecfd65d33dea23083ab0c17dd2aeb758fc8d99b3
+  base_sha256: c5d9425f4dd5768ad56e6921a01259a375d7927a14ee9208f839032a44e06094
 skills/executing-plans/references/session-handoff.md:
-  base_sha256: 6d60b324a24d068d1b74a22827c20911c9fca774710350db5ae9c8dc0144f3ae
+  base_sha256: 1dd1bc683f1acb9497196967225a8edb7d237e86c52cc5980c02d14a578db8d4
 skills/executing-plans/references/stack-routing.md:
   base_sha256: 0916fcc1be50cf86fde0dbe717266ab4978b8a4c2fed8675c10bda4b43f93962
 skills/executing-plans/references/stage-gate.md:
-  base_sha256: 38949adcba5bec66d01bf16e90a7c2b970397c8f2a456a65ca991320f395c8a3
+  base_sha256: 56c6ad462a86ca47081c407f413406e8bde2523127067b23f8c5b4a322c36aa9
 skills/executing-plans/references/task-execution.md:
   base_sha256: cffa3caf1c533bcf88b02dded5f7b0e7d8638a7fa326dab3e2802107efdf1dbd
 skills/executing-plans/scripts/context-usage.py:
   base_sha256: e98e9e35aa3ec0c4e9b81109731788eb8a25b2ed2fbbaf6708882d2b0c0beae4
   host_fact: 'OpenCode keeps no transcript file and sets no session id in a shell''s environment: it records each model call''s token use in its SQLite session store (opencode.db in its data directory) and each model''s context limit in its models cache, so the fork reads those, newest top-level session for the working directory unless --session names one; the rollover-request rule and the sidecar writer go with the handoff envelope and the planning mod, which OpenCode does not ship.'
 skills/executing-plans/scripts/plan-progress.py:
-  base_sha256: cec8eaf35b2286fc88e3c594aa83ce680153bb5fcc001a685d8f2ec0af5a27c1
+  base_sha256: ba62bc3f439b6036a370ce6dd02ef234a43df102253418b2920669d9e8750a4e
   host_fact: OpenCode has no status line a plugin or a command can feed, so the status-line renderer and its --json model can never run; the fork ships the budget, stage-order and dispatch checks byte-identical and exits 64 on any other argument.
   depends_on:
-    lib/plan_parser.py: 657fd27d6289af4d507616a9ba24c57041db547e5350a1438ee0478db6eed73b
+    lib/plan_parser.py: 6875da1818acb65de647e60815d1460169228a137f9557a3d6172008966af20c
     skills/executing-plans/scripts/plan_state.py: 01145e09a2b34ffdaf09ecc9daa1500275d741973e6727937423ebb6981b6779
     skills/planning-projects/scripts/validate-dispatch.py: c51d069a72bf97facd11b9ccd362b1c3ac11622f6c2014feabe381183c10e5a9
 skills/executing-plans/scripts/validate-stack-routing.py:

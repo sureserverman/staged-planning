@@ -725,6 +725,12 @@ refused() {  # $1 = subject, $2 = expected stderr text, $3 = what is caught
     if [ $rc -ne 0 ] && [ "$(head_of)" = "$h" ] && grep -q -- "$2" <<<"$err"; then ok "$3"
     else bad "$3 (rc=$rc)" "$err"; fi
 }
+allowed_noting() {  # $1 = subject, $2 = expected stderr note, $3 = what is caught
+    change; h=$(head_of)
+    try_commit "git commit -q -m \"$1\""
+    if [ $rc -eq 0 ] && [ "$(head_of)" != "$h" ] && grep -q -- "$2" <<<"$err"; then ok "$3"
+    else bad "$3 (rc=$rc)" "$err"; fi
+}
 INLINE="$T/plans/2026-10-05-inline-plan.md"
 plan_variant "$INLINE" "**Outcomes:** the user sees a cleaned copy"
 fresh inline "$INLINE"
@@ -1079,11 +1085,12 @@ mkdir -p "$REPO/.claude"
 printf '{"plan": "%s", "phase": "task", "stage": 1, "task": "1.1"}\n' "$PLAN" > "$REPO/.claude/plan-progress.json"
 refused "Stage 1 Task 1.1: own run, main finished" "Task 1.1 claim 1" \
     "the linked worktree's own run gates first, over a finished run in the main worktree"
-# Catches: the main worktree's untrusted state read as "no plan" in silence.
+# Catches: the main worktree's unreadable state refusing a stage close, or
+# allowing it in silence. A gate that cannot read a run fails open, and names the file.
 wt_pair wtu
 printf 'not json\n' > "$WMAIN/.claude/plan-progress.json"
-refused "Stage 1 green" "$WMAIN/.claude/plan-progress.json" \
-    "an unreadable state file in the main worktree refuses a Stage N green commit, naming it"
+allowed_noting "Stage 1 green" "$WMAIN/.claude/plan-progress.json" \
+    "an unreadable main-worktree state allows a Stage N green with a note naming it"
 # Catches: with proof/ local, the records read from the main worktree, where the run's state
 # lives, rather than from the worktree being committed, where prove-claim.py wrote them.
 wt_pair wtp
@@ -1146,11 +1153,11 @@ cp "$PLAN" "$T/wtr-run/$(basename "$PLAN")"; mkdir -p "$T/wtr-run/.claude"
 printf '{"plan": "%s", "phase": "task", "stage": 1, "task": "1.1"}\n' "$(basename "$PLAN")" > "$T/wtr-run/.claude/plan-progress.json"
 refused "Stage 1 Task 1.1: relative plan" "Task 1.1 claim 1" \
     "a sibling's relative plan path is read from the sibling"
-# Catches: a sibling's untrusted state read as "no plan" in silence.
+# Catches: a sibling's unreadable state refusing a stage close, or allowing it in silence.
 wt_pair wtb; git -C "$WMAIN" worktree add -q -b wtb-bad "$T/wtb-bad" 2>/dev/null
 mkdir -p "$T/wtb-bad/.claude"; printf 'not json\n' > "$T/wtb-bad/.claude/plan-progress.json"
-refused "Stage 1 green" "$T/wtb-bad/.claude/plan-progress.json" \
-    "an unreadable state file in a sibling refuses a Stage N green commit, naming it"
+allowed_noting "Stage 1 green" "$T/wtb-bad/.claude/plan-progress.json" \
+    "an unreadable sibling state allows a Stage N green with a note naming it"
 REPO="$SAVED_REPO"
 
 # A shim whose plugin is gone fails open — and says so, so the gate is never off

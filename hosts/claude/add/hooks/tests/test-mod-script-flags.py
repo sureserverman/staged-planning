@@ -57,8 +57,12 @@ def accepts(script, flag, cwd):
     if f'"{flag}"' not in source and f"'{flag}'" not in source:
         return False
     try:
+        # -I strips no environment variable: drop the machine's records configuration.
+        env = {k: v for k, v in os.environ.items() if k != "STAGED_PLANNING_CONFIG"}
+        env["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="flags-xdg-")
         r = subprocess.run([sys.executable, "-I", os.path.join(PLUGIN, script), flag],
-                           input="{}", capture_output=True, text=True, timeout=30, cwd=cwd)
+                           input="{}", capture_output=True, text=True, timeout=30, cwd=cwd,
+                           env=env)
         json.loads(r.stdout)
         return r.returncode == 0
     except (ValueError, subprocess.TimeoutExpired, OSError):

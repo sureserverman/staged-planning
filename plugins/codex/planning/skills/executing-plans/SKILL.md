@@ -604,14 +604,14 @@ When every task in the stage is green, run the stage gate:
 
 - Run each check against its specific pass criterion, in order; stop at the first failure
 - **Regressions check runs at stage-scope on intermediate gates:** cheap host-side checks in full, expensive suites (device/instrumented/e2e) restricted to the modules the stage's commits touched — never `clean`. Use the plan's declared `stage-scope:` command when its Preflight carries a "Test-scope commands" block; when the full suite is cheap (<~5 min), just run it in full (none for a stage that changes no code). Policy: `../planning-projects/references/test-scope-tiers.md`.
-- **The final stage's gate runs at plan-scope**, together with close-out — the plan's one full clean pass, cited when only code-free commits followed a recorded pass.
+- **The final stage's gate runs at plan-scope**, together with close-out — the plan's one full clean pass, cited when only code-free commits followed a recorded pass. On a master's last sub-plan it runs at stage-scope: the master close-out runs the full pass after the bumps (`references/close-out.md` step 1).
 - **A review or remediation fix re-runs at `fix-scope` — never the full suite or the
   stage-scope command**; the gate stands on that plus the recorded stage-scope result
   (`references/stage-gate.md` § *A review fix does not re-earn the full pass*). Never re-run a
   passed tree (`test-scope-tiers.md` § *Outside a plan, and proven trees*), nor one only
   code-free commits followed (`test-scope-tiers.md` § *A stage that changes no code*).
-- **The record audit runs at every stage gate:** `python3 <planning-plugin>/skills/executing-plans/scripts/plan-flip-audit.py <plan> --repo <repo-root> --require-all-checks`
-  — exit 1, a `blocking` finding, fails the gate. Exit 2 is an error to fix first; name each
+- **The record audit runs at every stage gate:** `python3 <planning-plugin>/skills/executing-plans/scripts/plan-flip-audit.py <plan> --repo <repo-root> --require-all-checks`,
+  plus one `--repo` per further repository the stage's tasks commit in — exit 1, a `blocking` finding, fails the gate. Exit 2 is an error to fix first; name each
   `advisory` finding (exit 4) in the report. Report each check it lists NOT RUN (exit 3) as
   unrun.
 - A scoped gate report states what scope actually ran (honest-gates disclosure) — e.g. "gate green — stage-scope: `:payments` instrumented + full `check`."
@@ -861,7 +861,7 @@ Return to Phase 1 (critique) when:
 ## Phase Close-out — After the last stage
 
 When every stage is green: run the plan's **sole plan-scope pass** (the only `clean` in the
-whole execution; cited when only code-free commits followed a recorded pass), the tier's remaining review passes, the version bumps and
+whole execution; cited when only code-free commits followed a recorded pass; on a master's last sub-plan, deferred to the master close-out), the tier's remaining review passes, the version bumps and
 their mirrors, the plan's closing note, the backlog and decisions reconciliation, the
 decisions-conformance sweep, and the workflow-spec audit — then report, and carry out the
 merge steps owner decisions cover (`match --at closeout --require-command`, per step) or offer

@@ -105,9 +105,10 @@ These are text rules, a rail and not a sandbox. The installer refuses to replace
 is gone, the shim lets every update through and says the gate is OFF: re-run
 `--install --repo`.
 
-The gate fails open on its own errors, except one: when its check of the repo's hooks
-directory errors or times out, it cannot tell whether the gate is installed and denies
-git. `CURSOR_COMMIT_GATE=0` in Cursor's environment disables the Cursor half.
+The gate fails open on its own errors, its check of the repo's hooks directory included:
+when that check errors, times out or gets no answer from git, it lets the command through
+with a note. Only a check that ran and found no current shim denies.
+`CURSOR_COMMIT_GATE=0` in Cursor's environment disables the Cursor half.
 
 ## With the Claude Code planning plugin installed too
 

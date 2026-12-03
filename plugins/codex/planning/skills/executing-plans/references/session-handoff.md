@@ -112,13 +112,16 @@ the owner's request. A supervisor must resolve its project directory to the same
    (`../scripts/handoff-envelope.py`; it prints `h-` and 20 hex characters.)
 1. Append a `RESUME HERE` block under the stage's handoff note. Write its heading in column
    0: a successor's `handoff-envelope.py verify` reads the plan's last such block and checks
-   its `handoff_id:`, `cwd:` and `branch:` against the handoff.
+   its `handoff_id:`, `cwd:` and `branch:` against the handoff. Give each field its own
+   line: the version-2 reader reads a field only at a line start.
 
    ```
    **RESUME HERE (<YYYY-MM-DD>):**
    handoff_id: <id>
    reason: <the script's reason: line, verbatim>
-   plan: <absolute plan path>   cwd: <repo root>   branch: <branch>
+   cwd: <repo root>
+   branch: <branch>
+   plan: <absolute plan path>
    next: Task <N.M> — <title>
    `dispatch: …`  `review: …`  `residuals: …`   (the gate report's lines, verbatim)
    **Decisions in force:** <IDs>
@@ -179,12 +182,13 @@ everything else. A block too thin to resume from is the bug to fix. Close-out wr
 
 A supervisor starts the next session by typing
 `$planning:executing-plans --adopt-handoff <id>` into it. That session proves it resumed the
-handoff it was sent **before it owns anything**: no state file, no task, no `Status:` flip
-until step 5.
+handoff it was sent **before it runs anything**: no task and no `Status:` flip until step
+5's `accept` lands. Its one state write before that is step 5's resume, which `accept`
+requires.
 
 **Any exit other than the ones each step names** — 2 for a malformed id, 1 for a refused
 write, a missing interpreter — ends the turn with one `ACTION NEEDED:` line naming the
-command and its exit, and no state file.
+command and its exit, and runs no task. Before step 5 it writes no state file.
 
 1. **Find the plan.**
 
@@ -219,18 +223,30 @@ command and its exit, and no state file.
    surface the concern as Phase 1 step 4 does, before Preflight.
 4. **Re-ground the task that block names** — read its fields and the files in its `Scope:`
    as they stand now, not as the block remembers them.
-5. **Accept, then own.**
+5. **Own, then accept.** Resume the run through the owned state API, with
+   dependency-resolution evidence. In the source's own root the held run is still
+   `handoff`, and `accept` refuses that as `run-not-runnable`: resume it with
+   `plan-state.py set-blocker` and disposition `working`. In another root, `init` the run
+   for that plan and task (or migrate an evidenced legacy run). Then accept:
 
    ```
    python3 <planning-plugin>/skills/executing-plans/scripts/handoff-envelope.py accept \
      --root <repo root> --handoff-id <id> --plan <plan>
    ```
 
-   Only then resume through the owned state API with dependency-resolution evidence
-   (or initialize/migrate an evidenced legacy run) and continue normal Preflight. The
+   On exit 0, continue normal Preflight. The
    supervisor stops the predecessor only after this envelope lands. `accept` and `fail` are
-   one-shot per id: exit 1 here means another session already accepted or failed this
-   handoff, so this one owns nothing — `ACTION NEEDED:`, no state file.
+   one-shot per id. Exit 1 prints `refused: could not write <name> under <dir>: <reason>`,
+   and the reason says which of three it is: **an outcome for this id already exists**
+   (another session accepted or failed it; this one owns nothing; only this reason adds
+   the line `(this handoff was already accepted or failed)`); **a claim for this id cannot
+   be read** (empty, partial, foreign or garbage, so no outcome can be published from it;
+   the refusal adds a `run: … release-claim` line; that command is the owner's to run,
+   never the executor's, and it removes nothing when an outcome exists or the claim holds
+   one); or **an OS error**
+   with its errno and path (a sandbox or a read-only folder). Each is `ACTION NEEDED:`:
+   put the resumed run back on hold first (`plan-state.py set-blocker`,
+   `awaiting_owner_decision`) and run no task.
 
 The manual path (**Resuming**, above) needs none of this: a session the user points at the
 plan runs no `verify` and writes no envelope.
@@ -284,7 +300,10 @@ The successor starts in DESTINATION. Its invocation carries
 1. `plan --handoff-id ID` reads the frozen resume-plan path from the source channel.
 2. `verify --handoff-id ID --plan PLAN` checks the actual destination cwd/branch,
    source checkpoint, id, parent linkage, resolved metadata and locator. A refusal
-   is reported with `fail` to the same source channel and ends adoption.
+   is reported with `fail` to the same source channel and ends adoption. A frozen
+   branch with no local ref in DESTINATION yet passes here when DESTINATION is another
+   root than SOURCE; create it now
+   (`git switch -c BRANCH`), before step 3, so the run is owned on it.
 3. Read the plan/master and the actual owner's authorized scope. Run `plan-state.py
    show --repo DESTINATION`; initialize with the normal `init` interface when idle,
    supplying that actual owner source/scope, PLAN and task N.M. Resume an evidenced
@@ -292,7 +311,8 @@ The successor starts in DESTINATION. Its invocation carries
    A different active run, wrong branch, cancelled run or damaged state is a hold;
    never delete a snapshot/pointer to make it idle. An envelope grants no authority.
 4. `accept --handoff-id ID --plan PLAN` verifies again and requires destination-owned
-   runnable state for that exact PLAN and task N.M before claiming the source id.
+   runnable state for that exact PLAN and task N.M, owned on the frozen branch, before
+   claiming the source id.
    It records a new managed-session identity and the frozen predecessor identity.
    Ownership failure instead records `fail --code state-ownership` and ends the turn.
 

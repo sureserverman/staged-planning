@@ -129,6 +129,39 @@ class Destinations(unittest.TestCase):
         self.plans[0].write_text(good.replace('- [x] synthetic check', ''))
         self.refused('pending-subplan', lambda: self.resolve(boundary=True))
 
+    def test_bulleted_handoff_note_after_gate_is_done(self):
+        p = self.plans[0]
+        p.write_text(p.read_text().replace('- [x] synthetic check\n',
+            '- [x] synthetic check\n\n**Stage 1 handoff note (2026-01-01):**\n'
+            '- deviation: none\n- dispatch: 0 of 1\n'))
+        self.assertEqual(self.resolve(boundary=True)['root'], str(self.b))
+
+    def test_blank_line_inside_gate_keeps_reading(self):
+        p = self.plans[0]
+        p.write_text(p.read_text().replace('- [x] synthetic check\n',
+                                           '- [x] synthetic check\n\n- [ ] second check\n'))
+        self.refused('pending-subplan', lambda: self.resolve(boundary=True))
+
+    def test_open_gate_item_after_the_note_still_counts(self):
+        p = self.plans[0]
+        p.write_text(p.read_text().replace('- [x] synthetic check\n',
+            '- [x] synthetic check\n**Stage 1 handoff:**\n- a note\n- [ ] late check\n'))
+        self.refused('pending-subplan', lambda: self.resolve(boundary=True))
+
+    def test_stray_checkbox_after_the_note_is_not_a_note(self):
+        p = self.plans[0]
+        good = p.read_text()
+        for stray in ('* [ ] late', '- [!] bad'):
+            p.write_text(good.replace('- [x] synthetic check\n',
+                '- [x] synthetic check\n**Stage 1 handoff:**\n- a note\n' + stray + '\n'))
+            self.refused('pending-subplan', lambda: self.resolve(boundary=True))
+
+    def test_wrapped_gate_item_does_not_end_the_checklist(self):
+        p = self.plans[0]
+        p.write_text(p.read_text().replace('- [x] synthetic check\n',
+            '- [x] synthetic check that wraps\n  onto a second line\n- unmarked criterion\n'))
+        self.refused('pending-subplan', lambda: self.resolve(boundary=True))
+
     def test_fenced_completion_marker_cannot_close_current_subplan(self):
         p = self.plans[0]
         p.write_text(p.read_text().replace('**Completed:** 2026-01-01 — synthetic',
@@ -168,6 +201,7 @@ class Destinations(unittest.TestCase):
     def test_removed_root_branch_mismatch_and_nested_folder(self):
         self.plans[1].write_text(self.subplan(self.base / 'removed'))
         self.refused('destination-unavailable', lambda: self.resolve(boundary=True))
+        subprocess.run(['git', '-C', str(self.b), 'branch', 'other'], check=True)
         self.plans[1].write_text(self.subplan(self.b).replace('`feature`', '`other`'))
         self.refused('branch-mismatch', lambda: self.resolve(boundary=True))
         nested = self.b / 'nested'
@@ -215,18 +249,18 @@ class EnvelopeDestinations(unittest.TestCase):
             f'\n**RESUME HERE (2026-01-01):**\nhandoff_id: {hid}\n'
             f'cwd: {root}\nbranch: {branch}\nplan: {target_plan}\nnext: Task 1.1\n'))
 
-    def state(self, root, plan, operation='init', payload=None, revision=0):
+    def state(self, root, plan, operation='init', payload=None, revision=0, run=''):
         payload = payload or {'plan': str(plan), 'source': 'Fixture owner authorized synthetic work',
                               'scope': 'Synthetic fixture only', 'stage': 1, 'task': '1.1'}
         p = subprocess.run([sys.executable, str(SCRIPTS / 'plan-state.py'), operation,
                             '--repo', str(root), '--expected-revision', str(revision),
-                            '--operation-id', 'fixture-' + operation + '-' + str(revision)], input=json.dumps(payload),
+                            '--operation-id', 'fixture-' + operation + '-' + str(revision) + run], input=json.dumps(payload),
                            capture_output=True, text=True, timeout=20)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         return json.loads((root / '.claude/plan-progress.json').read_text())
 
-    def hold(self, root, hid, revision=1):
-        return self.state(root, None, operation='set-blocker', revision=revision, payload={
+    def hold(self, root, hid, revision=1, run=''):
+        return self.state(root, None, operation='set-blocker', revision=revision, run=run, payload={
             'disposition': 'handoff', 'prevented_operation': 'synthetic successor work',
             'evidence': 'synthetic measured stage gate', 'dependency': 'synthetic adoption',
             'remaining_work': ['synthetic next task'], 'reason': 'rule requested: synthetic rollover',
@@ -331,6 +365,80 @@ class EnvelopeDestinations(unittest.TestCase):
         body = json.loads(self.envelope(root=source).read_text())
         self.assertEqual(body['selection'], {'boundary': True, 'subplan': 2, 'current_subplan': 1})
         self.run_writer('verify', root=self.b, source=source, plan=self.plans[1])
+
+    def planned_branch(self, name='planned'):
+        self.plans[1].write_text(self.subplan(self.b).replace('`feature`', f'`{name}`'))
+        self.checkpoint(self.plans[0], self.hid, self.b, self.plans[1], branch=name)
+
+    def test_absent_destination_branch_is_accepted(self):
+        self.planned_branch()
+        self.ready()
+        self.assertEqual(json.loads(self.envelope().read_text())['destination']['branch'], 'planned')
+        self.run_writer('verify', root=self.b, source=self.a, plan=self.plans[1])
+        subprocess.run(['git', '-C', str(self.b), 'switch', '-q', '-c', 'planned'], check=True)
+        self.state(self.b, self.plans[1])
+        self.run_writer('accept', root=self.b, source=self.a, plan=self.plans[1], sid='successor')
+        self.assertTrue(self.envelope('accepted').exists())
+
+    def test_absent_sibling_branch_under_a_shared_prefix_is_accepted(self):
+        subprocess.run(['git', '-C', str(self.b), 'branch', 'sweep/sub-1'], check=True)
+        self.plans[1].write_text(self.subplan(self.b).replace('`feature`', '`sweep/sub-2`'))
+        self.assertEqual(Destinations.resolve(self, boundary=True)['branch'], 'sweep/sub-2')
+
+    def test_same_root_boundary_onto_an_absent_branch_is_refused(self):
+        self.plans[1].write_text(self.subplan(self.a).replace('`feature`', '`planned`'))
+        self.checkpoint(self.plans[0], self.hid, self.a, self.plans[1], branch='planned')
+        Destinations.refused(self, 'branch-mismatch', lambda: Destinations.resolve(self, boundary=True))
+        p = self.run_writer('ready', plan=self.plans[0], expected=3,
+                            more=('--next', 'Task 1.1', '--sub-plan-boundary'))
+        self.assertEqual(p.stdout.strip(), 'branch-mismatch')
+        self.assertFalse(self.envelope().exists())
+
+    def test_a_refused_ready_write_prints_its_reason(self):
+        if os.geteuid() == 0:
+            self.skipTest('root ignores folder permissions')
+        channel = self.a / '.claude/handoffs'
+        channel.mkdir(parents=True, exist_ok=True)
+        channel.chmod(0o555)
+        self.addCleanup(channel.chmod, 0o755)
+        p = self.ready(expected=3)
+        self.assertEqual(p.stdout.strip(), 'stale-destination')
+        self.assertIn('errno 13', p.stderr)
+        self.assertIn(str(channel), p.stderr)
+
+    def test_accept_refuses_a_run_owned_on_another_branch(self):
+        self.planned_branch()
+        self.ready()
+        self.state(self.b, self.plans[1])
+        p = self.run_writer('accept', root=self.b, source=self.a, plan=self.plans[1],
+                            sid='successor', expected=3)
+        self.assertEqual(p.stdout.strip(), 'branch-mismatch')
+        self.assertFalse(self.envelope('accepted').exists())
+
+    def test_unusable_absent_branch_names_are_a_mismatch(self):
+        subprocess.run(['git', '-C', str(self.b), 'branch', 'nest/leaf'], check=True)
+        subprocess.run(['git', '-C', str(self.b), 'branch', 'flat'], check=True)
+        for name in ('bad..name', '@{-1}', 'nest', 'flat/leaf', 'nest/leaf/deeper'):
+            self.plans[1].write_text(self.subplan(self.b).replace('`feature`', f'`{name}`'))
+            with self.assertRaises(load().DestinationError) as ctx:
+                Destinations.resolve(self, boundary=True)
+            self.assertEqual(ctx.exception.code, 'branch-mismatch', name)
+
+    def test_existing_other_branch_is_a_mismatch(self):
+        self.planned_branch()
+        subprocess.run(['git', '-C', str(self.b), 'branch', 'planned'], check=True)
+        Destinations.refused(self, 'branch-mismatch', lambda: Destinations.resolve(self, boundary=True))
+        self.ready(expected=3)
+        self.assertFalse(self.envelope().exists())
+        subprocess.run(['git', '-C', str(self.b), 'branch', '-D', '-q', 'planned'], check=True)
+        self.ready()
+        subprocess.run(['git', '-C', str(self.b), 'branch', 'planned'], check=True)
+        p = self.run_writer('verify', root=self.b, source=self.a, plan=self.plans[1], expected=3)
+        self.assertEqual(p.stdout.strip(), 'branch-mismatch')
+        subprocess.run(['git', '-C', str(self.b), 'checkout', '-q', '--detach'], check=True)
+        p = self.run_writer('verify', root=self.b, source=self.a, plan=self.plans[1], expected=3)
+        self.assertEqual(p.stdout.strip(), 'branch-mismatch')
+        self.assertFalse(self.envelope('accepted').exists())
 
     def test_wrong_cwd_branch_plan_or_id_cannot_adopt(self):
         self.ready()
@@ -465,6 +573,80 @@ class EnvelopeDestinations(unittest.TestCase):
                                  plan=self.plans[1], sid='successor', expected=3)
         self.assertEqual(result.stdout.strip(), 'run-not-runnable')
         self.assertFalse(self.envelope('accepted').exists())
+
+    def close_out_subplan(self, rehold=True):
+        # The documented sub-plan close-out (close-out.md step 10 and § Last step, OD-12):
+        # the work reaches the base without switching the checkout off the run's branch,
+        # the branch stays, `finish` closes the run, and a fresh run on the closing
+        # sub-plan holds the boundary for the successor in another repository.
+        git = ['git', '-C', str(self.a)]
+        subprocess.run(git + ['branch', 'base', 'HEAD'], check=True)
+        subprocess.run(git + ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                              'commit', '-q', '--allow-empty', '-m', 'sub-plan work'], check=True)
+        subprocess.run(git + ['push', '-q', '.', 'HEAD:refs/heads/base'], check=True)
+        self.state(self.a, None, operation='finish', revision=2,
+                   payload={'evidence': 'synthetic close-out complete'})
+        if rehold:
+            # A fresh run needs fresh operation ids: a reused id replays its old receipt.
+            self.state(self.a, self.plans[0], run='-rehold')
+            self.hold(self.a, self.hid, run='-rehold')
+
+    def test_boundary_after_subplan_closeout_is_accepted(self):
+        self.close_out_subplan()
+        self.ready()
+        self.state(self.b, self.plans[1])
+        self.run_writer('accept', root=self.b, source=self.a, plan=self.plans[1], sid='successor')
+        self.assertTrue(self.envelope('accepted').exists())
+
+    def test_boundary_after_finish_without_rehold_is_refused(self):
+        # A finished run is immutable: it cannot be held, so the boundary needs a fresh run.
+        self.close_out_subplan(rehold=False)
+        p = self.ready(expected=3)
+        self.assertEqual(p.stdout.strip(), 'run-not-runnable')
+        self.assertFalse(self.envelope().exists())
+
+    def test_boundary_after_branch_delete_is_refused(self):
+        # The held run is owned by its branch until the successor accepts, so a sub-plan
+        # close-out leaves the branch deletion to the master close-out.
+        self.close_out_subplan()
+        self.ready()
+        subprocess.run(['git', '-C', str(self.a), 'switch', '-q', 'base'], check=True)
+        subprocess.run(['git', '-C', str(self.a), 'branch', '-q', '-D', 'feature'], check=True)
+        self.state(self.b, self.plans[1])
+        p = self.run_writer('accept', root=self.b, source=self.a, plan=self.plans[1],
+                            sid='successor', expected=3)
+        self.assertEqual(p.stdout.strip(), 'state-ownership')
+        self.assertFalse(self.envelope('accepted').exists())
+
+    def test_boundary_after_leaving_the_branch_is_refused(self):
+        # Keeping the branch is not enough: the checkout must stay on it.
+        self.close_out_subplan()
+        self.ready()
+        subprocess.run(['git', '-C', str(self.a), 'switch', '-q', 'base'], check=True)
+        self.state(self.b, self.plans[1])
+        p = self.run_writer('accept', root=self.b, source=self.a, plan=self.plans[1],
+                            sid='successor', expected=3)
+        self.assertEqual(p.stdout.strip(), 'state-ownership')
+        self.assertFalse(self.envelope('accepted').exists())
+
+    def test_same_repository_boundary_holds_the_next_subplan_run(self):
+        # close-out.md § Last step, same repository: after `finish`, the next sub-plan's
+        # run is initialized and held, `ready` runs without --sub-plan-boundary, and the
+        # successor resumes that run and accepts.
+        self.plans[1].write_text(self.subplan(self.a))
+        self.checkpoint(self.plans[1], self.hid, self.a, self.plans[1])
+        self.state(self.a, None, operation='finish', revision=2,
+                   payload={'evidence': 'synthetic close-out complete'})
+        self.state(self.a, self.plans[1], run='-next')
+        self.hold(self.a, self.hid, run='-next')
+        self.run_writer('ready', plan=self.plans[1], more=('--next', 'Task 1.1'))
+        self.run_writer('verify', plan=self.plans[1])
+        self.state(self.a, None, operation='set-blocker', revision=2, run='-next', payload={
+            'disposition': 'working', 'prevented_operation': 'synthetic adopted task',
+            'evidence': 'verified same-root handoff', 'dependency': 'handoff resolved',
+            'remaining_work': ['synthetic task']})
+        self.run_writer('accept', plan=self.plans[1], sid='successor')
+        self.assertTrue(self.envelope('accepted').exists())
 
     def test_outsize_emission_is_refused_before_publishing(self):
         # A long legal plan path makes a v2 envelope exceed the channel read bound.

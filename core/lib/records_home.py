@@ -11,6 +11,11 @@ codes, and anything it says in a shape not listed there is refused, never guesse
   2  the resolver is configured but failed, or its answer could not be read; the
      caller stops and creates nothing
 
+A linked git worktree is asked about as its main worktree: the resolver is given the main
+worktree's path, so every worktree of one repository shares one records home. With no
+resolver, or one that does not manage the project (exit 3), the home stays
+<the given project>/docs, so in-tree records stay per worktree.
+
 Config file order: $STAGED_PLANNING_CONFIG (a blank value counts as unset; a value
 that is not an absolute path after `~` expansion, or names a missing file, is exit 2,
 never a fallback), then
@@ -42,6 +47,8 @@ TIMEOUT = 10
 PROG = "records_home"
 # Control characters a path line may not hold: a CR, NUL or tab is refused, never trimmed.
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+# Variables that would point git at another repository than the one asked about.
+GIT_IDENTITY = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
 
 def _home():
@@ -208,6 +215,36 @@ def _with_stderr(what, stderr):
     return f"{what}:\n{stderr}" if stderr else what
 
 
+def _main_worktree(project):
+    """The path to ask the resolver about: the main worktree's when `project` is in a
+    linked worktree, which the resolver would otherwise give a home of its own; else
+    `project` unchanged. Costs no process unless the nearest `.git` is a file, and any
+    failure keeps `project`."""
+    try:
+        start = Path(project).resolve()
+        for d in [start, *start.parents]:
+            marker = d / ".git"
+            if marker.is_dir():
+                return project
+            if marker.is_file():
+                break
+        else:
+            return project
+        env = {k: v for k, v in os.environ.items() if k not in GIT_IDENTITY}
+        r = subprocess.run(["git", "-C", str(d), "worktree", "list", "--porcelain"],
+                           capture_output=True, text=True, errors="replace", timeout=TIMEOUT,
+                           env=env, stdin=subprocess.DEVNULL)
+        if r.returncode != 0:
+            return project
+        first = r.stdout.split("\n\n", 1)[0].splitlines()
+        if not first or not first[0].startswith("worktree ") or "bare" in first:
+            return project
+        main = Path(first[0][len("worktree "):])
+        return project if main.resolve() == d.resolve() else str(main)
+    except Exception:
+        return project
+
+
 def _check_project(project):
     if not isinstance(project, str) or not os.path.isabs(project):
         raise _Refused(f"usage: --project must be an absolute path (got {project!r})")
@@ -242,7 +279,7 @@ def resolve(project, for_write=False):
         argv = _resolver_argv()
         if argv is None:
             return 3, default, "no records resolver configured; records go to the repo"
-        code, out = _run(argv, project, "--for-write" if for_write else None)
+        code, out = _run(argv, _main_worktree(project), "--for-write" if for_write else None)
         if code == 3:
             return 3, default, "the records resolver does not manage this project"
         lines = _path_lines(out)
@@ -273,7 +310,7 @@ def decision_registers(project):
         argv = _resolver_argv()
         if argv is None:
             return 3, [], "no records resolver configured"
-        code, out = _run(argv, project, "--decision-registers")
+        code, out = _run(argv, _main_worktree(project), "--decision-registers")
         if code == 3:
             return 3, [], "the records resolver lists no further decision registers"
         return 0, _path_lines(out), ""

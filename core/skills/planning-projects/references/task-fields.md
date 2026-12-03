@@ -99,6 +99,15 @@ in the same task. Otherwise the pin goes red at the next full run, far from the 
 it. Measured on 2026-10-25, this was the most common reason a plan's first full pass failed,
 and no scoped run can see it.
 
+**It runs only where its author does.** A task that reads or writes system files names, in
+its `Test:`, which lines of the **Environment checklist**
+(`../../executing-plans/references/stage-gate.md` § Deep code review (Tier 2)) its test bed
+covers, or says why none applies. The variants a bed most often leaves out, from that list:
+a caller without the group, a root-owned or unreadable file, a missing file, a symlink, an
+older peer version. A bed that copies the
+author's machine passes on every one of them; in a recorded run, three defects of this kind
+each reached review before any test saw them.
+
 ### Scope marking (the set a task changes)
 
 A task that changes a **class** of artifact declares the set it must sweep, on a `Scope:`

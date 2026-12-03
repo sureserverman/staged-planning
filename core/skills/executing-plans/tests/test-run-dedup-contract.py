@@ -60,6 +60,8 @@ CLOSEOUT = "skills/executing-plans/references/close-out.md"
 LIGHTPLANS = "skills/executing-plans/references/light-plans.md"
 MASTERPLANS = "skills/executing-plans/references/master-plans.md"
 TIERS = "skills/planning-projects/references/test-scope-tiers.md"
+STAGEGATE = "skills/executing-plans/references/stage-gate.md"
+PLANTRUNK = "skills/planning-projects/SKILL.md"
 
 spec = importlib.util.spec_from_file_location("_gate_contract", HELPER)
 _helper = importlib.util.module_from_spec(spec)
@@ -194,6 +196,12 @@ def main():
         check(f"{label}: close-out cites a pass across code-free commits",
               "When only code-free commits followed a recorded full pass, cite it" in flat(step),
               "close-out step 1 runs the plan-scope pass with no code-free citation")
+        # Catches: a master's last sub-plan running a full pass the master close-out
+        # repeats over the same code plus the bump.
+        check(f"{label}: the last sub-plan defers its plan-scope pass to the master",
+              "On the last sub-plan of a master" in flat(step) and "skip this pass:" in flat(step)
+              and "the one full pass" in flat(step),
+              "close-out step 1 does not defer the last sub-plan's pass")
 
     # light-plans.md item 1.
     for label, path in copies(LIGHTPLANS):
@@ -216,6 +224,27 @@ def main():
         check(f"{label}: the master close-out's full suite is cited on a proven tree",
               "recorded pass" in flat(s5),
               "master-plans step 5 runs the full suite with no citation clause")
+        s4 = item(text, 4, r"\*\*Version bumps are deferred")
+        check(f"{label}: the last sub-plan defers its plan-scope pass to the master",
+              "except the last sub-plan's" in flat(s4)
+              and "the one full pass" in flat(s5) and "after the bumps" in flat(s5),
+              "master-plans steps 4-5 do not defer the last sub-plan's pass")
+
+    # The final gate's device suite and the planner's final-gate rule: the same exception.
+    for label, path in copies(STAGEGATE):
+        sec = flat(section(read(path), r"^## Platform stage-verify hook", r"^## "))
+        check(f"{label}: the stage-verify hook defers a master's last sub-plan's full suite",
+              "master's last sub-plan" in sec, sec[:200])
+    for label, path in copies(PLANTRUNK):
+        lines = [ln for ln in read(path).splitlines() if ln.startswith("- **Regressions**: Scoped")]
+        check(f"{label}: the planner's final gate defers a master's last sub-plan's pass",
+              len(lines) == 1 and "master's last sub-plan" in lines[0], f"{lines}")
+    # Hosts with no handoff envelope have no `accept` to wait for.
+    for label, path in copies(MASTERPLANS):
+        if "/cursor/" in label or "/opencode/" in label:
+            s5 = flat(item(read(path), 5, r"\*\*Master close-out", to_eof=True))
+            check(f"{label}: step 5 names no envelope accept on a host that ships none",
+                  "handoff has been accepted" not in s5 and "has resumed" in s5, s5[:200])
 
     # test-scope-tiers.md § Outside a plan, and proven trees.
     for label, path in copies(TIERS):
@@ -289,6 +318,12 @@ def main():
         gate = [ln for ln in text.splitlines() if ln.startswith("- **The final stage's gate runs at plan-scope**")]
         regress = [ln for ln in text.splitlines() if ln.startswith("- **Regressions check runs at stage-scope")]
         closeout = flat(section(text, r"^## Phase Close-out", r"^## "))
+        # Catches: a trunk whose final-gate or close-out line still sends a master's
+        # last sub-plan through the full pass the master close-out repeats.
+        check(f"{label}: the trunk's full-pass lines defer the last sub-plan's pass",
+              len(gate) == 1 and "master's last sub-plan" in gate[0]
+              and "master's last sub-plan" in closeout,
+              f"gate line: {gate[:1]}")
         check(f"{label}: the trunk's full-pass lines cite across code-free commits",
               len(gate) == 1 and "cited when only code-free commits followed a recorded pass" in gate[0]
               and len(regress) == 1 and "none for a stage that changes no code" in regress[0]

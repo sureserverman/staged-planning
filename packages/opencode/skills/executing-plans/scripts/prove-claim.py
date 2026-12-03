@@ -29,7 +29,10 @@ proven only by this tool having watched it:
      only, read once into a private copy — is applied; a journal under .git
      records what it touched, so a killed run is undone by the next one
   5. the code still builds with the break (a break that stops compilation turns
-     every test red); the test FAILS, and not because it could not run
+     every test red); the test FAILS, and not because it could not run. A break of
+     a program the test runs (a checker the task builds) is refused unless the test
+     chains `&&` commands: then another of them must also pass before and fail under
+     the break, and the record's `red_command` names it
   6. every touched file is restored and verified byte-identical, with an mtime
      newer than anything built under the break; the build runs again (also after
      a refusal under the break); the whole tree must then be exactly as before —
@@ -520,8 +523,9 @@ def _substitutions(cmd):
     return "".join(out), inner
 
 
-def _segments(cmd):
-    """`cmd` split at `&&`, `||`, `;`, `|` and newlines outside quotes."""
+def _segments(cmd, and_only=False):
+    """`cmd` split at `&&`, `||`, `;`, `|` and newlines outside quotes; with `and_only`,
+    at `&&` alone: the commands a Test chains, each of which must pass."""
     seg, quote, i, n = [], None, 0, len(cmd)
     while i < n:
         c = cmd[i]
@@ -529,7 +533,8 @@ def _segments(cmd):
             quote = None if c == quote else quote
         elif c in "'\"":
             quote = c
-        elif cmd.startswith(("&&", "||"), i) or c in ";|\n":
+        elif cmd.startswith("&&", i) or (not and_only and (cmd.startswith("||", i)
+                                                            or c in ";|\n")):
             yield "".join(seg)
             seg = []
             i += 2 if cmd.startswith(("&&", "||"), i) else 1
@@ -830,12 +835,16 @@ def witness_files(repo, cmd, tracked):
     return out if out and complete else None
 
 
-def check_patch(repo, patch, test=None):
+def check_patch(repo, patch, test=None, runners=None):
     """Paths a break edits, after refusing everything but a content edit of existing,
     tracked, regular, non-test files. Anything else — a rename, a new or deleted
     file, a mode change, a binary hunk, a symlink, a path in a submodule or .git —
     is a shape the restore cannot undo exactly, or not a change to what a claim is
-    about."""
+    about.
+
+    A break of a program the Test runs is refused, unless `runners` is a list and the
+    Test chains two or more `&&` commands: then the path is added to `runners`, and
+    the proof stands only if another of those commands goes red (other_commands)."""
     summary = git(repo, "apply", "--summary", str(patch), check=False)
     if summary.returncode != 0:
         raise Refused(f"the break does not apply to the tree: {summary.stderr.strip()[:300]}")
@@ -867,8 +876,12 @@ def check_patch(repo, patch, test=None):
             raise Refused(f"the break touches a test file ({p}) — break the code the claim "
                           "is about, not the test that checks it")
         if os.path.normpath(p) in runs or any(fnmatch.fnmatchcase(p, r) for r in patterns):
-            raise Refused(f"the break edits {p}, which the test command runs — breaking the "
-                          "test runner proves only that a runner can be made to fail")
+            direct = command_programs(test)
+            if (runners is None or len(list(_segments(test, and_only=True))) < 2
+                    or not (os.path.normpath(p) in direct or any(
+                        fnmatch.fnmatchcase(p, r) for r in direct if any(ch in r for ch in "*?[")))):
+                raise Refused(runner_refusal(p))
+            runners.append(p)
         if os.path.normpath(p) in recipes:
             raise Refused(f"the break edits {p}, the file `{recipes[os.path.normpath(p)]}` "
                           "reads to run the test — breaking the runner's recipe proves only "
@@ -1093,9 +1106,11 @@ def observe(repo, patch_src, test, build, no_build, timeout, text, shell=None):
         with os.fdopen(fd, "wb") as out:
             out.write(Path(patch_src).read_bytes())
         patch_bytes = Path(private).read_bytes()
-        paths = check_patch(repo, private, test)
+        runners = []
+        paths = check_patch(repo, private, test, runners)
+        split = (runners[0], other_commands(test, paths)) if runners else None
         base, red = _observe(repo, private, paths, test, build, no_build, timeout, fp, text,
-                             shell_path)
+                             shell_path, split)
     finally:
         Path(private).unlink(missing_ok=True)
     try:
@@ -1111,7 +1126,33 @@ def observe(repo, patch_src, test, build, no_build, timeout, text, shell=None):
              "witness_blobs": {w: staged[w] for w in witness}} if witness else {})
     return {**stored, "touched": paths, **maps, "fingerprint": fp, "shell": shell_name,
             "baseline": {"exit": base[0], "tail": base[1], "elapsed_s": base[2]},
-            "red": {"exit": red[0], "tail": red[1], "elapsed_s": red[2]}}
+            "red": {"exit": red[0], "tail": red[1], "elapsed_s": red[2]},
+            **({"red_command": red[3]} if split else {})}
+
+
+def runner_refusal(p):
+    return (f"the break edits {p}, which the test command runs — breaking the test runner "
+            "proves only that a runner can be made to fail")
+
+
+def other_commands(test, edited):
+    """The `&&` commands of `test` that run none of the `edited` paths, each after the
+    `cd`s before it so it runs where it does in the whole Test. A checker's unit tests
+    are one; the checker's own command is not."""
+    out, cds = [], []
+    for seg in _segments(test, and_only=True):
+        seg = seg.strip()
+        words = list(simple_commands(seg))
+        if words and all(w[0] == "cd" for w in words):
+            cds.append(seg)
+            continue
+        full = " && ".join(cds + [seg])
+        progs = command_programs(full)
+        globs = [r for r in progs if any(ch in r for ch in "*?[")]
+        if seg and not any(os.path.normpath(p) in progs or any(fnmatch.fnmatchcase(p, g)
+                                                               for g in globs) for p in edited):
+            out.append(full)
+    return out
 
 
 def unparseable(repo, paths):
@@ -1132,7 +1173,11 @@ def unparseable(repo, paths):
     return bad
 
 
-def _observe(repo, patch, paths, test, build, no_build, timeout, fp, text, shell):
+def _observe(repo, patch, paths, test, build, no_build, timeout, fp, text, shell, split=None):
+    """Run the Test before and under the break. With `split` (the runner the break
+    edits, and the Test's other `&&` commands), each of those commands also runs before
+    and under the break: one must pass before and fail under it, and then the whole Test
+    must fail under it as well."""
     if build:
         b_rc, b_tail = run(build, repo, timeout, shell)
         if b_rc != 0:
@@ -1151,7 +1196,9 @@ def _observe(repo, patch, paths, test, build, no_build, timeout, fp, text, shell
     # the after-the-proof check compares against it: only what appears under the
     # break is a change the restore failed to undo.
     before = set(untracked_files(repo))
-    refused = None
+    refused, red_cmd = None, None
+    if split:
+        cands = [c for c in split[1] if run(c, repo, timeout, shell)[0] == 0]
     try:
         with Broken(repo, patch, paths):
             if build:
@@ -1168,7 +1215,17 @@ def _observe(repo, patch, paths, test, build, no_build, timeout, fp, text, shell
                     raise Refused(f"the break leaves {', '.join(broken)} unparseable — with no "
                                   "build step that fails every test, not this claim")
             t0 = time.monotonic()
-            red_rc, red_tail = run(test, repo, timeout, shell)
+            if split:
+                red_rc, red_tail = 0, ""
+                for c in cands:
+                    rc, _tail = run(c, repo, timeout, shell)
+                    if rc not in (None, 0, 126, 127) and not killed_by_signal(rc):
+                        red_cmd = c
+                        break
+            if not split or red_cmd is not None:
+                # The whole Test must go red too: a `|| echo` or `; true` after the
+                # chain can swallow the command that did, and the plan's Test is the claim.
+                red_rc, red_tail = run(test, repo, timeout, shell)
             red_s = round(time.monotonic() - t0, 1)
     except Refused as e:
         # Even a refusal under the break (the build stopped, a file left unparseable)
@@ -1191,6 +1248,9 @@ def _observe(repo, patch, paths, test, build, no_build, timeout, fp, text, shell
     if after != fp:
         raise RestoreFailed("the index changed during the proof — the build or test staged "
                             "something; the record would bind to a tree nobody proved")
+    if split and red_cmd is None:
+        raise Refused(runner_refusal(split[0])
+                      + ", and no other command of the Test goes red under it")
     if red_rc is None:
         raise Refused(f"the test hung under the break ({red_tail}) — inconclusive")
     if red_rc in (126, 127) or killed_by_signal(red_rc):
@@ -1201,7 +1261,7 @@ def _observe(repo, patch, paths, test, build, no_build, timeout, fp, text, shell
     if red_rc == 0:
         raise Refused("the test still PASSES with the break in place — it does not check "
                       f"this:\n  {text}\n{red_tail}")
-    return (base_rc, base_tail, base_s), (red_rc, red_tail, red_s)
+    return (base_rc, base_tail, base_s), (red_rc, red_tail, red_s, red_cmd)
 
 
 def make_room(repo, plan, task, index, clauses):

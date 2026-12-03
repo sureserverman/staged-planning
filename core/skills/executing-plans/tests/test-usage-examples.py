@@ -77,9 +77,16 @@ def bad(msg, detail=""):
         print("        | " + str(detail)[:900].replace("\n", "\n        | "))
 
 
+# No records configuration from this machine reaches an example: its resolver may sit on a
+# dead mount, and an example must not read or write the real records home.
+HERMETIC_ENV = {k: v for k, v in os.environ.items() if k != "STAGED_PLANNING_CONFIG"}
+HERMETIC_ENV["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="usage-xdg-")
+
+
 def run(argv, cwd=None, stdin=None):
     return subprocess.run(argv, cwd=cwd, input=stdin, capture_output=True, text=True,
-                          timeout=60, stdin=None if stdin is not None else subprocess.DEVNULL)
+                          timeout=60, stdin=None if stdin is not None else subprocess.DEVNULL,
+                          env=HERMETIC_ENV)
 
 
 def wrapped(mode, script, args):
