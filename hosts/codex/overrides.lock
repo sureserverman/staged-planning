@@ -24,7 +24,7 @@ skills/architecting-projects/SKILL.md:
 skills/executing-plans/SKILL.md:
   base_sha256: b54fa46d74a57678971713c4750e18fb9082a480c32b13843125f25b9b0b486c
 skills/executing-plans/references/close-out.md:
-  base_sha256: 883ba6b8f9986ce9f85e08d60263e923fc5e1b5fa78c2cb994a874b9b0a00c4f
+  base_sha256: c1bbe5dbbc31005caf4ed369a8a6d4c085303121e1474b189657c99547c53b52
 skills/executing-plans/references/dispatch-fidelity.md:
   base_sha256: b514f7aff3375cb207063cd249e10e46454d484c74f4f6ad2ca364438ff8dd11
 skills/executing-plans/references/dispatch.md:

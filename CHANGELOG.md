@@ -6,8 +6,9 @@
   Preflight puts a worktree at `<repo>/.claude/worktrees/<topic>`, excluded from the main
   checkout, never beside the repository: plan runs had left four sibling worktrees in the
   projects root, where every tool that lists projects showed them as projects. Close-out
-  removes a worktree the run created once its branch is merged or abandoned, instead of
-  offering to; one with uncommitted changes is left and named in the report.
+  removes the run's worktree instead of offering to, before deleting its branch, once the
+  branch is merged, pushed for a pull request, or dropped by the owner. Otherwise, or with
+  uncommitted changes, it is left and named in the report.
 
 ## 2.7.0 — 2026-12-03
 

@@ -37,7 +37,7 @@ skills/brainstorming/SKILL.md:
 skills/executing-plans/SKILL.md:
   base_sha256: b54fa46d74a57678971713c4750e18fb9082a480c32b13843125f25b9b0b486c
 skills/executing-plans/references/close-out.md:
-  base_sha256: 883ba6b8f9986ce9f85e08d60263e923fc5e1b5fa78c2cb994a874b9b0a00c4f
+  base_sha256: c1bbe5dbbc31005caf4ed369a8a6d4c085303121e1474b189657c99547c53b52
 skills/executing-plans/references/dispatch.md:
   base_sha256: e14fff9a65b17652f1c8f52fe3493249c072578f6480bfd82fe422445420e0fd
 skills/executing-plans/references/light-plans.md:
@@ -47,7 +47,7 @@ skills/executing-plans/references/master-plans.md:
 skills/executing-plans/references/plan-continue-hook.md:
   base_sha256: 0541f7d8e1817bd4bb00418fc1cdd347698a753a0063a6322e6a670dafc253f5
 skills/executing-plans/references/preflight-checks.md:
-  base_sha256: 9753507a763295c220de735dc48f9e9c7bd0e467ca9586d30b298463551129ae
+  base_sha256: 187d6cf1167fef587a1d367d371210bd75b6706a88bc8fa4c46f4eb2743bb167
 skills/executing-plans/references/progress-state-file.md:
   base_sha256: c5d9425f4dd5768ad56e6921a01259a375d7927a14ee9208f839032a44e06094
 skills/executing-plans/references/review-scope.md:

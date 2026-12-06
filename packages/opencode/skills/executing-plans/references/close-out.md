@@ -158,11 +158,16 @@ procedure. Work the steps in order.
     With none listed, offer merge / finalize options (worktree cleanup, PR creation, branch
     merge). Do not merge without explicit confirmation; an owner decision `match` lists for
     the step is one.
-    A worktree this run created (`preflight-checks.md`) is removed, not offered: after
-    `finish`, once its branch is merged or the owner abandons it, run `git worktree remove
-    <path>` from the main checkout (a sub-plan's waits for the master close-out, as its
-    branch does). When it refuses over uncommitted changes, leave it and name it in the
-    report with that reason.
+    The run's worktree (`preflight-checks.md`: the one under `.claude/worktrees/` that has
+    the run's branch checked out) is removed, not offered. Remove it after `finish` and
+    before any deletion of its branch, which git refuses while a worktree has the branch
+    checked out: `git -C <main checkout> worktree remove <path>`, from the main checkout,
+    since the session's own folder goes with it. Remove it once the branch is merged, is
+    pushed for a pull request (the branch survives the removal), or the owner says to drop
+    it; a sub-plan's waits for the master close-out, as its branch does. Removal also
+    deletes the worktree's ignored files, its `.claude/` run state included. When it
+    refuses over uncommitted changes, or none of those holds, leave it and name it in the
+    report with the reason.
 
 ## ACTION NEEDED — the one place the close-out report asks for something
 
