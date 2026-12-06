@@ -238,6 +238,12 @@ Working tree dirty with unrelated changes? → surface them; don't sweep them in
                      the first task's commit.
 ```
 
+**A worktree goes inside the repository**, at `<repo>/.claude/worktrees/<topic>`, never
+beside it: a folder in the projects root is listed as a project by every tool that scans
+it. When `git check-ignore -q .claude/worktrees/<topic>` fails, add `/.claude/worktrees/`
+to `.git/info/exclude` first. The run that creates a worktree removes it at close-out
+(`close-out.md`).
+
 A missing remote is **not** a stop condition — local commits are the unit of
 record. Only an un-initializable repo (e.g. read-only filesystem) blocks here.
 

@@ -161,6 +161,11 @@ procedure. Work the steps in order.
     With none listed, offer merge / finalize options (worktree cleanup, PR creation, branch
     merge). Do not merge without explicit confirmation; an owner decision `match` lists for
     the step is one.
+    A worktree this run created (`preflight-checks.md`) is removed, not offered: after
+    `finish`, once its branch is merged or the owner abandons it, run `git worktree remove
+    <path>` from the main checkout (a sub-plan's waits for the master close-out, as its
+    branch does). When it refuses over uncommitted changes, leave it and name it in the
+    report with that reason.
 
 **On Codex the report only ends the turn if the state already records the stop.** The
 report's final message is where the turn ends, and the plugin's Stop hook — once the user has

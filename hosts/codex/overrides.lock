@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: bd71d4f2a45f7bbda6521689a2bc560432090d7efd612ba3495f337c5fb1e2a4
+  base_sha256: b34e5fc7f576aa7b0a06d5b85f074908eeb68e6440126b2e16b519a0a3bca17d
 hooks/dispatch-log.sh:
   base_sha256: 84d74a452f78bf8c8c8b1528e3019852942acef9b373318ab2a26c2791d1fc5f
   host_fact: Codex sets no project-folder variable in a hook's environment and its spawn call carries no description or agent type a tool-use hook could log, so the fork takes the project from the payload's cwd, reading the payload once from stdin, and logs SubagentStart and SubagentStop only.
@@ -24,7 +24,7 @@ skills/architecting-projects/SKILL.md:
 skills/executing-plans/SKILL.md:
   base_sha256: b54fa46d74a57678971713c4750e18fb9082a480c32b13843125f25b9b0b486c
 skills/executing-plans/references/close-out.md:
-  base_sha256: 0821a2af3dd108a59de7e6a5a545b71369d880290b10bd83a36aa9691b781c4d
+  base_sha256: 883ba6b8f9986ce9f85e08d60263e923fc5e1b5fa78c2cb994a874b9b0a00c4f
 skills/executing-plans/references/dispatch-fidelity.md:
   base_sha256: b514f7aff3375cb207063cd249e10e46454d484c74f4f6ad2ca364438ff8dd11
 skills/executing-plans/references/dispatch.md:
