@@ -629,6 +629,18 @@ class EnvelopeDestinations(unittest.TestCase):
         self.assertEqual(p.stdout.strip(), 'state-ownership')
         self.assertFalse(self.envelope('accepted').exists())
 
+    def test_same_repository_ready_refuses_a_run_held_on_the_closed_subplan(self):
+        # The held run is on plans[0] while the destination is plans[1] in the same root.
+        # accept would need that one run on plans[0] (verify) and on plans[1] (outcome)
+        # at once, so `ready` must refuse before any envelope exists.
+        self.plans[1].write_text(self.subplan(self.a))
+        self.checkpoint(self.plans[0], self.hid, self.a, self.plans[1])
+        self.assertEqual(Destinations.resolve(self, boundary=True)['root'], str(self.a))
+        p = self.ready(expected=3)
+        self.assertEqual(p.stdout.strip(), 'state-ownership')
+        self.assertIn('close-out.md', p.stderr)
+        self.assertFalse(self.envelope().exists())
+
     def test_same_repository_boundary_holds_the_next_subplan_run(self):
         # close-out.md § Last step, same repository: after `finish`, the next sub-plan's
         # run is initialized and held, `ready` runs without --sub-plan-boundary, and the

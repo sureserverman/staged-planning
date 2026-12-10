@@ -170,6 +170,10 @@ last RESUME HERE block names this id, destination `cwd:`/`branch:`, destination
 
 Use `ready --root SOURCE --plan SOURCE_PLAN --next 'Task N.M'`, with
 `--sub-plan-boundary` and optional `--subplan N` at a master boundary.
+SOURCE_PLAN is the plan the held run is on. Within one root the successor resumes that
+same run, and `accept` needs it on the destination plan. A same-root boundary therefore
+holds a fresh run on the next sub-plan and omits the boundary flags. `ready` refuses
+`state-ownership` when the destination is in SOURCE's root but on another plan.
 When SOURCE_PLAN is the master itself, `--current-subplan N` is mandatory; it
 names the completed current entry and is checked just like a sub-plan source. This resolves
 and freezes the destination once. Reusing an id cannot change its destination or

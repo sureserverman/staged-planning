@@ -121,6 +121,7 @@ Version 2 is negotiated by PLANNING_HANDOFF_VERSIONS and implemented in
 handoff_v2.py with handoff_destination.py. `ready --next 'Task N.M'` resolves the
 explicit destination; --sub-plan-boundary (plus --current-subplan for a master
 source) selects only work whose dependencies and current-entry gates are green.
+A destination in the source root must be on the plan the held run is on (state-ownership).
 The ready record is immutable and bounded before publication. --handoff-root SOURCE
 on plan/verify/accept/fail keeps outcomes in the source channel while the actual cwd
 and ownership remain at the destination. V2 accept verifies both the checkpoint and

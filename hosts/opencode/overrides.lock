@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: b34e5fc7f576aa7b0a06d5b85f074908eeb68e6440126b2e16b519a0a3bca17d
+  base_sha256: 439632a5d8859f9a4e79ccbecd5af2576cd0afff88a2a49f873b8aff7f7b7a9a
 agents/architecture-researcher.md:
   base_sha256: a86aa8da79eddb2182f9a90fc0a87846a36e9ae432d2aa6f6803e0e002cc4090
 agents/claim-verifier.md:
@@ -39,7 +39,7 @@ skills/executing-plans/references/preflight-checks.md:
 skills/executing-plans/references/progress-state-file.md:
   base_sha256: c5d9425f4dd5768ad56e6921a01259a375d7927a14ee9208f839032a44e06094
 skills/executing-plans/references/session-handoff.md:
-  base_sha256: 1dd1bc683f1acb9497196967225a8edb7d237e86c52cc5980c02d14a578db8d4
+  base_sha256: 578c28a5924ad735856c8fe92d43f1d8afb2c3331e9f2176ebdd9962abdfde86
 skills/executing-plans/references/stack-routing.md:
   base_sha256: 0916fcc1be50cf86fde0dbe717266ab4978b8a4c2fed8675c10bda4b43f93962
 skills/executing-plans/references/stage-gate.md:

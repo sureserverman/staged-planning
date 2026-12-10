@@ -163,6 +163,15 @@ def ready(wire, args, env, sid):
         destination.require(d['root'] == root and d['plan'] == str(Path(args.plan).resolve())
                             and '1' in versions, 'manual-continuation')
         return None
+    # In one root the successor resumes this same run, and accept needs it on the
+    # destination plan, so a run held on another plan could never be accepted.
+    if (Path(d['root']).resolve() == Path(root)
+            and d['plan'] != str(Path(args.plan).resolve())):
+        print('refused: the held run is on ' + str(Path(args.plan).resolve())
+              + ' but the next work is ' + d['plan'] + ' in the same root; finish this run, '
+              'init and hold one on the next plan, and run ready on it without '
+              '--sub-plan-boundary (close-out.md § Last step, every close-out)', file=sys.stderr)
+        destination.require(False, 'state-ownership')
     if selection['boundary']:
         register = destination.entries(Path(d['master_plan']), destination.read_plan(d['master_plan']))
         selection['subplan'] = next(n for n, e in register.items() if str(e['path']) == d['plan'])

@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: b34e5fc7f576aa7b0a06d5b85f074908eeb68e6440126b2e16b519a0a3bca17d
+  base_sha256: 439632a5d8859f9a4e79ccbecd5af2576cd0afff88a2a49f873b8aff7f7b7a9a
 hooks/dispatch-log.sh:
   base_sha256: 84d74a452f78bf8c8c8b1528e3019852942acef9b373318ab2a26c2791d1fc5f
   host_fact: Codex sets no project-folder variable in a hook's environment and its spawn call carries no description or agent type a tool-use hook could log, so the fork takes the project from the payload's cwd, reading the payload once from stdin, and logs SubagentStart and SubagentStop only.
@@ -40,7 +40,7 @@ skills/executing-plans/references/plan-continue-hook.md:
 skills/executing-plans/references/progress-state-file.md:
   base_sha256: c5d9425f4dd5768ad56e6921a01259a375d7927a14ee9208f839032a44e06094
 skills/executing-plans/references/session-handoff.md:
-  base_sha256: 1dd1bc683f1acb9497196967225a8edb7d237e86c52cc5980c02d14a578db8d4
+  base_sha256: 578c28a5924ad735856c8fe92d43f1d8afb2c3331e9f2176ebdd9962abdfde86
 skills/executing-plans/references/stack-routing.md:
   base_sha256: 0916fcc1be50cf86fde0dbe717266ab4978b8a4c2fed8675c10bda4b43f93962
 skills/executing-plans/references/stage-gate.md:
@@ -52,7 +52,7 @@ skills/executing-plans/scripts/context-usage.py:
   host_fact: Codex records each turn's token use and the context window in its session rollout under $CODEX_HOME/sessions, not in a Claude Code transcript, so the fork reads the rollout.
   depends_on:
     hooks/plan_continue_classify.py: da899becc6b710ca5ea2c67d1e366710ae5cf4c66afd33f4e70b3485e4a9f949
-    skills/executing-plans/scripts/handoff-envelope.py: aa4aaab1cc6dae844da3cb2272b957490a20fd7dd07b45baf47f2b1783e57e26
+    skills/executing-plans/scripts/handoff-envelope.py: acdbd45f8b9e4963cc5e9acee121a488788ba31b4f936cdcb58b1390d608a326
 skills/executing-plans/scripts/plan-progress.py:
   base_sha256: ba62bc3f439b6036a370ce6dd02ef234a43df102253418b2920669d9e8750a4e
   host_fact: Codex's status line takes only predefined items and runs no command, so the status-line renderer can never run; the fork keeps the budget, stage-order and dispatch checks byte-identical.

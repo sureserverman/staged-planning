@@ -286,6 +286,12 @@ python3 <planning-plugin>/skills/executing-plans/scripts/handoff-envelope.py rea
 
 Omit boundary flags within a sub-plan. `--current-subplan` is mandatory only when
 SOURCE_PLAN is the master; optional `--subplan N` selects among executable entries.
+**When the next sub-plan runs in this same root, SOURCE_PLAN is that next sub-plan.**
+Finish the closed run, then init and hold one on the next sub-plan
+(`close-out.md` § Last step, every close-out). Write the block in that next sub-plan and
+omit the boundary flags. The successor resumes that one run, and `accept` needs it on the destination
+plan. So `ready` refuses `state-ownership` when the held run is on another plan than
+the next work in the same root.
 The writer resolves the original predecessor identity before freezing the ready
 record. Its source state must already have disposition `handoff` with this exact
 id. Retrying the same id returns identical bytes or refuses stale metadata.

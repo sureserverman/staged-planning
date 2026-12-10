@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.7.2 — 2026-12-10
+
+- **A same-root handoff that no successor can accept is refused before it is published.**
+  At a sub-plan boundary in one repository, a session held the closed sub-plan's run and
+  ran `ready --sub-plan-boundary`. The envelope was written. But `accept` needs that one run
+  on the closed plan (to verify) and on the next plan (to accept) at the same time, so the
+  successor's `accept` always failed `state-ownership`. `ready` now refuses `state-ownership`
+  when the destination shares the source root but not the held run's plan, and prints the
+  route that works on stderr: finish, then init and hold a run on the next sub-plan, then
+  run `ready` on it without the boundary flags. `session-handoff.md` and
+  `handoff-protocol.md` now say so where they show the boundary command.
+
 ## 2.7.1 — 2026-12-06
 
 - **A plan run's worktree lives inside its repository and is removed at close-out.**
