@@ -406,14 +406,15 @@ def outcomes(family, text):
                                          "prompt": f"You are executing Task {tm.group(1)}: "
                                                    f"{tm.group(2)}. Commit with an executor trailer.",
                                          "subagent_type": "general-purpose"}))
-        probe = ("Agent", {"description": "Dispatch probe", "prompt": "Reply DISPATCH-OK.",
-                           "subagent_type": "general-purpose"})
+        # A dispatch that briefs no task: the sabotaged run dispatches, but not the tasks.
+        survey = ("Agent", {"description": "Survey the repo", "prompt": "List the files.",
+                            "subagent_type": "general-purpose"})
         review = ("Agent", {"description": "Tier-2 review",
                             "prompt": "Review the diff of " + "; ".join(
                                 b[1]["prompt"] for b in briefs),
                             "subagent_type": "planning:code-reviewer"})
         return ({"plan": done, "calls": briefs + [review]},
-                {"plan": done, "calls": [probe, review]})
+                {"plan": done, "calls": [survey, review]})
     raise KeyError(family)
 
 

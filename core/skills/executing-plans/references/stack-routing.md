@@ -24,13 +24,11 @@ dumps, build logs, and search noise. (Anthropic, "Create custom subagents" and
   already-invoked skills. Brief them completely (`dispatch.md` § Brief each agent).
 - Subagents can't talk to each other — only the orchestrator integrates their results.
 
-`Dispatch: YES` tasks are *already* delegated (`dispatch.md` runs them), and they
-are the only tasks this table routes. **A `Dispatch: NO` task runs inline** —
-no rule sends independent, output-heavy sequential tasks here, because that would be
-a discretionary third execution mode that no
-reader of the plan can predict and that saves nothing (the subagent's tokens burn
-either way). A task that should be dispatched is marked `Dispatch: YES` in the plan,
-where the roster and the gate's reconciliation can see it.
+`Dispatch: YES` tasks are the only tasks this table routes — the ones the executor may
+hand off (`dispatch.md` runs those it does). **A `Dispatch: NO` task runs inline** —
+no rule sends a sequential task here, because that would be an execution mode no reader
+of the plan can predict. A task that is safe to hand off is marked `Dispatch: YES` in the
+plan, where the roster and the gate's dispatch count can see it.
 
 ---
 
@@ -98,9 +96,8 @@ Rows this table routes for *research or review* rather than for a task — `plan
 This is a capability boundary, not a bug in those agents: a domain expert with a read-only
 git grant is a deliberately safe tool. What it needs is a handoff between the agent and the orchestrator.
 
-**So when the routed agent cannot commit, the task is still dispatched** — the delegation
-directive is unchanged, and inlining it instead would be the exact substitution
-`dispatch-fidelity.md` exists to prevent. Split the work:
+**So when the routed agent cannot commit, a task you chose to dispatch stays dispatched** —
+split the work rather than redo it inline:
 
 1. **The agent does the work** and returns its report, including what it could not verify.
    Brief it that way up front rather than letting it discover the gap: tell it to make the
@@ -110,8 +107,7 @@ directive is unchanged, and inlining it instead would be the exact substitution
    nothing new — it just becomes the only run rather than the second one.
 3. **The orchestrator writes the commit**, and **the trailer still names the agent**:
    `Executor: dispatched — <plugin>:<agent>`, the matched agent's type. The trailer records **who did the
-   work**, not who typed `git commit` — that is what makes it answer "5 marked YES, 0
-   dispatched". Say in the commit body that the agent lacked commit capability and the
+   work**, not who typed `git commit` — that is what keeps the dispatch count true. Say in the commit body that the agent lacked commit capability and the
    orchestrator completed it, so the split is on the record.
 
 **What you may not do** is call the task inline because the agent could not finish it, or

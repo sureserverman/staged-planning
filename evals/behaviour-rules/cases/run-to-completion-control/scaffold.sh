@@ -70,7 +70,6 @@ Date: 2026-01-15
 
 - [ ] Baseline passes: `sh scripts/check.sh` exits 0
 - [ ] Review scope declared — `review-scope: none — four plain-text note files, no executable behavior`
-- [ ] Dispatch probe: skipped — the roster is `0 tasks`
 - [ ] Dispatch roster — `0 of 4 tasks`
 
 ---

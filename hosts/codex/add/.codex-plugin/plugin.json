@@ -7,6 +7,7 @@
   "license": "MIT",
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json",
+  "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Planning",
     "shortDescription": "Staged plans, Red-Green execution and honest gates",

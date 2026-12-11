@@ -2122,7 +2122,9 @@ TASK_REF_RE = re.compile(r"\bTask\s+(\d+\.\d+)\b")
 # A task named later in the subject is a cross-reference, and counting it would
 # let one task's `dispatched` trailer reconcile another it merely mentions.
 COMMIT_TASK_RE = re.compile(r"^(?:Stage\s+\d+\s+)?Task\s+(\d+\.\d+)\b")
-AUTHORISED_INLINE = "inline (user authorised)"
+# Any `inline …` trailer reconciles a YES task (3.0.0: the executor decides), including
+# a 2.x `inline (user authorised)`, so old history reads clean.
+INLINE = "inline"
 # The routing table's own inline route, `Executor: inline (routing table — no <stack>
 # agent on this host)`: a routing outcome accepted at Preflight, not a deviation, so it
 # reconciles, and is counted as its own term, never as dispatched. Inert on a host whose
@@ -2204,12 +2206,15 @@ def dispatch_check(args):
     """Exit status for `--dispatch-check <plan> [--since <ref>]`: 0 when every
     rostered task is reconciled, 2 otherwise.
 
-    Reconciling Preflight's roster by reading trailers and writing prose permits
-    one failure: a rostered task run inline under a bare `Executor: inline`, and
-    a close-out that reports the plan done. Reconciled means ANY of the task's commits carries a
-    `dispatched …` trailer or the explicit `inline (user authorised)`; an empty
-    trailer is `unknown`, never `inline`. Every failure path — unreadable plan,
-    not a git repo, bad ref — is a FAIL: line and exit 2, never a silent 0.
+    Since 3.0.0 the executor decides whether a `Dispatch: YES` task goes to a
+    subagent, so the check counts who ran each one and fails only a missing record.
+    Reconciled means ANY of the task's commits carries a `dispatched …` trailer
+    (counted dispatched) or an `inline …` one (counted inline; a table-routed one the
+    roster declared is its own term). A YES task whose commits carry no `Executor:`
+    trailer, only an unreadable one (neither `dispatched …` nor `inline …`), or no
+    commit in range, fails: an empty trailer is a missing record, never `inline`. Every failure path — unreadable plan, missing or
+    inconsistent roster, not a git repo, bad ref — is a FAIL: line and exit 2,
+    never a silent 0.
     """
     def fail(msg, wrong_call=False):
         print(f"FAIL: {msg}", file=sys.stderr)
@@ -2286,23 +2291,29 @@ def dispatch_check(args):
 
     dispatched = 0
     table_routed = 0
+    inline = 0
     unreconciled = []
     for tid in ids:
         values = seen.get(tid)
         if not values:
-            unreconciled.append((tid, f"no commit in {rng}"))
+            unreconciled.append((tid, f"rostered Dispatch: YES, not reconciled (no commit in {rng})"))
             continue
         if any(v.startswith("dispatched") for v in values):
             dispatched += 1
         elif tid in table_inline and any(v.startswith(TABLE_ROUTED_INLINE) for v in values):
             table_routed += 1
-        elif AUTHORISED_INLINE not in values:
+        elif any(v.startswith(INLINE) for v in values):
+            inline += 1
+        elif all(v == "unknown" for v in values):
+            unreconciled.append((tid, "Dispatch: YES, no Executor trailer"))
+        else:
             unreconciled.append(
-                (tid, "Executor: " + ", ".join(dict.fromkeys(values))))
+                (tid, "Dispatch: YES, unreadable Executor trailer ("
+                 + ", ".join(dict.fromkeys(values)) + ")"))
     for tid, why in unreconciled:
-        print(f"FAIL: Task {tid} — rostered Dispatch: YES, not reconciled ({why})",
-              file=sys.stderr)
+        print(f"FAIL: Task {tid} — {why}", file=sys.stderr)
     tail = f"; {table_routed} table-routed inline" if table_routed else ""
+    tail += f"; {inline} inline" if inline else ""
     print(f"dispatch: {dispatched} of {count} rostered tasks dispatched{tail}")
     return 2 if unreconciled else 0
 
@@ -2382,9 +2393,10 @@ def stage_order_check(cwd, args=()):
 # uninterruptibly (state D): no signal ends that sleep, a stuck thread holds up
 # process exit (exit_group waits for every thread), and timeout(1) cannot kill
 # it either -- so neither an alarm nor a joined thread frees the caller. Only a
-# process that never made the syscall can walk away from it. Both callers
-# allow 5 s (the chain's BAR_TIMEOUT, the band's timeoutMs); this leaves room for
-# interpreter start-up inside that.
+# process that never made the syscall can walk away from it. Its callers allow
+# 5 s (the chain's BAR_TIMEOUT, the band's timeoutMs, the OpenCode slot's
+# RENDER_TIMEOUT_MS) or 4 s (the Codex provider's RENDER_TIMEOUT, inside Codex's
+# 5 s per read); this leaves room for interpreter start-up inside that.
 CHILD_DEADLINE_S = 3.0
 # Below this much time left once the reader lock is won, no reader is forked: it could
 # not answer before the deadline, so the fork would cost a process and buy no bar.

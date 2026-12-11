@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Check a plan's `Dispatch:` fields against its dependency graph and `Scope:` sets.
 
-Why this exists: a task's dispatch field is a directive — `executing-plans` hands every
-`Dispatch: YES` task to a subagent as soon as its stage opens. The field is authored by
-hand, and nothing else reads it back against the facts that make it true or false: whether
-the task waits on a sibling, and whether it shares a file with another dispatched task.
+Why this exists: a task's `Dispatch: YES` says it is safe to hand off — `executing-plans`
+may start it as soon as its stage opens, beside any other ready YES task. The field is
+authored by hand, and nothing else reads it back against the facts that make it true or
+false: whether the task waits on a sibling, and whether it shares a file with another dispatched task.
 A YES that is wrong on either count is not caught by any gate — the subagent simply
 runs early, or two subagents edit one file. The master-plan register has the same
 failure one level up: an entry marked `Parallel: YES` whose own gate reads a sibling's

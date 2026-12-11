@@ -51,6 +51,7 @@ NOT_WIRED = {
         "status-line renderer: runs on every prompt render, where a warning is noise on "
         "every keystroke",
     ("executing-plans", "statusline-install.py"): "one-shot installer, run by hand",
+    ("executing-plans", "statusline-install-grok.py"): "one-shot installer, run by hand",
     ("executing-plans", "context-usage.py"):
         "reads the session transcript; its stdout is parsed JSON at every gate",
     ("planning-projects", "validate-gate-checks.py"): "validator over the plan paths it is given",

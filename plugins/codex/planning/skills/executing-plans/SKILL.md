@@ -42,14 +42,14 @@ the one you need rather than working from memory.
 | `references/light-plans.md` | the plan file is a `*-light-plan.md` |
 | `references/review-scope.md` | declaring the tier at Preflight, or resolving how format and tier compose — **the authority on both, and on the opt-out rules** |
 | `references/preflight-checks.md` | running Preflight — the procedure for each check, and the amendment protocol |
-| `references/dispatch-fidelity.md` | the roster, probe or `Review: skip` snapshot needs justifying rather than just following — **and the authority on this host's table-routed inline and its three-term count** |
+| `references/dispatch-fidelity.md` | the roster or `Review: skip` snapshot needs justifying rather than just following — **and the authority on this host's table-routed inline and its three-term count** |
 | `references/task-execution.md` | dispatching or inlining a task, writing its test, or running Tier 1 |
 | `references/dispatch.md` | a `Dispatch: YES` task is ready — the procedure and the brief |
 | `references/bug-is-a-class.md` | a bug surfaced and the set it belongs to has to be named |
 | `references/stage-gate.md` | running a stage gate — report shapes, verify hooks, evaluator, Tier 2, dispositions |
 | `references/gate-failure-procedure.md` | a stage gate has failed |
 | `references/close-out.md` | every stage is green — the close-out procedure |
-| `references/progress-state-file.md` | writing `.claude/plan-progress.json`, or mirroring progress into `update_plan` (Codex has no status-line bar) |
+| `references/progress-state-file.md` | writing `.claude/plan-progress.json`, or mirroring progress into `update_plan` (the footer bar is opt-in) |
 | `references/plan-continue-hook.md` | the Stop hook continued a turn you meant to end, or you need to stop on purpose |
 | `references/session-handoff.md` | a stage or sub-plan gate has passed — whether to continue or hand off; or runs with `--adopt-handoff <id>` |
 | `../planning-projects/references/owner-decisions.md` | an owner decision's scope is in doubt — what each catalog point asks |
@@ -82,7 +82,7 @@ Full execution model, critique checklist and close-out: `references/master-plans
 
 A `*-light-plan.md` (or `# Light Plan:` heading) is a single stage of 2–5 tasks with one
 gate. It deliberately has **no Research Summary, no Preflight section, and no Risk /
-Rollback / Blocks / Parallel fields** — do not reject it for those. Execute it through the
+Rollback / Blocks / Dispatch fields** — do not reject it for those. Execute it through the
 normal flow with four deltas: Preflight is git-bootstrap plus a green baseline only; every
 task runs **inline** (no fan-out); the format sets a **whole-diff** review shape in place of
 per-task passes — **that single pre-gate review IS the light plan's Tier-2, so do not also
@@ -105,7 +105,7 @@ Work these in order, tracking them in the plan's `Status:` fields and the execut
 1. **Load and critique the plan** — raise concerns before starting
 2. **Run Preflight** — verify every check; stop on failure
 3. **For each stage, in order:**
-   a. Dispatch `Dispatch: YES` tasks per `references/dispatch.md`; work `Dispatch: NO` tasks in the main session
+   a. Run each ready task: a `Dispatch: YES` task inline or per `references/dispatch.md`, as Step 3.2 decides; a `Dispatch: NO` task in the main session
    b. Drive each task through its Red-Green loop
    c. Run the stage gate; stop if it fails
    d. After the gate commit, run `context-usage.py`; hand off only on its `handoff` verdict
@@ -145,10 +145,11 @@ recorded **before** the message that ends the turn, never after
 ## The plan is the authorization — dispatch without a confirmation turn
 
 **A dispatch this plan mandates is a direct order, and you execute it without asking.** That
-covers a `Dispatch: YES` task, and — **each on the conditions `references/review-scope.md`
-already sets for it, never beyond them** — a review the declared tier calls for, an evaluator
-the tier funds at a `(judgment)` gate, and the Preflight probe on a non-empty roster at
-`standard` or `high`. The rule removes the *asking*, never the *conditions*. Do not spend a
+covers a review the declared tier calls for and an evaluator the tier funds at a `(judgment)`
+gate — **each on the conditions `references/review-scope.md` already sets for it, never beyond
+them**. A `Dispatch: YES` task is not a mandated dispatch: whether it goes to a subagent is
+your call (Step 3.2), and when you choose to dispatch it you do not ask either. The rule
+removes the *asking*, never the *conditions*. Do not spend a
 turn on *"shall I fan these out?"* or *"should I dispatch the reviewer?"* — the answer was
 given when the plan was handed to you.
 
@@ -165,9 +166,12 @@ the *tier* did not fund (`references/review-scope.md`) suddenly due. A rule stat
 bound gets over-corrected into its own inverse — a standing refusal to dispatch unless asked —
 which strips the same reviews for the opposite reason.
 
-**What still halts a dispatch**, unchanged: the probe fails or dispatch is unavailable (a
-Preflight failure and a documented Stop condition — the user chooses, and inline substitution
-is not the executor's call to make), or a routed role is not installed. *"I wasn't sure whether to fan out"* has never been on that list.
+**What still halts a dispatch**: a review or evaluator the tier mandates cannot be dispatched
+(a documented Stop condition — the user chooses, and reviewing the work yourself in its place
+is not the executor's call to make), or `planning:code-reviewer` is not installed. A task
+dispatch that fails, or a task role that is not installed, is not on that list: the task runs
+inline under `Executor: inline (dispatch failed)`. *"I wasn't sure whether to fan out"* has
+never been on it either.
 
 **Every message you spawn an agent with carries the background-work rules.** The agent waits on a background job by
 its own completion (`references/task-execution.md` § Waiting on background work), and an
@@ -267,7 +271,6 @@ Run every check in the Preflight section and report pass/fail:
 - **The dispatch roster is declared** — every `Dispatch: YES` task, with its route: an installed role, or the table-routed inline; see below
 - **Pre-existing `Review: skip` annotations are recorded** — the list, at the commit the run starts from; see below
 - **Review scope is declared** — which tier the plan's diff warrants, and why; see below
-- **Dispatch works in this session** — probed, not assumed; only when the roster is non-empty **and** the declared tier is `standard` or `high`; see below
 
 **If any check fails, stop and report which check failed and how it failed.** Do not
 proceed to Stage 1.
@@ -322,7 +325,7 @@ rails). Dirty with unrelated changes → surface them; don't sweep them into the
 commit. A missing remote is **not** a stop condition; only an un-initializable repo blocks.
 Decision tree: `references/preflight-checks.md`.
 
-### Dispatch roster and capability probe
+### Dispatch roster
 
 1. **Enumerate the roster** — sweep **every task in the plan, across all stages**, and list
    each one whose `Dispatch:` reads `YES` with the route it takes per
@@ -343,34 +346,27 @@ Decision tree: `references/preflight-checks.md`.
 
    A roster covering only the first stage is not a roster. An empty roster is a legitimate
    result — write `0 tasks`, so the absence is recorded as observed rather than as never
-   examined.
+   examined. Routing reads it, and `--dispatch-check` counts against it.
 
-2. **Probe the capability — only if the roster is non-empty and the tier is `standard` or
-   `high`** (`references/review-scope.md` gates this like any other dispatch). Spawn one
-   throwaway agent with no custom role whose whole task is to reply `DISPATCH-OK`, and
-   confirm it came back; confirm too that every role the roster names, and
-   `planning:code-reviewer`, is installed (`planning-<agent>.toml` under `$CODEX_HOME/agents`, `~/.codex/agents` when `CODEX_HOME` is unset; `python3 <planning-plugin>/scripts/install-agents.py --install` writes the missing ones). Record the skip with its reason — `probe: skipped — empty roster`,
-   or `probe: skipped — tier light`.
+   **Confirm the reviewer is installed**, and every role the roster names:
+   `planning-<agent>.toml` under `$CODEX_HOME/agents`, `~/.codex/agents` when `CODEX_HOME` is
+   unset; `python3 <planning-plugin>/scripts/install-agents.py --install` writes the missing
+   ones. A missing `planning:code-reviewer` fails Preflight at tier `standard` or `high`; a
+   missing task role only sends its task inline.
 
-3. **Snapshot the `Review: skip` annotations** against the commit the run starts from
+2. **Snapshot the `Review: skip` annotations** against the commit the run starts from
    (`Review: skip annotations at <base-sha> — <n> task(s): <Task N.M>, …`; `0 tasks` when
    there are none). The executor writes to the plan file throughout the run, so only an
    annotation in this snapshot is evidence the *user* authored it. Cite the snapshot when you
    skip, not the task line.
 
-**A failed probe is a Preflight failure.** When dispatch is unavailable or disallowed in
-this session and the roster lists at least one task, **Preflight fails and you stop** — the
-user decides whether to enable it, re-plan those tasks as `Dispatch: NO`, or accept inline
-execution knowingly. Substituting inline execution on your own authority is not a
-resolution; it takes a decision that belongs to the user and makes it silently.
+No dispatch is probed at Preflight: a `YES` task may run inline, so an unavailable task
+dispatch costs the run nothing it needs. An undispatchable review is still a Stop condition.
 
-**A table-routed inline is not a failed probe, and never fires that condition.** The routing
-table answering "no agent for this stack on this host" is the mechanism working: it routed.
-Firing the Stop there would halt Preflight on nearly every run on this host and train the
-executor to route around a Stop condition. Record the route and keep going.
+**A table-routed inline is the routing table working.** The table answering "no agent for
+this stack on this host" routed the task; record the route and keep going.
 
-Why each of these three exists, and why the probe's condition is a conjunction rather than a
-replacement: `references/dispatch-fidelity.md`.
+Why the roster and the snapshot exist: `references/dispatch-fidelity.md`.
 
 ### Review scope — the machinery scales to the change
 
@@ -440,32 +436,28 @@ Scan the stage's tasks. A task is **dispatchable** when every task in its `Depen
 
 ### Step 3.2 — Split by parallelism
 
-- Tasks with `Dispatch: YES` and no file conflicts with another ready task → dispatch per `references/dispatch.md`, concurrently (at most 6 spawned at once on Codex — `[agents] max_threads`)
-- Tasks with `Dispatch: YES` that modify files another ready task modifies → still dispatched, one after another
 - Tasks with `Dispatch: NO` → work in the main session, always
+- Tasks with `Dispatch: YES` → your call, made as they become ready:
+  - two or more ready together → dispatch them per `references/dispatch.md`, concurrently (at most 6 spawned at once on Codex — `[agents] max_threads`)
+  - one task whose work would crowd this session's context (a wide sweep, long tool output) → dispatch it
+  - otherwise → run it inline
 
-**File-conflict check:** before dispatching, verify no two parallel tasks edit the same file.
-If they do, **serialize the dispatches — do not inline either one.** A file conflict says
-these two cannot run at the same moment, which is a different claim from "this task need not
-go to a subagent"; the conflicting task is dispatched on its own once the first returns, and
-its commit carries `Executor: dispatched — planning:<agent>` — or, where the routing table
-names no agent for its stack, `Executor: inline (routing table — no <stack> agent on this
-host)` — exactly like any other.
-
-**A `Dispatch: NO` task runs in the main session.** The plan's `Dispatch` field is the whole
-decision: `YES` obligates a dispatch, `NO` means inline. There is no executor discretion to
-hand a sequential task to a subagent anyway — and none, in the other direction, to check
-first: a `YES` is dispatched **without asking**
+**`Dispatch: YES` marks a task that is safe to hand to a subagent** — independent of its
+ready siblings, with a `Scope:`. The executor decides whether it goes to one. A `YES` task run
+inline is an ordinary outcome: its `Executor: inline` trailer records it, and it owes no
+reason. A `Dispatch: NO` task is never handed to a subagent. No confirmation turn either way
 (§ The plan is the authorization — dispatch without a confirmation turn).
 
-**If a `Dispatch: YES` task ends up inline, that is a deviation the user authorised.** An
-unavailable dispatch *raises* the Stop condition, it does not resolve it — the choice that
-follows is the user's. *"It seemed easier inline"* and *"I judged it unnecessary"* are not on
-that list. Run it, say so in the gate report's dispatch line with the reason, and let
-the trailer record `Executor: inline (dispatch failed)` or `Executor: inline (user
-authorised)` — a bare `Executor: inline` on a `YES` task hides a silent downgrade.
+**File-conflict check:** two ready tasks that edit the same file never run at the same
+moment. Before dispatching, verify no two parallel tasks edit the same file; if they do,
+serialize the dispatches, or run one in the main session and dispatch the other once it is
+done. A dispatched task's commit carries `Executor: dispatched — planning:<agent>`.
 
-**The table-routed inline is not that deviation and never borrows its wording.** Where the
+**If a dispatch you chose fails**, run the task in the main session and let the trailer
+record `Executor: inline (dispatch failed)`, with the reason in the commit body. A failed task
+dispatch is not a Stop condition; an undispatchable review is.
+
+**The table-routed inline has its own trailer.** Where the
 routing table names no agent for a task's stack — on Codex, every stack — the task runs
 inline in this session on the full dispatch brief, with its own commit and the trailer
 `Executor: inline (routing table — no <stack> agent on this host)`. The table decided it,
@@ -474,7 +466,7 @@ Preflight's roster declared it, and the gate counts it as its own term.
 **If the matched stack skill isn't installed**, don't silently substitute a different one —
 do the work without it and say so in the result. Codex has no plugin-enablement switch and no
 capability index, so there is nothing to resolve from disk; a routed role the installer
-never wrote cannot be spawned, and that is the dispatch Stop condition, not an inline run.
+never wrote cannot be spawned: its task runs inline under `Executor: inline (dispatch failed)`.
 
 Why there is no third execution mode: `references/task-execution.md`.
 
@@ -551,15 +543,13 @@ write them.** The reasons behind all three: `references/task-execution.md`.
    Executor: dispatched — planning:<agent>, planning:<agent>          (one task, several agents)
    Executor: inline (routing table — no <stack> agent on this host)
    Executor: inline (dispatch failed)                                (the body says why)
-   Executor: inline (user authorised)                                (dispatch was available)
    ```
 
    **The table-routed shape is not interchangeable with `inline (dispatch failed)`.** The
    first says the routing table was consulted and answered "inline" — the mechanism worked
    as routed. The second says the mechanism was unavailable. Writing the second where the
-   first is true invents a failure that did not happen; writing a bare `Executor: inline`
-   for a `Dispatch: YES` task hides a routing decision behind the shape reserved for
-   `Dispatch: NO` work.
+   first is true invents a failure that did not happen. A bare `Executor: inline` is a task
+   the executor chose to run inline, a `Dispatch: NO` task or a `YES` task alike.
 
    **Keep the trailer to one physical line** — an unindented wrap ends the trailer block, so
    the trailer vanishes from every `%(trailers:…)` query, silently. Put the reason
@@ -594,8 +584,8 @@ When a task finishes green, scan its `Blocks` field. For each blocked task, chec
 > *(amended — exit 2)* is a GREEN check to every reader, so the plan reads as finished.
 > Prohibitions: `honest-gates`.
 
-**On Codex the `[~]` marker carries more weight, not less.** Codex draws no status-line bar,
-so no `⊘ GATE BLOCKED` glyph will catch a `[~]` you forgot to escalate. Its readers here are
+**On Codex the `[~]` marker carries more weight, not less.** Codex's footer bar is off by
+default, so no `⊘ GATE BLOCKED` glyph may catch a `[~]` you forgot to escalate. Its readers are
 the plan-status contract — where a `[~]` outranks the close-out line and the plan classifies
 `blocked` (`references/close-out.md`) — and the next human. A `[~]` quietly edited to `[x]`
 is caught only by plan-flip-audit findings 2 and 5.
@@ -615,7 +605,7 @@ When every task in the stage is green, run the stage gate:
   `advisory` finding (exit 4) in the report. Report each check it lists NOT RUN (exit 3) as
   unrun.
 - A scoped gate report states what scope actually ran (honest-gates disclosure) — e.g. "gate green — stage-scope: `:payments` instrumented + full `check`."
-- **The gate report states the stage's dispatched-vs-inline counts, and a reason for every inlined `Dispatch: YES` task** — read off the executor trailers rather than from memory, and reconciled against the roster Preflight declared. A stage that dispatched all it marked still says `dispatch: 4 of 4`; silence is never interpreted. **An empty trailer value is `unknown`, never `inline`.** On this host the line carries a **third term** whenever the roster routed a task inline — `dispatch: 3 of 5 YES tasks dispatched; 1 table-routed inline; Task N.M inlined — <reason>` — per `references/dispatch-fidelity.md` § Counting on this host: a two-term line silently merges a routing decision into a deviation.
+- **The gate report states the stage's dispatched-vs-inline counts** — one `dispatch:` line, read off the executor trailers rather than from memory, and reconciled against the roster Preflight declared. An inlined `Dispatch: YES` task is counted, and owes no reason. A stage that dispatched all it marked still says `dispatch: 4 of 4`; silence is never interpreted. **An empty trailer value is `unknown`, never `inline`.** On this host the line carries a **third term** whenever the roster routed a task inline — `dispatch: 3 of 5 rostered tasks dispatched; 1 table-routed inline; 1 inline` — per `references/dispatch-fidelity.md` § Counting on this host: the routing table's decision and the executor's are counted apart.
 - **The gate report names every review that ran, the agent that ran it, and the diff it saw** — and, for one that did not, which of the **four** reasons applies: the declared tier never mandated it (a *scope* statement, needing no excuse), or, where the tier did mandate it, an evidenced opt-out, a trivial/non-code diff, or — for the gate evaluator below `high` only — a recorded goal command that decides the goal (`references/stage-gate.md` § Skipped when a recorded command decides the goal). Never report a tier-scoped absence as an opt-out. Name the agent by a role Codex can actually spawn — an installed role such as `planning:code-reviewer`, or `planning:goal-evaluator` for the evaluator. An agent spawned with no custom role never satisfies a review line: the ledger cannot tell it from any other untyped spawn.
   **A mandated review the executor ran itself is a substitution, not a review**, legal only
   where the **user** authorised it — an undispatchable reviewer is a Stop condition, not a
@@ -792,8 +782,8 @@ echo '{"evidence": "<the Completed line and its commit>"}' | python3 <planning-p
 Never edit counters or delete the snapshot by hand: `finish` retains terminal evidence.
 Readers do not grant authority. Explicit migration needs original legacy evidence.
 Keep these private files gitignored.
-Codex draws no status-line bar from this file; the Stop hook, the gate checks and the next
-session read it, and `update_plan` mirrors it where that tool is listed
+Codex's footer draws the bar from this file once on; the Stop hook, the gate checks
+and the next session read it, and `update_plan` mirrors it where that tool is listed
 (`references/progress-state-file.md`).
 
 ---
@@ -807,7 +797,7 @@ Stop immediately and escalate to the user when:
 - A stage gate's remediation budget is exhausted — the responsible task(s), or the defect class they belong to, were re-run and Critical findings remain (escalate with the residual list)
 - The plan contains an instruction you don't understand
 - A test cannot be run (missing fixture, unreachable service, unclear invocation)
-- **A mandated verification or dispatch cannot be performed** — dispatch is unavailable or disallowed and Preflight's dispatch roster is non-empty (§ Dispatch roster and capability probe), a routed role is not installed, or a review the gate requires cannot be run. Substituting inline execution, or proceeding unreviewed, is not a documented resolution; asking is. A task the routing table itself sends inline is not this condition: the mechanism routed
+- **A mandated verification cannot be performed** — a review the gate requires, or the gate evaluator, cannot be dispatched, or `planning:code-reviewer` is not installed. Reviewing the work yourself in its place, or proceeding unreviewed, is not a documented resolution; asking is. An execution dispatch that fails is not a stop: the task runs inline under `Executor: inline (dispatch failed)`, and a task the routing table sends inline is not this condition either: the mechanism routed
 - Verifying the test requires modifying shared infrastructure (production DB, live service) — see Safety rails
 - **An Outcome cannot be met as written** — a task or the demo finds it wrong (one it cannot show here is a residual, no stop). Report it (`ACTION NEEDED:`) with the evidence and the options, and record it with `plan-state.py set-blocker` (`awaiting_owner_decision`): the Stop hook reads the snapshot, not prose. Do not drop or reword it yourself: `Stage N green` is checked against the Outcomes recorded in the Step 3.0 worksheet, and a change stands only with the owner's words quoted in its amendment note (`owner, <date>: "<their words>"`)
 - **The plan's premise is false** — Step 3.0, a task or the gate's demo shows that something the stage's Goal, Outcomes or Risk relies on does not hold in the real environment. Report the evidence (`ACTION NEEDED:`), what it means for the Goal, and the options you can see, and record it with `plan-state.py set-blocker` (`awaiting_owner_decision`). Building around it, or recording it as a deviation, is not a resolution: the plan is the owner's to change
@@ -909,8 +899,8 @@ What Codex does where this skill dispatches, asks, tracks or stops.
   `planning:design-handoff-reproducer`, `planning:code-reviewer`, `planning:claim-verifier`
   and `planning:goal-evaluator` as TOML under `$CODEX_HOME/agents`. Never name an agent this
   install has not written: a roster entry, trailer or review line naming one records a
-  dispatch nobody can reproduce. The probe spawns an agent with no custom role, so it
-  can never stand in for the evaluator in the review ledger. Name the resolved `<planning-plugin>` path in every spawn brief:
+  dispatch nobody can reproduce. An agent spawned with no custom role can never stand in
+  for the evaluator in the review ledger. Name the resolved `<planning-plugin>` path in every spawn brief:
   a role is installed apart from the plugin and finds its references from it.
 - **Stack work routes inline.** Codex has no general stack agent, so the routing table sends
   every stack to table-routed inline execution, declared in the roster and the trailer and
@@ -922,7 +912,7 @@ What Codex does where this skill dispatches, asks, tracks or stops.
 - **Asking the user.** There is no structured question prompt. Record the stop with
   `plan-state.py set-blocker` first, then ask in prose, options numbered, in the one
   `ACTION NEEDED:` block, and wait for the reply.
-- **Progress.** There is no task-list tool and no status-line bar or band. The plan's
+- **Progress.** No task-list tool or band; the footer bar is opt-in. The plan's
   `Status:` fields and the execution state are the record; `update_plan` mirrors them when
   this session lists it (`references/progress-state-file.md`). Commentary is an update within
   a turn; the turn's final message ends it.

@@ -114,7 +114,8 @@ record landed where the records home says, and treat a missing one as a failed r
 
 ## What differs from the Claude Code build
 
-There is no status-line progress bar, no band or plan pane, and no automatic continuation
+The progress bar draws under the prompt once the package is listed in `plugins` in
+`~/.config/opencode/cli.json`. There is no band or plan pane, and no automatic continuation
 at Stop. A design handoff is read from a local export only: OpenCode has no design tool.
 The supervised session handoff is not carried. Context use is measured from OpenCode's own
 session store and models cache. The repository's `docs/host-matrix.md` lists every

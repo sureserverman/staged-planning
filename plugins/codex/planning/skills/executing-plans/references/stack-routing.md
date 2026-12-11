@@ -20,10 +20,11 @@ agent cannot spawn another (`max_depth` 1).
 
 ## Decision rule — the field decides
 
-The plan's `Dispatch:` field decides *whether* a task is delegated; this table decides only
-*how*. A `Dispatch: YES` task goes to the agent its row names — or, where the row says
-*inline*, it runs as **table-routed inline execution** in this session, on the same `dispatch.md`
-brief and Red-Green rules. Nothing is decided by weighing the task at run time.
+The plan's `Dispatch:` field decides *whether* a task may be delegated, the executor
+decides whether it is (`../SKILL.md` § Step 3.2), and this table decides only *how*. A
+dispatched `Dispatch: YES` task goes to the agent its row names — or, where the row says
+*inline*, it runs as **table-routed inline execution** in this session, on the same
+`dispatch.md` brief and Red-Green rules.
 
 **Caveats (don't oversell delegation):**
 
@@ -34,13 +35,11 @@ brief and Red-Green rules. Nothing is decided by weighing the task at run time.
   already-invoked skills. Brief them completely (`dispatch.md` § Brief each agent).
 - Spawned agents can't talk to each other — only the orchestrator integrates their results.
 
-`Dispatch: YES` tasks are *already* delegated (`dispatch.md` runs them), and they
-are the only tasks this table routes. **A `Dispatch: NO` task runs inline** —
-no rule sends independent, output-heavy sequential tasks here, because that would be
-a discretionary third execution mode that no reader of the plan can predict and that saves
-nothing (the spawned agent's tokens burn either way). A task that should be dispatched is
-marked `Dispatch: YES` in the plan, where the roster and the gate's reconciliation can see
-it.
+`Dispatch: YES` tasks are the only tasks this table routes — the ones the executor may
+hand off (`dispatch.md` runs those it does). **A `Dispatch: NO` task runs inline** —
+no rule sends a sequential task here, because that would be an execution mode no reader
+of the plan can predict. A task that is safe to hand off is marked `Dispatch: YES` in the
+plan, where the roster and the gate's dispatch count can see it.
 
 ---
 
@@ -94,19 +93,18 @@ Every *inline* cell in § Routing table is a **declared** answer to "which agent
 exists on this host, so the orchestrating session runs it. It is not executor discretion,
 not a fallback taken under time pressure, and not a failure. Three consequences:
 
-1. **The task is still dispatched work.** It gets the full `dispatch.md` brief (including
+1. **The task is still run as dispatched work.** It gets the full `dispatch.md` brief (including
    `## Decisions in force`), the plan's Red-Green cycle budget, and its own commit. Running
    inline removes the spawned agent, not the discipline.
 2. **It carries its own roster entry and trailer.** Preflight's roster routes it
    `Task <N.M> → inline (routing table — no <stack> agent on this host)`, and its commits
    carry `Executor: inline (routing table — no <stack> agent on this host)` — never
    `inline (dispatch failed)`, which means the mechanism was unavailable. Here the mechanism
-   worked and routed to inline. `plan-progress.py --dispatch-check` reconciles that trailer
-   only on a task the roster routed so, and counts it as its own term.
-3. **It is never a Stop condition.** "Dispatch unavailable" fires when a task the table
-   routes **to an agent**, or a review the tier mandates, cannot be spawned. Firing it on a
-   table-routed inline would halt nearly every run on this host and train the executor to
-   route around a Stop condition.
+   worked and routed to inline. `plan-progress.py --dispatch-check` counts that trailer as
+   its own term only on a task the roster routed so; elsewhere it counts as plain inline.
+3. **It is never a Stop condition.** Only a review the tier mandates that cannot be
+   spawned stops the run; a task whose spawn fails runs inline under `Executor: inline
+   (dispatch failed)`.
 
 ---
 
@@ -125,9 +123,8 @@ Rows this table routes for *research or review* rather than for a task —
 for this table: they never carry a `Status:` or a commit obligation. Their absence is a
 scoping decision, not a gap.
 
-**When a routed agent does not commit, the task is still dispatched** — the delegation
-directive is unchanged, and calling it inline instead would be the exact substitution
-`dispatch-fidelity.md` exists to prevent. Split the work:
+**When a routed agent does not commit, a task you chose to dispatch stays dispatched** —
+split the work rather than redo it inline:
 
 1. **The agent does the work** and returns its report, including what it could not verify.
 2. **The orchestrator runs the task's `Test:` itself**, from the main session — the same
@@ -145,9 +142,9 @@ Codex has no plugin-enablement switch and no capability index, so there is nothi
 resolve from disk. A stack skill the routing table names is either installed or it is not. If it is
 not, do the work without it and say so in the result — do not silently substitute a
 different skill. A planning role the installer has not written (no
-`planning-<agent>.toml` under `$CODEX_HOME/agents`, `~/.codex/agents` when `CODEX_HOME` is unset; `python3 <planning-plugin>/scripts/install-agents.py --install` writes the missing ones) cannot be spawned: that is the dispatch Stop condition
-for a task the table routes to it, and the fix is the user's (run the installer), never an
-inline run on your own authority.
+`planning-<agent>.toml` under `$CODEX_HOME/agents`, `~/.codex/agents` when `CODEX_HOME` is unset; `python3 <planning-plugin>/scripts/install-agents.py --install` writes the missing ones) cannot be spawned: a task the table routes to it runs inline under `Executor: inline
+(dispatch failed)`, the commit body naming the role. A missing `planning:code-reviewer` is
+different: the mandated reviews cannot run, which stops the run until the installer is run.
 
 ---
 

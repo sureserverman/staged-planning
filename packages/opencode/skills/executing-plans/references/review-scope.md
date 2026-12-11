@@ -9,7 +9,7 @@ Preflight and restates it in every gate report.
 Declare this at Preflight, next to the test-scope commands, and state it in every gate
 report. Test scope is already tiered (`../../planning-projects/references/test-scope-tiers.md`)
 so a gate does not run the full suite to prove a one-line fix. **Review scope is the same
-idea applied to the verification machinery**: without it every review, probe, evaluator and
+idea applied to the verification machinery**: without it every review, evaluator and
 conformance check runs at one weight regardless of what it is reviewing, and a table that
 gates only the two review passes leaves the rest running unconditionally underneath.
 
@@ -72,16 +72,10 @@ only `(judgment)` lines are those two is, for the tier table's evaluator column,
 carrying none.
 
 **What the tier gates.** Everything in the row: the two review tiers, the gate evaluator and the
-second independent pass. Two more agent-dispatching mandates are
-gated by it, and are named here because a table that leaves them off is a half-measure:
+second independent pass. One more agent-dispatching mandate is
+gated by it, and is named here because a table that leaves it off is a half-measure (since
+3.0.0 Preflight probes no dispatch):
 
-- **The Preflight dispatch probe** runs only when the roster is non-empty **and** the tier is
-  `standard` or `high`. Record `probe: skipped — tier <name>` alongside the roster line. What
-  a probe buys is learning that dispatch is dead *at Preflight*, while the finding can still
-  change the plan. That value scales with how many dispatches the run depends on: at `none`
-  and `light` nothing is dispatched but the rostered tasks themselves, and the first of those
-  delivers the same news almost as early. The accepted cost, stated because it is real: a
-  `light` run with a non-empty roster learns one task later than a `standard` run would.
 - **The design-fidelity verify loop's evaluator** (Step 3.5's redesign hook) is a dispatch
   like any other and follows the same rule as the gate evaluator: never at `none` or `light`; at
   `standard` and `high` when the stage carries a design-handoff task whose fidelity is a
@@ -258,7 +252,7 @@ Review skipped — user opt-out, Preflight: "don't bother with the reviewer on t
 ```
 
 **A `Review: skip` annotation counts as an opt-out when Preflight's snapshot lists it**
-(`../SKILL.md` § Dispatch roster and capability probe, step 3), and the snapshot is what makes it
+(`../SKILL.md` § Dispatch roster, step 2), and the snapshot is what makes it
 evidence. The executor writes to the plan file throughout the run, so an annotation read
 at skip time proves nothing about who put it there; one recorded against the run's base
 commit was demonstrably there before the run began. An annotation missing from that

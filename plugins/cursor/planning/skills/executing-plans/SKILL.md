@@ -42,7 +42,7 @@ the one you need rather than working from memory.
 | `references/light-plans.md` | the plan file is a `*-light-plan.md` |
 | `references/review-scope.md` | declaring the tier at Preflight, or resolving how format and tier compose — **the authority on both, and on the opt-out rules** |
 | `references/preflight-checks.md` | running Preflight — the procedure for each check, and the amendment protocol |
-| `references/dispatch-fidelity.md` | the roster, probe or `Review: skip` snapshot needs justifying rather than just following |
+| `references/dispatch-fidelity.md` | the roster or `Review: skip` snapshot needs justifying rather than just following |
 | `references/task-execution.md` | dispatching or inlining a task, writing its test, or running Tier 1 |
 | `references/dispatch.md` | a `Dispatch: YES` task is ready — the procedure and the brief |
 | `references/bug-is-a-class.md` | a bug surfaced and the set it belongs to has to be named |
@@ -83,7 +83,7 @@ Full execution model, critique checklist and close-out: `references/master-plans
 
 A `*-light-plan.md` (or `# Light Plan:` heading) is a single stage of 2–5 tasks with one
 gate. It deliberately has **no Research Summary, no Preflight section, and no Risk /
-Rollback / Blocks / Parallel fields** — do not reject it for those. Execute it through the
+Rollback / Blocks / Dispatch fields** — do not reject it for those. Execute it through the
 normal flow with four deltas: Preflight is git-bootstrap plus a green baseline only; every
 task runs **inline** (no fan-out); the format sets a **whole-diff** review shape in place of
 per-task passes — **that single pre-gate review IS the light plan's Tier-2, so do not also
@@ -105,7 +105,7 @@ Keep a plain checklist of these in your working notes, and work them in order:
 1. **Load and critique the plan** — raise concerns before starting
 2. **Run Preflight** — verify every check; stop on failure
 3. **For each stage, in order:**
-   a. Dispatch `Dispatch: YES` tasks per `references/dispatch.md`; work `Dispatch: NO` tasks in the main session
+   a. Run each ready task: a `Dispatch: YES` task inline or per `references/dispatch.md`, as Step 3.2 decides; a `Dispatch: NO` task in the main session
    b. Drive each task through its Red-Green loop
    c. Run the stage gate; stop if it fails
    d. After the gate commit, evaluate the stop rules — `context-usage.py` does not ship on Cursor, so no measured rule fires and only a dated wait hands off
@@ -139,10 +139,11 @@ narration between tasks is itself a stop (§ Host notes (Cursor)).
 ## The plan is the authorization — dispatch without a confirmation turn
 
 **A dispatch this plan mandates is a direct order, and you execute it without asking.** That
-covers a `Dispatch: YES` task, and — **each on the conditions `references/review-scope.md`
-already sets for it, never beyond them** — a review the declared tier calls for, an evaluator
-the tier funds at a `(judgment)` gate, and the Preflight probe on a non-empty roster at
-`standard` or `high`. The rule removes the *asking*, never the *conditions*. Do not spend a
+covers a review the declared tier calls for and an evaluator the tier funds at a `(judgment)`
+gate — **each on the conditions `references/review-scope.md` already sets for it, never beyond
+them**. A `Dispatch: YES` task is not a mandated dispatch: whether it goes to a subagent is
+your call (Step 3.2), and when you choose to dispatch it you do not ask either. The rule
+removes the *asking*, never the *conditions*. Do not spend a
 turn on *"shall I fan these out?"* or *"should I dispatch the reviewer?"* — the answer was
 given when the plan was handed to you.
 
@@ -158,11 +159,13 @@ the *tier* did not fund (`references/review-scope.md`) suddenly due. A rule stat
 bound gets over-corrected into its own inverse — a standing refusal to dispatch unless asked —
 which strips the same reviews for the opposite reason.
 
-**What still halts a dispatch**, unchanged: the probe fails or dispatch is unavailable (a
-Preflight failure and a documented Stop condition — the user chooses, and inline substitution
+**What still halts a dispatch**: a review or evaluator the tier mandates cannot be dispatched
+(a documented Stop condition — the user chooses, and reviewing the work yourself in its place
 is not the executor's call to make), or a component that needs hooks or a bundled MCP
 server cannot be lazy-loaded (Step 3.2 says to stop and ask the user to install or enable
-that plugin). *"I wasn't sure whether to fan out"* has never been on that list.
+that plugin). A task dispatch that fails is not on that list: the task runs inline under
+`Executor: inline (dispatch failed)`. *"I wasn't sure whether to fan out"* has never been on
+it either.
 
 **Every brief you dispatch carries the background-work rules.** The agent waits on a background job by
 its own completion (`references/task-execution.md` § Waiting on background work), and an
@@ -254,7 +257,6 @@ Run every check in the Preflight section and report pass/fail:
 - **The dispatch roster is declared** — every `Dispatch: YES` task, with its routed agent type; see below
 - **Pre-existing `Review: skip` annotations are recorded** — the list, at the commit the run starts from; see below
 - **Review scope is declared** — which tier the plan's diff warrants, and why; see below
-- **Dispatch works in this session** — probed, not assumed; only when the roster is non-empty **and** the declared tier is `standard` or `high`; see below
 
 **If any check fails, stop and report which check failed and how it failed.** Do not
 proceed to Stage 1.
@@ -309,7 +311,7 @@ rails). Dirty with unrelated changes → surface them; don't sweep them into the
 commit. A missing remote is **not** a stop condition; only an un-initializable repo blocks.
 Decision tree: `references/preflight-checks.md`.
 
-### Dispatch roster and capability probe
+### Dispatch roster
 
 1. **Enumerate the roster** — sweep **every task in the plan, across all stages**, and list
    each one whose `Dispatch:` reads `YES` with the agent name it routes to per
@@ -322,28 +324,18 @@ Decision tree: `references/preflight-checks.md`.
 
    A roster covering only the first stage is not a roster. An empty roster is a legitimate
    result — write `0 tasks`, so the absence is recorded as observed rather than as never
-   examined.
+   examined. Routing and plugin enablement read it, and `--dispatch-check` counts against it.
 
-2. **Probe the capability — only if the roster is non-empty and the tier is `standard` or
-   `high`** (`references/review-scope.md` gates this like any other dispatch). Dispatch one
-   throwaway `generalPurpose` subagent whose whole task is to reply `DISPATCH-OK`, and
-   confirm it came back. Record the skip with its reason — `probe: skipped — empty roster`,
-   or `probe: skipped — tier light`.
-
-3. **Snapshot the `Review: skip` annotations** against the commit the run starts from
+2. **Snapshot the `Review: skip` annotations** against the commit the run starts from
    (`Review: skip annotations at <base-sha> — <n> task(s): <Task N.M>, …`; `0 tasks` when
    there are none). The executor writes to the plan file throughout the run, so only an
    annotation in this snapshot is evidence the *user* authored it. Cite the snapshot when you
    skip, not the task line.
 
-**A failed probe is a Preflight failure.** When dispatch is unavailable or disallowed in
-this session and the roster lists at least one task, **Preflight fails and you stop** — the
-user decides whether to enable it, re-plan those tasks as `Dispatch: NO`, or accept inline
-execution knowingly. Substituting inline execution on your own authority is not a
-resolution; it takes a decision that belongs to the user and makes it silently.
+No dispatch is probed at Preflight: a `YES` task may run inline, so an unavailable task
+dispatch costs the run nothing it needs. An undispatchable review is still a Stop condition.
 
-Why each of these three exists, and why the probe's condition is a conjunction rather than a
-replacement: `references/dispatch-fidelity.md`.
+Why the roster and the snapshot exist: `references/dispatch-fidelity.md`.
 
 ### Review scope — the machinery scales to the change
 
@@ -414,27 +406,26 @@ Scan the stage's tasks. A task is **dispatchable** when every task in its `Depen
 
 ### Step 3.2 — Split by parallelism
 
-- Tasks with `Dispatch: YES` and no file conflicts with another ready task → dispatch per `references/dispatch.md`, concurrently
-- Tasks with `Dispatch: YES` that modify files another ready task modifies → still dispatched, one after another
 - Tasks with `Dispatch: NO` → work in the main session, always
+- Tasks with `Dispatch: YES` → your call, made as they become ready:
+  - two or more ready together → dispatch them per `references/dispatch.md`, concurrently
+  - one task whose work would crowd this session's context (a wide sweep, long tool output) → dispatch it
+  - otherwise → run it inline
 
-**File-conflict check:** before dispatching, verify no two parallel tasks edit the same file.
-If they do, **serialize the dispatches — do not inline either one.** A file conflict says
-these two cannot run at the same moment, which is a different claim from "this task need not
-go to a subagent"; the conflicting task is dispatched on its own once the first returns.
-
-**A `Dispatch: NO` task runs in the main session.** The plan's `Dispatch` field is the whole
-decision: `YES` obligates a dispatch, `NO` means inline. There is no executor discretion to
-hand a sequential task to a subagent anyway — and none, in the other direction, to check
-first: a `YES` is dispatched **without asking**
+**`Dispatch: YES` marks a task that is safe to hand to a subagent** — independent of its
+ready siblings, with a `Scope:`. The executor decides whether it goes to one. A `YES` task run
+inline is an ordinary outcome: its `Executor: inline` trailer records it, and it owes no
+reason. A `Dispatch: NO` task is never handed to a subagent. No confirmation turn either way
 (§ The plan is the authorization — dispatch without a confirmation turn).
 
-**If a `Dispatch: YES` task ends up inline, that is a deviation the user authorised.** An
-unavailable dispatch *raises* the Stop condition, it does not resolve it — the choice that
-follows is the user's. *"It seemed easier inline"* and *"I judged it unnecessary"* are not on
-that list. Run it, say so in the gate report's dispatch line with the reason, and let
-the trailer record `Executor: inline (dispatch failed)` or `Executor: inline (user
-authorised)` — a bare `Executor: inline` on a `YES` task hides a silent downgrade.
+**File-conflict check:** two ready tasks that edit the same file never run at the same
+moment. Before dispatching, verify no two parallel tasks edit the same file; if they do,
+serialize the dispatches, or run one in the main session and dispatch the other once it is
+done.
+
+**If a dispatch you chose fails**, run the task in the main session and let the trailer
+record `Executor: inline (dispatch failed)`, with the reason in the commit body. A failed task
+dispatch is not a Stop condition; an undispatchable review is.
 
 **If the matched capability's plugin isn't installed**, don't fall through to `generalPurpose`
 with no domain knowledge — resolve it from disk per
@@ -524,7 +515,6 @@ write them.** The reasons behind all three: `references/task-execution.md`.
    Executor: dispatched — <agent name>
    Executor: dispatched — <agent name>, <agent name>    (one task, several agents)
    Executor: inline (dispatch failed)                          (the body says why)
-   Executor: inline (user authorised)                          (dispatch was available)
    ```
 
    **Keep the trailer to one physical line** — an unindented wrap ends the trailer block, so
@@ -578,7 +568,7 @@ When every task in the stage is green, run the stage gate:
   `advisory` finding (exit 4) in the report; exit 3 means a check could not run, and the
   report carries its coverage line (§ Host notes (Cursor), "The record audit").
 - A scoped gate report states what scope actually ran (honest-gates disclosure) — e.g. "gate green — stage-scope: `:payments` instrumented + full `check`."
-- **The gate report states the stage's dispatched-vs-inline counts, and a reason for every inlined `Dispatch: YES` task** — read off the executor trailers rather than from memory, and reconciled against the roster Preflight declared. A stage that dispatched all it marked still says `dispatch: 4 of 4`; silence is never interpreted. **An empty trailer value is `unknown`, never `inline`.**
+- **The gate report states the stage's dispatched-vs-inline counts** — one `dispatch:` line, read off the executor trailers rather than from memory, and reconciled against the roster Preflight declared. An inlined `Dispatch: YES` task is counted, and owes no reason. A stage that dispatched all it marked still says `dispatch: 4 of 4`; silence is never interpreted. **An empty trailer value is `unknown`, never `inline`.**
 - **The gate report names every review that ran, the agent that ran it, and the diff it saw** — and, for one that did not, which of the **four** reasons applies: the declared tier never mandated it (a *scope* statement, needing no excuse), or, where the tier did mandate it, an evidenced opt-out, a trivial/non-code diff, or — for the gate evaluator below `high` only — a recorded goal command that decides the goal (`references/stage-gate.md` § Skipped when a recorded command decides the goal). Never report a tier-scoped absence as an opt-out. Name the agent by a type dispatch can actually take — `goal-evaluator` is a **role**, not a registered agent.
   **A mandated review the executor ran itself is a substitution, not a review**, legal only
   where the **user** authorised it — an undispatchable reviewer is a Stop condition, not a
@@ -767,7 +757,7 @@ Stop immediately and escalate to the user when:
 - A stage gate's remediation budget is exhausted — the responsible task(s), or the defect class they belong to, were re-run and Critical findings remain (escalate with the residual list)
 - The plan contains an instruction you don't understand
 - A test cannot be run (missing fixture, unreachable service, unclear invocation)
-- **A mandated verification or dispatch cannot be performed** — dispatch is unavailable or disallowed and Preflight's dispatch roster is non-empty (§ Dispatch roster and capability probe), or a review the gate requires cannot be run. Substituting inline execution, or proceeding unreviewed, is not a documented resolution; asking is
+- **A mandated verification cannot be performed** — a review the gate requires, or the gate evaluator, cannot be dispatched. Reviewing the work yourself in its place, or proceeding unreviewed, is not a documented resolution; asking is. An execution dispatch that fails is not a stop: the task runs inline under `Executor: inline (dispatch failed)`
 - Verifying the test requires modifying shared infrastructure (production DB, live service) — see Safety rails
 - **An Outcome cannot be met as written** — a task or the demo finds it wrong (one it cannot show here is a residual, no stop). Report it (`ACTION NEEDED:`) with the evidence and the options, and record it with `plan-state.py set-blocker` (`awaiting_owner_decision`): the Stop hook reads the snapshot, not prose. Do not drop or reword it yourself: `Stage N green` is checked against the Outcomes recorded in the Step 3.0 worksheet, and a change stands only with the owner's words quoted in its amendment note (`owner, <date>: "<their words>"`)
 - **The plan's premise is false** — Step 3.0, a task or the gate's demo shows that something the stage's Goal, Outcomes or Risk relies on does not hold in the real environment. Report the evidence (`ACTION NEEDED:`), what it means for the Goal, and the options you can see, and record it with `plan-state.py set-blocker` (`awaiting_owner_decision`). Building around it, or recording it as a deviation, is not a resolution: the plan is the owner's to change

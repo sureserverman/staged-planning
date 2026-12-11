@@ -1,10 +1,15 @@
 # Progress state file
 
-`<repo-root>/.claude/plan-progress.json` is the run's execution state. On Codex nothing
-draws it: Codex's status line takes only predefined items and runs no command, so the core
-plugin's status-line bar, its installer and the Claude Code band have no Codex surface, and
-nothing here runs them. The file is still written at every transition, because the Stop hook, the
-gate checks and the next session read it to learn where the run got to.
+`<repo-root>/.claude/plan-progress.json` is the run's execution state. On Codex the
+plugin's status-line provider draws it in the footer: `scripts/statusline-provider.py`, an
+MCP server that answers through the same `plan-progress.py` renderer every host ships, so a
+run started in any agent shows here. It is **experimental** and off until the user turns it
+on, once: `codex features enable tui_extensions_statusline`, then `/statusline` → **Plan
+progress**. It needs codex-cli 0.177.1 or later; an older one shows a line saying so. The
+core plugin's status-line installer, its chain script and the Claude Code band have no Codex
+surface, and nothing here runs them. The file is written at every transition whether or not
+the footer shows it, because the Stop hook, the gate checks and the next session read it to
+learn where the run got to.
 
 Every run is an owned v2 run, started by `init` at Preflight. The
 [execution-state contract](execution-state-contract.md) operations are the only writers.
@@ -73,9 +78,9 @@ round is visible in the file rather than inferred. Omit it on a gate's first run
 
 `reason` and `handoff_id` are only meaningful with `phase: "handoff"`. Copy `reason`
 verbatim from the `reason:` line `context-usage.py` printed with its `handoff` verdict — do
-not paraphrase it, because it is the one record of which measured rule fired. Codex
-draws no bar, so the field is read by the Stop hook, the next session and anyone who opens
-the file.
+not paraphrase it, because it is the one record of which measured rule fired. The bar
+does not show it, so the field is read by the Stop hook, the next session and anyone who
+opens the file.
 Copy `handoff_id` verbatim from step 0's `handoff-envelope.py new-id` output — the same id
 the `RESUME HERE` block and the `ready` envelope carry:
 

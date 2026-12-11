@@ -2418,10 +2418,11 @@ DISPATCH_PLAN = """# Plan: dispatch demo
 def case_dispatch_check():
     """Close-out's roster reconciliation becomes an exit status.
 
-    Every rostered `Dispatch: YES` task needs a commit trailered `dispatched — …`
-    or an inline trailer that carries its reason. A bare `Executor: inline` on a
-    rostered task is an unauthorised downgrade, and only a non-zero exit stops a
-    close-out that would otherwise report the plan done.
+    Since 3.0.0 a `Dispatch: YES` task may run inline at the executor's call, so any
+    `inline …` trailer reconciles it and is counted inline. What still fails is a
+    missing record: a YES task whose commits carry no `Executor:` trailer, or no
+    commit at all — only a non-zero exit stops a close-out that would otherwise
+    report the plan done with who-did-what unknown.
     """
     print("--dispatch-check reconciles the roster against the ledger:")
     # The roster item ends at the next list item of any kind, not only the next
@@ -2473,19 +2474,34 @@ def case_dispatch_check():
                            four + [("Stage 4 Task 4.2: ship", "inline")])
     r = dcheck(repo, plan)
     out = r.stdout + r.stderr
-    check(r.returncode == 2, f"4 dispatched + 1 bare inline exits 2 (got {r.returncode}: {out!r})")
-    check("Task 4.2" in r.stderr and "FAIL" in r.stderr,
-          f"and a FAIL: line names the inlined Task 4.2 ({r.stderr!r})")
-    check("Task 3.3" not in r.stderr, "and does not name a dispatched task")
-    check("dispatch: 4 of 5" in out, f"with the 4-of-5 summary ({out!r})")
+    check(r.returncode == 0 and "FAIL" not in r.stderr,
+          f"4 dispatched + 1 bare inline exits 0 (got {r.returncode}: {out!r})")
+    check("dispatch: 4 of 5 rostered tasks dispatched; 1 inline" in r.stdout,
+          f"and counts the inline task in the summary ({r.stdout!r})")
+
+    repo, plan = make_repo("untrailered", "5 of 21 tasks",
+                           four + [("Stage 4 Task 4.2: ship", None)])
+    r = dcheck(repo, plan)
+    check(r.returncode == 2
+          and "FAIL: Task 4.2 — Dispatch: YES, no Executor trailer" in r.stderr
+          and "Task 3.3" not in r.stderr,
+          f"a YES task with no Executor trailer exits 2 (got {r.returncode}: {r.stderr!r})")
+
+    repo, plan = make_repo("unreadable", "5 of 21 tasks",
+                           four + [("Stage 4 Task 4.2: ship", "banana")])
+    r = dcheck(repo, plan)
+    check(r.returncode == 2
+          and "FAIL: Task 4.2 — Dispatch: YES, unreadable Executor trailer (banana)" in r.stderr,
+          f"a YES task whose trailer is neither dispatched nor inline exits 2 "
+          f"(got {r.returncode}: {r.stderr!r})")
 
     repo, plan = make_repo("authorised", "5 of 21 tasks",
                            four + [("Stage 4 Task 4.2: ship", "inline (user authorised)")])
     r = dcheck(repo, plan)
     check(r.returncode == 0,
-          f"4 dispatched + 1 inline (user authorised) exits 0 (got {r.returncode}: {r.stderr!r})")
-    check("dispatch: 4 of 5 rostered tasks dispatched" in r.stdout,
-          f"and prints the summary line ({r.stdout!r})")
+          f"a 2.x `inline (user authorised)` trailer still reads clean (got {r.returncode}: {r.stderr!r})")
+    check("dispatch: 4 of 5 rostered tasks dispatched; 1 inline" in r.stdout,
+          f"and is counted inline ({r.stdout!r})")
 
     # A host whose routing table has no agent for a stack routes that task inline by
     # the table itself. That is a Preflight routing outcome, so it reconciles only
@@ -2501,9 +2517,10 @@ def case_dispatch_check():
           f"and counts it as its own term ({r.stdout!r})")
     repo, plan = make_repo("tablerouted-undeclared", "5 of 21 tasks", four + routed)
     r = dcheck(repo, plan)
-    check(r.returncode == 2 and "Task 4.2" in r.stderr,
-          f"a table-routed trailer on a task the roster routes to an agent is not reconciled "
-          f"(got {r.returncode}: {r.stderr!r})")
+    check(r.returncode == 0
+          and "dispatch: 4 of 5 rostered tasks dispatched; 1 inline" in r.stdout,
+          f"a table-routed trailer the roster did not declare counts as plain inline, "
+          f"not table-routed (got {r.returncode}: {r.stdout!r} {r.stderr!r})")
 
     repo, plan = make_repo("zero", "0 tasks", [("Stage 1 Task 1.2: scaffold", "inline")])
     r = dcheck(repo, plan)
@@ -2551,13 +2568,13 @@ def case_dispatch_check():
     check(r.returncode == 2, f"unreconciled tasks exit 2 (got {r.returncode})")
     check(not any("Task 1.2" in ln for ln in lines),
           "a dispatched commit plus an inline follow-up fix is reconciled")
-    check(any("Task 1.4" in ln and "unknown" in ln for ln in lines),
-          f"an empty trailer reads `unknown`, never `inline` ({r.stderr!r})")
-    check(any("Task 2.1" in ln and "inline (dispatch failed)" in ln for ln in lines),
-          "a dispatch-failed inline is named with its trailer")
+    check(any("Task 1.4" in ln and "no Executor trailer" in ln for ln in lines),
+          f"an empty trailer is a missing record, never `inline` ({r.stderr!r})")
+    check(not any("Task 2.1" in ln for ln in lines),
+          "a dispatch-failed inline reconciles: the task ran, and the trailer says who ran it")
     check(any("Task 4.2" in ln and "no commit" in ln for ln in lines),
           "a rostered task with no commit in range reads `no commit`")
-    check(len(lines) == 3, f"one FAIL: line per unreconciled task ({len(lines)})")
+    check(len(lines) == 2, f"one FAIL: line per unreconciled task ({len(lines)})")
 
     base = git(repo, "rev-parse", "HEAD~1").strip()
     r = dcheck(repo, plan, "--since", base)
@@ -2569,7 +2586,7 @@ def case_dispatch_check():
     # the whole subject would let a dispatched commit reconcile a task it only
     # mentions — a false pass on the gate this exists to make honest.
     repo, plan = make_repo("crossref", "5 of 21 tasks", four[:3] + [
-        ("Stage 3 Task 3.3: wire", "inline"),
+        ("Stage 3 Task 3.3: wire", None),
         ("Stage 4 Task 4.2: fix the bug Task 3.3 left", "dispatched — example-helper"),
     ])
     r = dcheck(repo, plan)
@@ -2615,7 +2632,7 @@ def case_dispatch_check():
                            plan_text=amended)
     r = dcheck(repo, plan)
     fails = [ln for ln in r.stderr.splitlines() if ln.startswith("FAIL")]
-    check(r.returncode == 2 and any("Task 5.1" in ln and "unknown" in ln for ln in fails),
+    check(r.returncode == 2 and any("Task 5.1" in ln and "no Executor trailer" in ln for ln in fails),
           f"a YES task off the roster with no trailer exits 2 naming it "
           f"({r.returncode}, {r.stderr!r})")
     check(not any("Task 5.2" in ln for ln in fails),

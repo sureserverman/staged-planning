@@ -5,34 +5,30 @@ The trunk (`../SKILL.md` § Step 3.2 — Split by parallelism and § Step 3.3 �
 reasons behind them, the machinery that only fires on a branch, and the failure modes
 that appear when the reasoning is forgotten.
 
-## Why a file conflict serializes rather than inlines
+## Why a file conflict serializes
 
 A file conflict is a fact about *scheduling*: it says two tasks cannot run at the same
-moment, which is a different claim from "this task need not go to a subagent".
-`Dispatch: YES` is a delegation directive (`../../planning-projects/SKILL.md` § Stage
-structure), and nothing about a sibling touching the same file withdraws it. So the
-conflicting task is dispatched on its own once the first returns, and its commit carries
-`Executor: dispatched — <type>` like any other.
+moment. It does not decide who runs each one. One may run in the main session and the other
+be dispatched once it is done, or both may be dispatched one after another; each commit's
+`Executor:` trailer says which.
 
-## An inlined `Dispatch: YES` task is a deviation
+## An inlined `Dispatch: YES` task is an ordinary outcome
 
-It is a deviation the user authorised. An unavailable dispatch *raises* the Stop condition
-rather than resolving it: the run halts, the user chooses, and only then is there an inline
-run to record. *"It seemed easier inline"* and *"I judged it unnecessary"* are not on that
-list — `../SKILL.md` § The plan is the authorization
-— dispatch without a confirmation turn is explicit that the substitution is not the
-executor's call to make. When it does happen, run it, say so in the gate report's dispatch
-line with the reason, and let the trailer record `Executor: inline (dispatch failed)` or
-`Executor: inline (user authorised)` — the bare `Executor: inline` on a task the plan marked
-`YES` is the shape that hides a silent downgrade.
+Since 3.0.0 `Dispatch: YES` marks a task that is safe to hand to a subagent, and the executor
+decides whether it goes to one (`../SKILL.md` § Step 3.2). A `YES` task run inline commits
+with `Executor: inline` and owes no reason in the gate report. When a dispatch you chose
+fails, the task runs inline under `Executor: inline (dispatch failed)`, the reason in the
+commit body. A trailer written under 2.x for an authorised inline run still reads as inline.
+What `--dispatch-check` fails is a missing record: a rostered `YES` task whose commits carry
+no `Executor:` trailer, or no commit at all.
 
-One more inline shape is a routing outcome, not a deviation. On a host whose routing table
+One more inline shape is a routing outcome. On a host whose routing table
 has no agent for a task's stack, Preflight's roster routes that task
 `Task N.M → inline (routing table — no <stack> agent on this host)`, and its commits carry
 `Executor: inline (routing table — no <stack> agent on this host)`. `--dispatch-check`
-reconciles that trailer only on a task the roster routed so. It counts the task as its own
-term (`; N table-routed inline`), never as dispatched. On a host whose table always names
-an agent, the shape never occurs.
+counts that trailer as its own term (`; N table-routed inline`) only on a task the roster
+routed so; elsewhere it counts as plain inline. On a host whose table always names an
+agent, the shape never occurs.
 
 ## Why there is no third execution mode
 
@@ -41,11 +37,11 @@ context hygiene" nudge. Such a nudge is optional and discretionary, and it saves
 the subagent's burn simply moves. What it produces is a third execution mode nobody can
 predict from the plan, since a reader of `Dispatch: NO` cannot tell whether a task will run
 inline or dispatched, and the choice turns on the executor's judgment about its own context
-window. A plan that wants
-a task dispatched says `Dispatch: YES` and gets the roster, the reconciliation and the
-file-conflict rules with it. **If an inline task really would flood the orchestrator's
-context, that is a planning bug** — mark it `Dispatch: YES` in `planning-projects` and it
-becomes a visible, reconciled dispatch instead of an invisible one.
+window. A plan whose task is safe to hand off says `Dispatch: YES` and gets the roster
+and the file-conflict rules with it; the executor's context judgment then applies to that
+task, in the open. **If a `Dispatch: NO` task really would flood the orchestrator's
+context, that is a planning bug** — mark it `Dispatch: YES` in `planning-projects` and the
+choice becomes a visible one.
 
 **If the matched capability's plugin isn't installed**, don't fall through to `generalPurpose`
 with no domain knowledge — resolve it from disk per
@@ -262,12 +258,12 @@ trailer still names the agent** — it records who did the work, not who typed `
 can commit*).
 
 Name the actual agent name that ran the work, not the routing table's suggestion, and
-say so when a dispatch failed and finished inline: a substitution nobody can see is the
-defect this trailer exists to end. **A trailer that misstates who ran the task is worse
+say so when a dispatch failed and finished inline: who ran each task is the record this
+trailer keeps. **A trailer that misstates who ran the task is worse
 than none** — it converts a visible gap into a false record. Why a trailer at all: every
 other artifact is byte-identical whether a task ran inline or dispatched, so
 `git log --format='%(trailers:key=Executor,valueonly)' <base>..HEAD` is the only check
-that can read "5 marked YES, 0 dispatched" straight off the log.
+that can read who ran each task straight off the log.
 
 ## Committing a task whose plan lives outside the repo
 

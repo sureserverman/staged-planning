@@ -45,6 +45,24 @@ Map the argument to a subcommand and run it, from the plugin root:
 
 Append `--force` when the user passed it.
 
+### Grok
+
+Grok draws one status row under its prompt from `[ui.status_line]` in its own
+`config.toml`, and only the user's config can set it. The same bar goes there:
+
+| Argument | Command |
+|---|---|
+| `grok` or `grok install` | `python3 "${CLAUDE_PLUGIN_ROOT}/skills/executing-plans/scripts/statusline-install-grok.py" --install` |
+| `grok status` | `python3 "${CLAUDE_PLUGIN_ROOT}/skills/executing-plans/scripts/statusline-install-grok.py" --status` |
+| `grok remove` | `python3 "${CLAUDE_PLUGIN_ROOT}/skills/executing-plans/scripts/statusline-install-grok.py" --remove` |
+
+It edits `$GROK_HOME/config.toml` (else `~/.grok/config.toml`) and nothing else in it.
+An existing command row is kept and the bar is drawn on the line under it. A `builtin`
+row is refused, because a command row would replace it: say so and ask before passing
+`--force`. Grok reads the row at startup, so the user restarts it. Installed into Grok
+too (`grok plugin install <this marketplace> --trust`), the script can be run from that
+copy instead; the row then follows Grok's newest installed version.
+
 Report the script's own output. These cases need a word of explanation rather than
 a bare paste:
 

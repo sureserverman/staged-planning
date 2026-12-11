@@ -15,7 +15,7 @@ Each feature's status per host: `native` (the host does it as the identity host 
 | `git-ref-gate` | an opt-in git reference-transaction hook refuses an unproven task commit | native | native | equivalent | native |
 | `handoff-envelope` | a session handoff writes and verifies the handoff envelopes | native | native | absent | absent |
 | `plan-progress` | the execution state file the progress display and the tools read | native | native | native | native |
-| `statusline` | a status-line progress bar for the plan in flight | native | absent | equivalent | absent |
+| `statusline` | a status-line progress bar for the plan in flight | native | equivalent | equivalent | equivalent |
 | `band-pane-mod` | the band and pane above the prompt that show the plan in flight | native | absent | absent | absent |
 | `design-sync` | reading a design handoff from the host's design tool, not only a local pack | native | equivalent | equivalent | equivalent |
 | `context-usage` | a measured context-usage reading decides when a run hands off | native | equivalent | absent | equivalent |
@@ -49,10 +49,10 @@ Each feature's status per host: `native` (the host does it as the identity host 
 - **codex / `handoff-envelope`** (native): the writer learns its id from $PLANNING_SUPERVISOR_ID_CMD, as on every host
 - **cursor / `handoff-envelope`** (absent): handoff-envelope.py does not ship, and supervised handoff is waived on Cursor: a handoff is the RESUME HERE block and phase handoff, and the next session is resumed by hand
 - **opencode / `handoff-envelope`** (absent): handoff-envelope.py does not ship, and supervised handoff is waived on OpenCode: a handoff is the RESUME HERE block and phase handoff, and the next session is resumed by hand
-- **opencode / `plan-progress`** (native): the state file is written as on every host; the plan-progress.py fork ships its budget, stage-order and dispatch checks, not the status-line renderer
-- **codex / `statusline`** (absent): no progress bar: Codex's status line takes only predefined items and runs no command
+- **opencode / `plan-progress`** (native): the state file is written as on every host, and the build ships core's plan-progress.py with its budget, stage-order and dispatch checks
+- **codex / `statusline`** (equivalent): experimental: the plugin's MCP server scripts/statusline-provider.py draws the bar in Codex's footer once the user runs `codex features enable tui_extensions_statusline` ("Custom status line") and picks the provider Plan progress in /statusline; it needs codex-cli 0.177.1 or later
 - **cursor / `statusline`** (equivalent): the statusline skill writes the statusLine key in the Cursor CLI's ~/.cursor/cli-config.json, pointing at statusline-chain.sh, which appends the bar to a base status line script; a set statusLine replaces the CLI's native footer; the probe did not exercise it
-- **opencode / `statusline`** (absent): no progress bar: OpenCode's status bar is drawn by the host and takes no command or plugin contribution, so statusline-install.py and statusline-chain.sh do not ship
+- **opencode / `statusline`** (equivalent): the package's TUI part (src/tui.tsx, export ./tui) draws the bar in the prompt.footer.status slot, refreshed every 2 seconds, once the package is listed in cli.json plugins; it needs no dependencies, as OpenCode 2.5.1 serves @opencode/plugin/tui and solid-js itself. statusline-install.py and statusline-chain.sh do not ship
 - **codex / `band-pane-mod`** (absent): no band or plan pane: they are a Claude Code mod, and Codex has no such surface
 - **cursor / `band-pane-mod`** (absent): no band or plan pane: they are a Claude Code mod, and Cursor has no mod API
 - **opencode / `band-pane-mod`** (absent): no band or plan pane: they are a Claude Code mod, and OpenCode has no mod API
@@ -64,4 +64,4 @@ Each feature's status per host: `native` (the host does it as the identity host 
 - **opencode / `context-usage`** (equivalent): a fork reads OpenCode's SQLite session store and models cache instead of a transcript, with four stop rules: the supervisor's rollover request goes with the handoff envelope
 - **codex / `commands`** (absent): no slash commands: Codex invokes skills by name, and the one command installs a status line Codex does not have
 - **cursor / `commands`** (equivalent): no slash commands ship: the status-line command is the plan-statusline skill, invoked as /plan-statusline, and the hooks skill wires the hooks
-- **opencode / `commands`** (equivalent): the config hook registers backlog, decisions and project-maturity in cfg.command, each a prompt that hands off to its skill; an injected command ran through `opencode run --command` (probe); no statusline command, since OpenCode has no status line
+- **opencode / `commands`** (equivalent): the config hook registers backlog, decisions and project-maturity in cfg.command, each a prompt that hands off to its skill; an injected command ran through `opencode run --command` (probe); no statusline command, since the bar is the package's TUI slot and needs no setup step

@@ -1,7 +1,8 @@
 # Dispatch — running a plan's `Dispatch: YES` tasks
 
-The procedure `../SKILL.md` § Step 3.2 — Split by parallelism runs for every ready
-`Dispatch: YES` task: select, guard, brief, dispatch, collect, integrate. Which subagent
+The procedure `../SKILL.md` § Step 3.2 — Split by parallelism runs for every
+`Dispatch: YES` task the executor chose to dispatch: select, guard, brief, dispatch,
+collect, integrate. Which subagent
 type and stack skill a task gets is `stack-routing.md`'s to say.
 
 > On Cursor, `<planning-plugin>` is this plugin's installed folder: the folder that holds `skills/` and `.cursor-plugin/` (`~/.cursor/plugins/local/planning` for a local install). In a shell command use its absolute path, quoted.
@@ -18,29 +19,29 @@ Refuse to dispatch unless all are true:
 
 If any precondition fails, stop and report which one — do not relax them on your own.
 
-**These five preconditions are the whole check.** Satisfying them means dispatch — not a
-pause to confirm with the user first. A plan's `Dispatch: YES` is a direct order, approved
-when the plan was approved. The only legitimate halts are a precondition that genuinely
-fails, a component that needs hooks or a bundled MCP server and can't be lazy-loaded, or dispatch
-that is mechanically unavailable or disallowed in this session — a Stop condition
-(`../SKILL.md` § Stop conditions), reported as such rather than resolved by quietly
-inlining the work. "I wasn't sure whether to fan out" is not one.
+**These five preconditions are the whole check.** Satisfying them means the dispatch you
+chose goes ahead — not a pause to confirm with the user first. The only legitimate halts
+are a precondition that genuinely fails, or a component that needs hooks or a bundled MCP
+server and can't be lazy-loaded. A dispatch that is mechanically unavailable or disallowed
+in this session sends the task inline under `Executor: inline (dispatch failed)`, the
+reason in its commit body (`../SKILL.md` § Step 3.2). "I wasn't sure whether to fan out"
+is not a halt.
 
 ## Select
 
 From the current stage, take the tasks with `Dispatch: YES` whose every `Depends on` is
-green and that have not already been dispatched or completed. Call this set **S**. A lone
-ready task is **still dispatched**: |S| = 1 runs as a single dispatch, never inline.
-Having nothing to run alongside it is a fact about *concurrency*, while `Dispatch: YES` is
-a *delegation* directive (`../../planning-projects/SKILL.md` § Stage structure). Only
-|S| = 0 leaves nothing to do.
+green and that have not already been dispatched or completed. Call this set **S**. Two or
+more ready together are dispatched. A lone ready task (|S| = 1) runs inline unless its work would
+crowd this session's context (a wide sweep, long tool output); then it is dispatched as a
+single task. `Dispatch: YES` says the task is safe to hand off; the executor decides
+whether it is (`../SKILL.md` § Step 3.2). Only |S| = 0 leaves nothing to do.
 
 ## Guard against file conflicts
 
 For every pair in S, compare the file paths each task will modify. If the paths overlap,
 remove one from S (keep the task with the higher `Blocks` count, since it unblocks more).
-The removed task is **dispatched on its own after this batch returns**: the conflict
-decided *when*, not *whether*.
+The removed task runs after this batch returns — dispatched on its own, or inline: the
+conflict decides *when*.
 
 Guard **shared resources** the same way: the same schema migration, the same CI config
 section, the same feature flag are conflicts even when the literal paths differ. Log which

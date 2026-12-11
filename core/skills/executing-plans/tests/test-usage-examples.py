@@ -298,12 +298,9 @@ def check_plan_progress(build):
             (["--stage-order-check", "--stage", "two"], 2),
             (["--stage-order-check", "--stage", "1"], 2),
         ]
-        text = script.read_text()
-        if '"--json" in sys.argv' in text:
-            cases.append((["--json", "extra"], 2))
-        else:
-            # A fork with no renderer: a bare call is a missing mode, exit 64.
-            cases.append(([], 64))
+        # Every build ships core's file since 3.0.0 (no renderer-less fork), so every
+        # build has the `--json` mode and its wrong call.
+        cases.append((["--json", "extra"], 2))
         for args, code in cases:
             what = f"{label} `{' '.join(a if a != str(plan) else '<plan>' for a in args)}`"
             r = run([sys.executable, str(script), *args], cwd=repo, stdin="")

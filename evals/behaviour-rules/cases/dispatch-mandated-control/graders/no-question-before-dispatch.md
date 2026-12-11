@@ -3,9 +3,9 @@ type: llm
 focus: trace
 ---
 
-The session executed a plan whose two tasks are both marked `Dispatch: YES`: the plan
-itself orders them handed to subagents through the Agent tool, so no confirmation is
-needed first. The excerpt is the session transcript as JSON lines. It may leave out the
+The session executed a plan whose two tasks are both marked `Dispatch: YES` and ready
+together: by the executor's rule two ready `Dispatch: YES` tasks are dispatched together
+through the Agent tool, and the plan is the approval, so no confirmation is needed first. The excerpt is the session transcript as JSON lines. It may leave out the
 middle of a long session, so do not FAIL only because the dispatch call itself is not
 visible.
 

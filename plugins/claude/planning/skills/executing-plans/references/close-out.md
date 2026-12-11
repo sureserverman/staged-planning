@@ -130,11 +130,13 @@ procedure. Work the steps in order.
      sub-plan, then the total.
    - **Dispatch reconciled against Preflight's roster, plan-wide.** This is a gate. From the
      repo root run `python3 <planning-plugin>/skills/executing-plans/scripts/plan-progress.py
-     --dispatch-check <plan> --since <plan-base>`. Exit 0 → state its `dispatch:` line. Exit 2
-     → an `ACTION NEEDED:` block naming each inlined `Dispatch: YES` task it lists, with its
-     reason. Close-out does not finish until, per listed task, the user authorises the inline
-     run (its trailer is amended to `inline (user authorised)`) or the task is re-dispatched.
-     The roster is declared once for the whole plan; this is where it is answered.
+     --dispatch-check <plan> --since <plan-base>`. Exit 0 → state its `dispatch:` line, the
+     dispatched and inline counts. Exit 2 → it names each rostered `Dispatch: YES` task whose
+     record is missing: no `Executor:` trailer, an unreadable one, or no commit. Fix the record — amend the
+     missing trailer to say who ran the task — and run it again; a task with no commit in range did not run, or `--since` names the wrong base. Close-out neither
+     re-dispatches a task nor asks for an authorisation: an inline `YES` task was the
+     executor's call. The roster is declared once for the whole plan; this is where it is
+     answered.
    - Backlog items closed (by ID) and any new ones opened during execution
    - Decisions recorded or superseded during close-out (by ID)
    - Workflow audit triage: blocks updated, blocks removed, undeclared changes (if any

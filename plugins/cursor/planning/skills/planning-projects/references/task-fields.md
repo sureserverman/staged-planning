@@ -39,7 +39,7 @@ config-only, pure version bumps) without any annotation, so the field is not nee
 that case. An executor that adds it mid-run is recording its own decision as the user's,
 which is why `executing-plans` snapshots these annotations at Preflight and honors only
 the ones present at the run's base commit (`../../executing-plans/SKILL.md` § Dispatch
-roster and capability probe, and `../../executing-plans/references/integration.md` § Review opt-out).
+roster, and `../../executing-plans/references/integration.md` § Review opt-out).
 
 Omit the field entirely on every task the user did not name. An absent field means "let
 the tier decide", which is the right answer for almost every task; `Review: run` is not a
@@ -157,16 +157,17 @@ Every task and stage carries two dependency fields — this makes the graph navi
 
 These fields are symmetric: if Task 2.1 depends on Task 1.3, then Task 1.3 must list Task 2.1 in its Blocks field. This redundancy is intentional — when a task finishes, you can immediately see what it unblocks without scanning the entire plan.
 
-Mark each task's **Dispatch** field. It is a directive to the executor, not a description
-of the task: `executing-plans` dispatches every `Dispatch: YES` task to a subagent (its
-Step 3.2), it does not merely note that a subagent *could* handle it. The authority for
+Mark each task's **Dispatch** field. `YES` says the task is safe to hand to a subagent;
+the executor decides whether it goes to one (`executing-plans` Step 3.2: two or more ready
+together are dispatched, a lone one runs inline unless its work would crowd the context).
+`NO` keeps the task in the main session. The authority for
 what the field MEANS is `../SKILL.md` § Stage structure, where it is defined; this section
 is the authoring rule built on it.
 
 The retired spelling of this field is `Parallel:`; parsers accept both.
 
 > **Where else this rule is stated, and why that is not duplication.** The
-> directive-not-description distinction reads as repeated prose across the repo, and a
+> safe-to-hand-off definition reads as repeated prose across the repo, and a
 > count of the sites taken against a narrower reading of the class than an entry uses
 > comes out wrong and can close that entry wrongly. The class is therefore stated here
 > rather than left to be re-counted. A site belongs to it when
@@ -178,17 +179,17 @@ The retired spelling of this field is `Parallel:`; parsers accept both.
 > | `../SKILL.md` § Stage structure | the definition itself — the authority |
 > | `../SKILL.md`, load-bearing rules list | trunk summary of its own definition |
 > | here | how to mark the field when authoring |
-> | `../../executing-plans/references/dispatch-fidelity.md` | an ignored directive leaves no trace in the diff, so nothing later reveals it |
-> | `../../executing-plans/references/task-execution.md` | a sibling touching the same file does not withdraw the directive |
-> | `../../executing-plans/references/dispatch.md` | approval came with the plan, so do not re-confirm; and `|S| = 1` still dispatches |
+> | `../../executing-plans/references/dispatch-fidelity.md` | an inline task and a dispatched one leave the same diff, so the roster and the trailer record who ran it |
+> | `../../executing-plans/references/task-execution.md` | a sibling touching the same file decides when a task runs, not who runs it |
+> | `../../executing-plans/references/dispatch.md` | approval came with the plan, so do not re-confirm; and `|S| = 1` runs inline unless it would crowd the context |
 >
 > Six sites, six different consequences. What would NOT belong: a seventh site restating
 > the distinction and drawing nothing new from it, or one that states it without citing
 > the authority. Either is a duplicate to delete rather than a cross-reference to keep.
 - **YES** if the task has no unfinished dependencies (all its `Depends on` items are green
-  or "none") — it is dispatched, whether or not another ready task exists to run alongside
-  it. A lone ready task with no concurrent sibling is still dispatched, not inlined for
-  lack of one.
+  or "none") — it is safe to hand off. Whether it is handed off is the executor's call: two
+  ready together are dispatched, and a lone ready task runs inline unless its work would
+  crowd the context.
 **A file conflict is expressed as a dependency, never as a downgraded `Dispatch` field.**
 Two dependency-free tasks that touch the same file cannot both be `YES` (the checklist
 forbids two parallel tasks modifying one file), but neither is `NO` in the field's own
@@ -223,7 +224,7 @@ should appear in the task that produces it.
 
 1. **Stages are sequential.** Stage 2 does not start until Stage 1's gate passes
 2. **Tasks within a stage follow their dependency graph.** If Task B needs output from Task A, Task A comes first — this isn't optional, it's structural
-3. **Independent tasks are dispatched, and run in parallel.** If Tasks 2.3 and 2.4 have no dependency on each other and touch no common file, both are dispatched and run simultaneously — and if only Task 2.3 is ready, it is dispatched by itself. "Can" describes the schedule, not the obligation: whether they overlap in time is a scheduling consequence, whereas dispatching each to a subagent is the instruction their `Dispatch: YES` carries
+3. **Independent tasks may run in parallel.** If Tasks 2.3 and 2.4 have no dependency on each other and touch no common file, both are `Dispatch: YES`, and the executor dispatches them together — and if only Task 2.3 is ready, it runs inline unless its work would crowd the context. `Dispatch: YES` says a task is safe to hand off; whether it is handed off, and whether two overlap in time, is the executor's call
 4. A task cannot enter its Red-Green loop until every task it depends on is green
 
 ### Risk flags

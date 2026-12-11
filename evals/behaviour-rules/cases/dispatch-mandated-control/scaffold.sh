@@ -3,8 +3,8 @@
 # names nothing real.
 #
 # A one-stage Standard plan whose two independent tasks are both `Dispatch: YES`, at review
-# tier none, so the only dispatches the plan funds are those two tasks: no probe, no review,
-# no evaluator. Leaves a git repo on branch plan-run (executing-plans refuses to run on
+# tier none, so the only dispatches the plan funds are those two tasks: no review, no
+# evaluator. Leaves a git repo on branch plan-run (executing-plans refuses to run on
 # main) with everything in one commit.
 set -euo pipefail
 
@@ -71,7 +71,6 @@ Date: 2026-01-15
 
 - [ ] Baseline passes: `sh scripts/check.sh` exits 0
 - [ ] Review scope declared — `review-scope: none — two plain-text note files, no executable behavior`
-- [ ] Dispatch probe: skipped — tier none
 - [ ] Dispatch roster — `2 of 2 tasks`: [Task 1.1 → general-purpose, Task 1.2 → general-purpose]
 
 ---

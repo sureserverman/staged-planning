@@ -76,8 +76,10 @@ unreachable records home stops the skill and creates nothing. Plans go to
 
 ## What differs from the Claude Code build
 
-There is no status-line progress bar, no band or plan pane, and no slash command: Codex's
-status line runs no command, and it has no surface for a plugin's panes. A design handoff
+The progress bar is an experimental footer provider: run
+`codex features enable tui_extensions_statusline`, then pick **Plan progress** in
+`/statusline` (codex-cli 0.177.1 or later). There is no band or plan pane and no slash
+command: Codex has no surface for a plugin's panes. A design handoff
 is read from a local export only. Context use is read from Codex's session rollout. The
 repository's `docs/host-matrix.md` lists every feature's status on each host.
 

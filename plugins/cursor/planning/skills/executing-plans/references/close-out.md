@@ -138,11 +138,12 @@ procedure. Work the steps in order.
      --dispatch-check <plan> --since <plan-base>`, with the plugin's absolute path: a path
      that does not resolve makes Python exit 2 too, like a real failure. So decide by what it
      printed: a `dispatch:` or `FAIL:` line is a result; neither is a **BROKEN INVOCATION** —
-     fix the path and re-run. Exit 0 → state its `dispatch:` line. Exit 2
-     → an `ACTION NEEDED:` block naming each inlined `Dispatch: YES` task it lists, with its
-     reason. Close-out does not finish until, per listed task, the user authorises the inline
-     run (its trailer is amended to `inline (user authorised)`) or the task is re-dispatched.
-     The roster is declared once for the whole plan; this is where it is answered.
+     fix the path and re-run. Exit 0 → state its `dispatch:` line, the dispatched and inline
+     counts. Exit 2 → it names each rostered `Dispatch: YES` task whose record is missing: no
+     `Executor:` trailer, an unreadable one, or no commit. Fix the record — amend the missing trailer to say who
+     ran the task — and run it again; a task with no commit in range did not run, or `--since` names the wrong base. Close-out neither re-dispatches a task nor asks for an
+     authorisation: an inline `YES` task was the executor's call. The roster is declared once
+     for the whole plan; this is where it is answered.
    - Backlog items closed (by ID) and any new ones opened during execution
    - Decisions recorded or superseded during close-out (by ID)
    - Workflow audit triage: blocks updated, blocks removed, undeclared changes (if any

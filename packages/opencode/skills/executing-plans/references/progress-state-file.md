@@ -1,9 +1,13 @@
 # Progress state file
 
-`<repo-root>/.claude/plan-progress.json` is the run's execution state. On OpenCode nothing
-draws it: OpenCode has no status line, so the core plugin's status-line bar, its installer
-and the Claude Code band have no OpenCode surface, and this package ships none of them. The
-file is still written at every transition, because it is the recoverable execution state:
+`<repo-root>/.claude/plan-progress.json` is the run's execution state. On OpenCode the
+package's TUI part draws it under the prompt, in the `prompt.footer.status` slot, every 2
+seconds: `src/tui.tsx`, exported as `./tui`, through the same `plan-progress.py` renderer
+every host ships, so a run started in any agent shows here. It shows once the package is
+listed in `plugins` in `~/.config/opencode/cli.json`, which loads a plugin's TUI part. The
+core plugin's status-line installer, its chain script and the Claude Code band have no
+OpenCode surface, and this package ships none of them. The file is written at every
+transition whether or not the slot shows it, because it is the recoverable execution state:
 the gate checks, the next session and any reader learn from it where the run got to.
 
 Every run is an owned v2 run, started by `init` at Preflight. The
@@ -73,8 +77,8 @@ round is visible in the file rather than inferred. Omit it on a gate's first run
 
 `reason` is only meaningful with `phase: "handoff"`. Copy it verbatim from the `reason:`
 line `context-usage.py` printed with its `handoff` verdict — do not paraphrase it, because it
-is the one record of which measured rule fired. OpenCode draws no bar, so the field is read
-by the next session and anyone who opens the file:
+is the one record of which measured rule fired. The bar does not show it, so the field is
+read by the next session and anyone who opens the file:
 
 ```json
 {"plan": "plans/foo-plan.md", "phase": "handoff", "stage": 2,
@@ -90,15 +94,15 @@ resumes the session. The `phase` values stay a contract all the same — `blocke
 `closeout` and `handoff` are what a stop on purpose looks like to the next reader, and a
 placeholder or hand-written `updated` misdates the run for that reader.
 
-**The gate checks.** The package's `../scripts/plan-progress.py` is the core script without
-its status-line renderer: it implements `--budget-check`, `--stage-order-check` and
-`--dispatch-check`, and draws nothing. `--budget-check` reads the remediation accounts this
+**The gate checks.** The package's `../scripts/plan-progress.py` is the core script: the
+renderer the TUI slot draws, and `--budget-check`, `--stage-order-check` and
+`--dispatch-check`. `--budget-check` reads the remediation accounts this
 file records, so recording each round accurately is not bookkeeping on OpenCode: it is the
 input to the one check that can stop a runaway remediation loop. Run it from the repo root by
 the package path, and read it by what it printed (`gate-failure-procedure.md` § The read-only
-budget projection). None of the core's bar markers (`⊘ GATE BLOCKED`, `⚠ status lag`,
-`⊘ STAGE ORDER`, `↻N/M`, `⏸ HANDOFF`) is drawn here; `--stage-order-check` exits 2 with its
-reason printed on the condition `⊘ STAGE ORDER` would show.
+budget projection). The slot shows the core's bar markers (`⊘ GATE BLOCKED`, `⚠ status
+lag`, `⊘ STAGE ORDER`, `↻N/M`, `⏸ HANDOFF`) only while OpenCode is open; `--stage-order-check`
+exits 2 with its reason printed on the condition `⊘ STAGE ORDER` shows.
 
 **The todo list — only when this session has the `todowrite` tool.** Where it is listed,
 mirror each transition this file records into it — task start, task green, gate open, gate
@@ -116,6 +120,6 @@ appends to while a plan is in flight (`prove-claim.py` does not count untracked 
 top-level `.claude/`, so this is hygiene, not a proof prerequisite). For a master plan, the
 state file always points at the **sub-plan** currently executing.
 
-**Not shipped here:** the status-line renderer, its installer and chain script, the
-Claude Code band and `/plan-view`, and the live-window sidecar `.claude/plan-context.json`
-that only the Claude Code planning mod writes. There is nothing for a user to install.
+**Not shipped here:** the status-line installer and chain script, the Claude Code band and
+`/plan-view`, and the live-window sidecar `.claude/plan-context.json` that only the Claude
+Code planning mod writes. The bar needs only the `cli.json` entry above.

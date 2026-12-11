@@ -23,6 +23,25 @@ install_shape:
   plugin_local_path: true
   # A .ts file in ~/.config/opencode/plugins/ loads with no config entry.
   plugin_dir_autoload: true
+  # The TUI surface, measured by scripts/probes/statusline-surfaces-probe.sh on 2026-12-11
+  # (opencode 2.5.1, --standalone, model ollama-cloud/kimi-k3); evidence in the records home,
+  # evidence/2026-12-10-statusline-surfaces.txt. Not the 1.x type file, which names slots
+  # with underscores and the package @opencode-ai/plugin.
+  tui_statusline:
+    # `export default Plugin.define({ id, setup(context) { context.ui.slot({ append, render }) } })`;
+    # the binary serves this import itself, with no node_modules, and solid-js resolves too.
+    import: '@opencode/plugin/tui'
+    # A package whose exports hold only ./tui loads when listed by local folder in
+    # <config>/opencode/cli.json "plugins"; listed in opencode.json it did not load.
+    load: cli-json-plugins
+    # ./tui pointing at src/tui.tsx loaded with no build step.
+    tsx_without_build: true
+    # On screen during a session, in this order of preference; prompt.footer.status also
+    # draws on the home screen.
+    slots_on_screen: [prompt.footer.status, session.composer.top, sidebar.content]
+    slot: prompt.footer.status
+    # A setInterval updating a Solid signal redrew the slot each second.
+    timer_redraw: true
 # Other tools' skill roots OpenCode also lists. ~/.claude/plugins/cache/<mkt>/<plugin>/<ver>/skills
 # is NOT read. With one same-named skill in ~/.config/opencode/skills, ~/.claude/skills and
 # ~/.agents/skills, only the ~/.config/opencode/skills copy is listed and served; the
@@ -61,8 +80,10 @@ exclude:
   - skills/executing-plans/scripts/handoff-envelope.py
   # Its prose: planning's side lives in handoff-envelope.py, excluded above.
   - references/handoff-protocol.md
-  # The status-line bar's installer and chain: OpenCode has no status line.
+  # The status-line bar's installer and chain: OpenCode runs no status-line command; its
+  # bar is the package's TUI slot, src/tui.tsx.
   - skills/executing-plans/scripts/statusline-install.py
+  - skills/executing-plans/scripts/statusline-install-grok.py
   - skills/executing-plans/scripts/statusline-chain.sh
 rewrites:
   # Skills reach the plugin root through the placeholder core already uses for it; each
@@ -142,10 +163,10 @@ features:
     note: 'handoff-envelope.py does not ship, and supervised handoff is waived on OpenCode: a handoff is the RESUME HERE block and phase handoff, and the next session is resumed by hand'
   - id: plan-progress
     status: native
-    note: 'the state file is written as on every host; the plan-progress.py fork ships its budget, stage-order and dispatch checks, not the status-line renderer'
+    note: 'the state file is written as on every host, and the build ships core''s plan-progress.py with its budget, stage-order and dispatch checks'
   - id: statusline
-    status: absent
-    note: 'no progress bar: OpenCode''s status bar is drawn by the host and takes no command or plugin contribution, so statusline-install.py and statusline-chain.sh do not ship'
+    status: equivalent
+    note: 'the package''s TUI part (src/tui.tsx, export ./tui) draws the bar in the prompt.footer.status slot, refreshed every 2 seconds, once the package is listed in cli.json plugins; it needs no dependencies, as OpenCode 2.5.1 serves @opencode/plugin/tui and solid-js itself. statusline-install.py and statusline-chain.sh do not ship'
   - id: band-pane-mod
     status: absent
     note: 'no band or plan pane: they are a Claude Code mod, and OpenCode has no mod API'
@@ -157,4 +178,4 @@ features:
     note: 'a fork reads OpenCode''s SQLite session store and models cache instead of a transcript, with four stop rules: the supervisor''s rollover request goes with the handoff envelope'
   - id: commands
     status: equivalent
-    note: 'the config hook registers backlog, decisions and project-maturity in cfg.command, each a prompt that hands off to its skill; an injected command ran through `opencode run --command` (probe); no statusline command, since OpenCode has no status line'
+    note: 'the config hook registers backlog, decisions and project-maturity in cfg.command, each a prompt that hands off to its skill; an injected command ran through `opencode run --command` (probe); no statusline command, since the bar is the package''s TUI slot and needs no setup step'

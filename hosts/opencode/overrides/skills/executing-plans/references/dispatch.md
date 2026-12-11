@@ -1,7 +1,8 @@
 # Dispatch — running a plan's `Dispatch: YES` tasks
 
-The procedure `../SKILL.md` § Step 3.2 — Split by parallelism runs for every ready
-`Dispatch: YES` task: select, guard, brief, dispatch, collect, integrate. Which subagent
+The procedure `../SKILL.md` § Step 3.2 — Split by parallelism runs for every
+`Dispatch: YES` task the executor chose to dispatch: select, guard, brief, dispatch,
+collect, integrate. Which subagent
 type and stack skill a task gets is `stack-routing.md`'s to say.
 
 > On OpenCode, `<planning-plugin>` is this package's folder: the folder that holds `skills/`. In a shell command use its absolute path, quoted.
@@ -18,22 +19,21 @@ Refuse to dispatch unless all are true:
 
 If any precondition fails, stop and report which one — do not relax them on your own.
 
-**These five preconditions are the whole check.** Satisfying them means dispatch — not a
-pause to confirm with the user first. A plan's `Dispatch: YES` is a direct order, approved
-when the plan was approved. The only legitimate halts are a precondition that genuinely
-fails, or dispatch
-that is mechanically unavailable or disallowed in this session — a Stop condition
-(`../SKILL.md` § Stop conditions), reported as such rather than resolved by quietly
-inlining the work. "I wasn't sure whether to fan out" is not one.
+**These five preconditions are the whole check.** Satisfying them means the dispatch you
+chose goes ahead — not a pause to confirm with the user first. The only legitimate halt is
+a precondition that genuinely fails. A dispatch that is mechanically unavailable or
+disallowed in this session (a denied `task` permission) sends the task inline under
+`Executor: inline (dispatch failed)`, the reason in its commit body (`../SKILL.md` § Step
+3.2). "I wasn't sure whether to fan out" is not a halt.
 
 ## Select
 
 From the current stage, take the tasks with `Dispatch: YES` whose every `Depends on` is
-green and that have not already been dispatched or completed. Call this set **S**. A lone
-ready task is **still dispatched**: |S| = 1 runs as a single dispatch, never inline.
-Having nothing to run alongside it is a fact about *concurrency*, while `Dispatch: YES` is
-a *delegation* directive (`../../planning-projects/SKILL.md` § Stage structure). Only
-|S| = 0 leaves nothing to do.
+green and that have not already been dispatched or completed. Call this set **S**. Two or
+more ready together are dispatched. A lone ready task (|S| = 1) runs inline unless its work would
+crowd this session's context (a wide sweep, long tool output); then it is dispatched as a
+single task. `Dispatch: YES` says the task is safe to hand off; the executor decides
+whether it is (`../SKILL.md` § Step 3.2). Only |S| = 0 leaves nothing to do.
 
 On OpenCode a single dispatch needs no special shape: `stack-routing.md` names an agent for
 every row, and its fallback (OpenCode's built-in `general`) is always there. Only the
@@ -43,8 +43,8 @@ concurrency disappears.
 
 For every pair in S, compare the file paths each task will modify. If the paths overlap,
 remove one from S (keep the task with the higher `Blocks` count, since it unblocks more).
-The removed task is **dispatched on its own after this batch returns**: the conflict
-decided *when*, not *whether*.
+The removed task runs after this batch returns — dispatched on its own, or inline: the
+conflict decides *when*.
 
 Guard **shared resources** the same way: the same schema migration, the same CI config
 section, the same feature flag are conflicts even when the literal paths differ. Log which
@@ -153,7 +153,9 @@ not enabled".** An agent either appears in OpenCode's agent list or it does not 
 there is no capability index beside an install to load one from disk. A task whose row
 names no installed agent goes to `general` with the stack skill named at the top of its
 prompt. An agent this package ships that is missing from the list is a broken install:
-stop and say so, rather than degrading silently.
+say so, never degrading silently. A task routed to it runs inline under `Executor: inline
+(dispatch failed)`; a missing `code-reviewer` stops the run, because the mandated reviews
+need it.
 
 ## Collect and integrate
 
@@ -190,10 +192,11 @@ next round, and an empty S goes to the stage gate.
 
 - **Dispatch** uses OpenCode subagents: an explicit task-tool call naming the agent. The
   `task` permission must be allowed for the calling agent.
-- **The dispatch mandate is carried, not narrowed.** Every `Dispatch: YES` task goes to a
-  subagent on this host; there is no table-routed inline outcome here.
-- **When `task` is denied for this session**, dispatch is *unavailable* — not routed
-  elsewhere. Stop and tell the user which permission to grant; do not quietly run the
-  batch inline and report it as executed (`../SKILL.md` § Stop conditions).
+- **No table-routed inline outcome.** Every routing-table row names an agent this session
+  can dispatch; a `Dispatch: YES` task the executor keeps runs inline as `Executor: inline`.
+- **When `task` is denied for this session**, a task dispatch is *unavailable*: run the task
+  inline under `Executor: inline (dispatch failed)`, the commit body naming the permission.
+  A mandated review cannot run without it, and that stops the run (`../SKILL.md` § Stop
+  conditions).
 - **The todo list** is OpenCode's `todowrite` tool; the plan's `Status:` fields stay the
   record.

@@ -68,7 +68,7 @@ behavior contracts do not get a size exemption.
 pre-execution check that matters at this size — "baseline tests pass" — lives as a bullet
 inside the single `### Stage 1 Gate`, alongside the git bootstrap `executing-plans` always
 does. Everything else a Standard Preflight verifies (tool versions, API reachability, the
-dispatch probe and roster) is either irrelevant to a one-session job or moot with no fan-out.
+dispatch roster) is either irrelevant to a one-session job or moot with no fan-out.
 
 **One exception, and it is a fact rather than a ceremony.** On a project whose full suite
 crosses the ~5 min threshold (`test-scope-tiers.md` guard rail 1), a Light plan carries the

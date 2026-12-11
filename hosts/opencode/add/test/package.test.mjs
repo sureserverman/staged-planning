@@ -16,7 +16,7 @@ test("name, licence, module type and entry", () => {
   assert.equal(manifest.license, "MIT");
   assert.equal(manifest.type, "module");
   assert.equal(manifest.main, "./src/index.ts");
-  assert.deepEqual(manifest.exports, { ".": "./src/index.ts" });
+  assert.deepEqual(manifest.exports, { ".": "./src/index.ts", "./tui": "./src/tui.tsx" });
   assert.ok(existsSync(join(SHIPPED, "src", "index.ts")));
 });
 

@@ -70,8 +70,12 @@ import sys
 # as its default, so for those the base already is 1M. A model the doc does not
 # list is left out on purpose — it resolves to verdict `unknown`, never a guess.
 MODEL_WINDOWS = {
+    "claude-fable-5-2": (1_000_000, True),
+    "claude-mythos-5-2": (1_000_000, True),
     "claude-fable-5-1": (1_000_000, True),
     "claude-opus-5-5": (1_000_000, True),
+    "claude-sonnet-5-5": (1_000_000, True),
+    "claude-haiku-5-5": (1_000_000, True),
     "claude-mythos-5-1": (1_000_000, True),
     "claude-fable-5": (1_000_000, True),
     "claude-mythos-5": (1_000_000, True),

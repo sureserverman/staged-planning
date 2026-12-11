@@ -1,5 +1,47 @@
 # Changelog
 
+## 3.0.0 — 2026-12-11
+
+- **`Dispatch: YES` marks a task safe to hand to a subagent; the executor decides whether
+  it does.** It used to oblige a dispatch. Now two or more ready `YES` tasks go to agents
+  together, and so does one whose work would crowd the session; any other runs inline,
+  under a plain `Executor: inline` trailer. `planning-projects` writes the field that way:
+  `YES` for a task that is safe to hand off, never as an order.
+- **A plan written under 2.x still runs.** Its Preflight dispatch probe line is ignored,
+  its `YES` tasks may run inline, and an `inline (user authorised)` trailer it left still
+  reconciles.
+- **Removed:** the Preflight dispatch probe, the stop when an execution dispatch is
+  unavailable, the rule that an inline `YES` task is a deviation needing the user's word,
+  the `inline (user authorised)` trailer and the per-task reason in the gate report. A
+  routed task agent that is missing no longer stops a run: the task runs inline under
+  `Executor: inline (dispatch failed)`. `plan-progress.py --dispatch-check` counts an
+  inline `YES` task as inline (`dispatch: 4 of 5 rostered tasks dispatched; 1 inline`) and
+  fails only a `YES` task with no `Executor:` trailer. The Codex and OpenCode builds ship
+  core's `plan-progress.py` instead of a fork without the renderer.
+- **Reviews and the gate evaluator are unchanged.** The tier still decides them, and a
+  review or evaluator that cannot be dispatched still stops the run.
+- **The progress bar on every host.** Each host draws the same bar through core's
+  `plan-progress.py`:
+  - **Claude Code** and **Cursor**: the status line, as before.
+  - **Grok**: its status row. `/planning:statusline grok` (or
+    `statusline-install-grok.py --install`) writes the `[ui.status_line]` command row in
+    Grok's `config.toml`, keeps an existing command row on the line above, refuses a
+    `builtin` row without `--force`, and `remove` puts back what was there.
+  - **Codex** (experimental): the plugin's MCP server `scripts/statusline-provider.py`
+    draws it in the footer. Turn it on with
+    `codex features enable tui_extensions_statusline`, then pick **Plan progress** in
+    `/statusline`; codex-cli 0.177.1 or later.
+  - **OpenCode**: the package's TUI part (`./tui`) draws it under the prompt once the
+    package is listed in `plugins` in `~/.config/opencode/cli.json`.
+- **A run shows in every agent opened on the project.** Every host writes the run to
+  `.claude/plan-progress.json`, so a run started in Codex shows in Claude Code, and the
+  other way round. Grok gets the bar only; it is not yet a host of its own.
+- **From the 2026-12-10 audit:** the code reviewer drops TaskCreate/TaskUpdate and its
+  coaching (parallel reads, the protocol announcement, the "was done well" section); the
+  executing-plans trunk says a light plan lacks `Dispatch` fields, not `Parallel`;
+  `context-usage.py` knows the windows of claude-fable-5-2, claude-mythos-5-2,
+  claude-sonnet-5-5 and claude-haiku-5-5.
+
 ## 2.7.2 — 2026-12-10
 
 - **A same-root handoff that no successor can accept is refused before it is published.**

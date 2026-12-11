@@ -4,8 +4,9 @@
   context-usage.py  reads a Codex session rollout: `now` is the last token_count row's
                     input tokens and the window its model_context_window; a rollout with
                     no token_count row is verdict `unknown`, never a guess
-  plan-progress.py  a bare call prints usage and exits 64 (the renderer is gone); the
-                    budget check is core's, refusing a hand-written legacy round
+  plan-progress.py  core's file, renderer included (3.0.0 removed the fork): a payload
+                    naming a folder with no plan prints nothing; the budget check
+                    refuses a hand-written legacy round
   hooks.json        wires exactly Stop, PreToolUse (Bash), SubagentStart and SubagentStop
                     to files the build ships
 """
@@ -110,8 +111,14 @@ try:
           f"Codex: a helper that cannot load -> exit 0, said on stderr ({r.returncode})")
 
     pp = os.path.join(scripts, "plan-progress.py")
-    r = subprocess.run([sys.executable, pp], cwd=repo, capture_output=True, text=True)
-    check(r.returncode == 64, f"a bare plan-progress call exits 64 ({r.returncode})")
+    with open(pp, "rb") as fh, open(os.path.join(
+            REPO, "core", "skills", "executing-plans", "scripts", "plan-progress.py"), "rb") as core:
+        check(fh.read() == core.read(), "the Codex build ships core's plan-progress.py, no fork")
+    empty = tempfile.mkdtemp(prefix="codex-forks-noplan-")
+    r = subprocess.run([sys.executable, pp], cwd=empty, input=json.dumps({"cwd": empty}),
+                       capture_output=True, text=True, timeout=30)
+    check(r.returncode == 0 and r.stdout == "",
+          f"its renderer prints nothing for a folder with no plan ({r.returncode} {r.stdout!r})")
 
     with open(os.path.join(repo, "p-plan.md"), "w") as fh:
         fh.write("# Project Plan: p\n")

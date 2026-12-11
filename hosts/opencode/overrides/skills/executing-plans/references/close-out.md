@@ -135,10 +135,12 @@ procedure. Work the steps in order.
      short form finds nothing from a repo root, and Python's `can't open file` exits 2 like a
      real failure. So decide by what it printed: a `dispatch:` or `FAIL:` line is a result;
      neither is a broken invocation — fix the path and re-run. Exit 0 → state its `dispatch:`
-     line. Exit 2 → an `ACTION NEEDED:` block naming each inlined `Dispatch: YES` task it lists, with its
-     reason. Close-out does not finish until, per listed task, the user authorises the inline
-     run (its trailer is amended to `inline (user authorised)`) or the task is re-dispatched.
-     The roster is declared once for the whole plan; this is where it is answered.
+     line, the dispatched and inline counts. Exit 2 → it names each rostered `Dispatch: YES`
+     task whose record is missing: no `Executor:` trailer, an unreadable one, or no commit. Fix the record —
+     amend the missing trailer to say who ran the task — and run it again; a task with no commit in range did not run, or `--since` names the wrong base. Close-out neither
+     re-dispatches a task nor asks for an authorisation: an inline `YES` task was the
+     executor's call. The roster is declared once for the whole plan; this is where it is
+     answered.
    - Backlog items closed (by ID) and any new ones opened during execution
    - Decisions recorded or superseded during close-out (by ID)
    - Workflow audit triage: blocks updated, blocks removed, undeclared changes (if any
@@ -228,10 +230,10 @@ recorded that it decided, and that is refused here as everywhere else.
 **Do not edit the `[~]` to `[x]`.** That is the falsification the marker exists to prevent:
 the plan would read as finished over a check nobody ran. The block is the record; the acceptance is the decision.
 
-**On OpenCode no bar is drawn from the marker.** OpenCode has no status line, so no
-`⊘ GATE BLOCKED` glyph will catch a `[~]` nobody escalated, and the package's
-`plan-progress.py` ships only its gate checks. The plan-status contract's readers and this
-section are the whole mechanism, and a `[~]` quietly promoted to `[x]` is caught only where
+**On OpenCode the marker is drawn only while the TUI is open.** The package's slot shows
+`⊘ GATE BLOCKED` under the prompt when it is loaded (`progress-state-file.md`), but a headless
+`opencode run` draws nothing, so no glyph will catch a `[~]` nobody escalated there. The
+plan-status contract's readers and this section are the whole mechanism, and a `[~]` quietly promoted to `[x]` is caught only where
 `plan-flip-audit.py`'s findings reach: a `(judgment)` box with no evaluator artefact, or a box
 whose own text voids it.
 

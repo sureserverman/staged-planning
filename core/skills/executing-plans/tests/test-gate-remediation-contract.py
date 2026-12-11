@@ -51,11 +51,11 @@ What it pins:
      printing each site. Whether a sentence asserts behavior is beyond any script,
      so the mechanical part is that the rule is stated and cited wherever it is used.
  11. (dispatch-fidelity) The dispatch and review contract, pinned at one assertion per
-     rule: `Parallel: YES` obligates dispatch (including a lone ready task), Preflight
-     probes and rosters it, each per-task commit carries a one-line executor trailer,
-     the gate reports dispatched-vs-inline, an unperformable dispatch or review is a
-     Stop condition, review skips are closed at two reasons, an opt-out is evidenced,
-     and both report sites name the reviewer and the diff.
+     rule: since 3.0.0 a `Dispatch: YES` task may run inline at the executor's call and
+     owes no authorisation, Preflight rosters it and probes nothing, each per-task commit
+     carries a one-line executor trailer, the gate reports dispatched-vs-inline counts,
+     an unperformable review is a Stop condition, review skips are closed at two reasons,
+     an opt-out is evidenced, and both report sites name the reviewer and the diff.
  11b/c/d. (dispatch precedence) A plan's mandated dispatch needs no
      confirmation turn — the standing caution against calling the Agent tool is
      conditional and the plan's approval IS the request. Pinned with its BOUND at
@@ -818,7 +818,9 @@ def main():
           "only the permissive failure is recorded, so a reader has no warning against "
           "inverting the rule rather than scoping it")
     check("what still halts a dispatch is enumerated",
-          affirms(precedence, r"requires_enablement") and affirms(precedence, r"probe"),
+          affirms(precedence, r"requires_enablement")
+          and affirms(precedence, r"mandates cannot be dispatched")
+          and affirms(precedence, r"runs inline under `Executor: inline \(dispatch failed\)`"),
           "the rule removes the confirmation turn without saying what legitimately still "
           "stops a dispatch, which reads as 'dispatch unconditionally'")
 
@@ -908,8 +910,6 @@ def main():
         ("gate evaluator",
          section(text, r"\*\*Independent evaluator for non-command checks",
                  r"\*\*Deep code review")),
-        ("Preflight dispatch probe",
-         section(text, r"2\. \*\*Probe the capability", r"3\. \*\*Snapshot the")),
         # Lives in references/stage-gate.md — it fires only on a redesign stage, which is
         # the definition of branch-taken. Matched in either form so the anchor survives
         # the heading style rather than the file it lives in.
@@ -1064,10 +1064,12 @@ def main():
     # Anchored past the `YES | NO` field gloss: that `NO` is a FIELD VALUE in a fenced
     # block (not a code span, so it survives the backtick blanking) and reads as a
     # negation. Screening prose means screening prose only.
-    check("Parallel: YES is defined as a dispatch obligation",
-          affirms_claim(flat(pp), r"YES obligates dispatch"),
-          "the authoring skill no longer defines YES as an obligation, so an author and "
-          "an executor can read the same field two ways")
+    pp_pre = section(pp, r"### Preflight checklist|## Phase 1", r"## Phase 2 — Stage Breakdown")
+    check("authoring: Preflight carries no dispatch probe",
+          bool(pp_pre) and "**Dispatch roster**" in pp_pre
+          and not re.search(r"Dispatch probe|throwaway subagent|capability probe", pp),
+          "the plan's Preflight checklist asks for a dispatch probe the executor no longer "
+          "runs (or the roster item is gone)")
     check("no permissive gloss survives in the authoring skill",
           not re.search(r"can a sub-agent run this concurrently|it can be dispatched",
                         pp, re.I),
@@ -1094,22 +1096,98 @@ def main():
           "plans can add mandatory steps without ever retiring one, so the process grows "
           "monotonically and each addition looks individually defensible")
 
-    check("a file conflict serializes the dispatch instead of inlining it",
-          affirms_claim(split, r"serialize the dispatches"),
-          "a file-conflicting YES task routes to the main session again — the one "
-          "documented authorization to inline a task the plan marked for dispatch")
+    check("two ready tasks that edit the same file never run at the same moment",
+          re.search(r"never run at the same moment", split) is not None
+          and affirms_claim(split, r"serialize the dispatches"),
+          "nothing keeps two file-conflicting tasks apart, so two subagents can edit one "
+          "file at once")
+    # 3.0.0 — the executor decides whether a YES task goes to a subagent. Pinned in both
+    # directions: the discretion is stated, and the retired obligation is gone.
+    check("a Dispatch: YES task may run inline",
+          affirms_claim(split, r"The executor decides whether it goes to one")
+          and affirms_claim(split, r"otherwise → run it inline")
+          and not re.search(r"obligates a dispatch|still dispatched|never inline|"
+                            r"must be dispatched", split),
+          "Step 3.2 no longer states the executor's call, or still makes YES an order")
+    # The same retired rule, swept over every executing-plans trunk this tree holds: core
+    # and each host's own words. A host trunk is a restatement the build copies, not a
+    # copy of core, so only reading it catches a host-specific tail that still states the
+    # old rule (the Task 2.1 review found three). An installed copy has no hosts/ beside
+    # it; the label then says the sweep read the one trunk it has.
+    repo_root = next((d for d in SKILL.parents
+                      if (d / "core").is_dir() and (d / "hosts").is_dir()), None)
+    trunks = [SKILL] + (sorted(repo_root.glob("hosts/*/overrides/skills/executing-plans/SKILL.md"))
+                        if repo_root else [])
+    RETIRED = re.compile(r"obligates a dispatch|still dispatched|never inline|"
+                         r"DISPATCH-OK|throwaway|Probe the capability|failed probe|"
+                         r"The probe spawns|inline \(user authorised\)|silent downgrade|"
+                         r"deviation the user authorised|hides a routing decision|"
+                         r"Every `Dispatch: YES` task goes to a subagent|"
+                         r"dispatch mandate is carried whole|broken install: stop \(")
+    stale = [f"{t.parent.parent.parent.parent.name}/…/SKILL.md: {m.group(0)}"
+             for t in trunks for m in [RETIRED.search(t.read_text(encoding="utf-8"))] if m]
+    check(f"no executing-plans trunk restates the retired dispatch rule ({len(trunks)} read)",
+          not stale, f"these trunks still state it: {stale}")
+    # The same sweep over each host's reference copies, for the phrasings the Stage 2
+    # review found there after the trunks were clean: a reference that still makes a
+    # missing task role a Stop, or an inline YES task a deviation, contradicts its trunk.
+    REF_RETIRED = re.compile(r"never an inline run|not an inline run|always a deviation|"
+                             r"always carries a reason|dispatch Stop condition|"
+                             r"dispatch mandate is carried|deviation the user authorised|"
+                             r"inline \(user authorised\)|silent downgrade|DISPATCH-OK|"
+                             r"Preflight probe passed|broken install: it stops the run|"
+                             r"broken install[:—\s]+stop and say so")
+    refs = [SKILL.parent / "references"] + (
+        sorted(repo_root.glob("hosts/*/overrides/skills/executing-plans/references"))
+        if repo_root else [])
+    ref_files = [f for d in refs for f in sorted(d.glob("*.md"))]
+    stale_refs = [f"{f.relative_to(repo_root) if repo_root else f.name}: {m.group(0)}"
+                  for f in ref_files for m in [REF_RETIRED.search(f.read_text(encoding="utf-8"))] if m]
+    check(f"no executing-plans reference restates the retired dispatch rule ({len(ref_files)} read)",
+          bool(ref_files) and not stale_refs, f"these references still state it: {stale_refs}")
+    # The READMEs are where a reader meets the rule first; the old one-liner must not return.
+    readmes = ([repo_root / "core" / "README.md"]
+               + sorted(repo_root.glob("hosts/*/overrides/README.md"))) if repo_root else []
+    README_RETIRED = re.compile(r"must go to a sub-agent|Preflight dispatch probe|1 probe\b"
+                                r"|one agent per task marked Dispatch YES")
+    stale_readmes = [f"{f.relative_to(repo_root)}: {m.group(0)}" for f in readmes
+                     for m in [README_RETIRED.search(f.read_text(encoding="utf-8"))] if m]
+    check(f"no README restates the retired dispatch rule ({len(readmes)} read)",
+          not repo_root or (bool(readmes) and not stale_readmes),
+          f"these READMEs still state it: {stale_readmes}")
 
-    check("a lone ready task is still dispatched",
-          affirms(flat(dpa), r"lone ready task is \*\*still dispatched\*\*"),
-          "|S| = 1 can return control to the caller again, which is how a stage with one "
-          "ready task inlines it while looking compliant")
+    # The authoring side: every file a planner or an eval reads, any type — a docstring
+    # carried the obligation past a grep that read only *.md (Stage 3 review, 3.0.0).
+    AUTHOR_RETIRED = re.compile(
+        r"YES obligates|obligates (a )?dispatch|directive to dispatch|still dispatched"
+        r"|dispatch field is a directive|hands every `?Dispatch: YES|orders them handed"
+        r"|dispatch probe|capability probe|DISPATCH-OK", re.I)
+    author_files = ([f for root in ("core/skills/planning-projects",
+                                    "hosts/cursor/overrides/skills/planning-projects")
+                     for f in sorted((repo_root / root).rglob("*"))
+                     if f.is_file() and f.suffix in (".md", ".py", ".sh", ".yaml", ".json")]
+                    + sorted(repo_root.glob("evals/*/cases/*/scaffold.sh"))
+                    + sorted(repo_root.glob("evals/*/cases/*/graders/*.md"))) if repo_root else []
+    stale_author = [f"{f.relative_to(repo_root)}: {m.group(0)}" for f in author_files
+                    for m in [AUTHOR_RETIRED.search(f.read_text(encoding="utf-8"))] if m]
+    check(f"no planning-projects file or eval fixture restates the retired dispatch rule "
+          f"({len(author_files)} read)",
+          not repo_root or (len(author_files) > 20 and not stale_author),
+          f"these files still state it: {stale_author}")
 
-    roster = section(text, r"### Dispatch roster and capability probe",
-                     r"## Phase 3 — Stage execution")
+    check("dispatch.md: a lone ready YES task may run inline",
+          affirms(flat(dpa), r"lone ready task \(\|S\| = 1\) runs inline")
+          and not re.search(r"still dispatched|never inline", flat(dpa)),
+          "dispatch.md still obliges a lone ready task to be dispatched, contradicting "
+          "the trunk's Step 3.2")
+
+    roster = section(text, r"### Dispatch roster\s*\n",
+                     r"### Review scope — the machinery scales to the change")
+    phase2_list = section(skill_only, r"## Phase 2 — Preflight", r"### Decisions re-check")
     closeout_report = section(text, r"9\. Report to the user with:", r"\n10\. ")
     resets = section(text, r"## Context resets at stage boundaries",
                      r"## Progress state file")
-    check("the Preflight roster/probe block is present", bool(roster),
+    check("the Preflight roster block is present", bool(roster),
           "could not slice the dispatch roster section — the two checks below would "
           "pass vacuously over an empty string")
     # Both patterns tolerate an inserted qualifier and the leading case, and no further:
@@ -1121,15 +1199,15 @@ def main():
     # the plan's first stage**" would match, which is the very defect the rule forbids
     # ("A roster covering only the first stage is not a roster") and which no other
     # assertion pins. Deleting either sentence still fails, which is what these assert.
-    check("Preflight probes dispatch and declares a roster",
-          affirms_claim(roster, r"[Dd]ispatch one throwaway[^.]{0,40}subagent")
-          and affirms_claim(roster, r"[Ss]weep \*\*every task in the plan[,*]"),
-          "Preflight no longer probes dispatch or sweeps the plan for YES tasks, so an "
-          "unavailable dispatch is discovered at close-out instead of before Stage 1")
-    check("the probe is conditioned on a non-empty roster",
-          affirms_claim(roster, r"only if the roster is non-empty"),
-          "the probe runs unconditionally again, so a plan that will never dispatch "
-          "still burns a throwaway one to prove a capability nothing uses")
+    check("Preflight declares a roster across every stage",
+          affirms_claim(roster, r"[Ss]weep \*\*every task in the plan[,*]"),
+          "Preflight no longer sweeps the plan for YES tasks, so routing and plugin "
+          "enablement have nothing to read")
+    probe_left = [w for w in ("throwaway", "DISPATCH-OK", "Probe the capability",
+                              "failed probe", "Dispatch works in this session")
+                  if w in roster or w in phase2_list]
+    check("Preflight carries no dispatch probe", bool(phase2_list) and not probe_left,
+          f"the retired Preflight dispatch probe is back: {probe_left}")
     check("Review: skip annotations are snapshotted at Preflight",
           affirms_claim(roster, r"Snapshot the `Review: skip` annotations"),
           "nothing pins the annotations to the run's base commit, so an executor can "
@@ -1143,11 +1221,6 @@ def main():
           "the gate's ledgers stay transcript-only while the skill recommends discarding "
           "that context — and the review ledger cannot be rebuilt from git")
 
-    check("an unavailable dispatch fails Preflight",
-          affirms_predicate(roster, r"dispatch is unavailable or disallowed",
-                            r"Preflight fails and you stop"),
-          "an unavailable dispatch no longer stops the run, so the executor substitutes "
-          "inline execution and the user never gets the decision")
 
     commit_rule = section(text, r"7\. \*\*Commit after each green task", r"### Step 3\.4")
     check("every per-task commit carries an executor trailer",
@@ -1167,11 +1240,16 @@ def main():
     # that exists in it — are fixed here rather than left to luck.
     gate_step = section(skill_only, r"### Step 3\.5 — Stage gate",
                         r"## Context resets at stage boundaries")
-    check("the gate reports dispatched-vs-inline with a reason",
-          affirms_claim(gate_step, r"dispatched-vs-inline counts")
-          and affirms_claim(gate_step, r"a reason for every inlined"),
-          "the gate stops counting dispatch, so a run can reach close-out with inlined "
-          "YES tasks and nobody noticing")
+    check("the gate reports dispatched-vs-inline counts",
+          affirms_claim(gate_step, r"dispatched-vs-inline counts"),
+          "the gate stops counting dispatch, so who ran each YES task leaves no record "
+          "in the gate report")
+    authorised_left = [w for w in ("inline (user authorised)", "deviation the user authorised",
+                                   "a reason for every inlined", "silent downgrade")
+                       if w in skill_only]
+    check("an inline YES task needs no authorisation",
+          not authorised_left and re.search(r"owes no reason", gate_step) is not None,
+          f"an inline YES task is still treated as a deviation to authorise: {authorised_left}")
     check("the gate report says who reviewed and which diff",
           affirms_claim(gate_step, r"the agent that ran it")
           and affirms_claim(gate_step, r"the diff it saw"),
@@ -1179,14 +1257,14 @@ def main():
           "and a passed one leave the same record")
 
     stops = section(text, r"## Stop conditions", r"## When to revisit")
-    check("an unperformable mandated dispatch or review is a Stop condition",
-          affirms(stops, r"mandated verification or dispatch cannot be performed"
-                         r"|mandated (dispatch|review) cannot be (run|performed)"),
-          "an unavailable dispatch or reviewer no longer stops the run")
-    check("inline substitution is refused as a resolution",
-          re.search(r"[Ss]ubstituting inline execution[^.]{0,80}not a documented "
-                    r"resolution", stops) is not None,
-          "the Stop entry does not refuse the substitution, so it reads as advice")
+    check("an unavailable review still stops the run",
+          affirms(stops, r"\*\*A mandated verification cannot be performed\*\*")
+          and affirms(stops, r"a review the gate requires, or the gate evaluator, cannot "
+                             r"be dispatched")
+          and re.search(r"Reviewing the work yourself in its place[^.]{0,80}not a "
+                        r"documented resolution", stops) is not None,
+          "an undispatchable reviewer or evaluator no longer stops the run, or the Stop "
+          "entry no longer refuses the self-review substitution")
 
     # Bound this to ONE file's opt-out block: reading trunk+references means a \Z end
     # anchor runs past the end of one file and swallows every later one — review-scope.md
@@ -1493,10 +1571,15 @@ def main():
           re.search(r"^- \*\*Dispatch:\*\* YES", _tmpl, re.M) is not None
           and re.search(r"^- \*\*Parallel:\*\*", _tmpl, re.M) is None,
           "the plan template writes the retired `Parallel:` spelling (or no field) again")
-    check("authoring: `Dispatch: YES` obligates a dispatch",
-          affirms_claim(flat(pp), r"YES obligates dispatch")
-          and re.search(r"Mark a task `Dispatch: YES`", pp) is not None,
-          "the authoring skill no longer defines the renamed field as an obligation")
+    check("authoring: Dispatch: YES marks a task safe to hand off",
+          # The template gloss pairs `YES` with the field value `NO`, which the negation
+          # screen would read as a "no": it is matched plainly; the prose rule is screened.
+          re.search(r"YES marks a task the executor may hand to a subagent", flat(pp))
+          and affirms_claim(flat(pp), r"says a task is safe to hand off")
+          and re.search(r"Mark a task `Dispatch: YES`", pp) is not None
+          and not re.search(r"obligates dispatch|directive to dispatch", pp),
+          "the authoring skill defines YES as an obligation again, so an author and the "
+          "executor read the same field two ways")
     check("executing: Step 3.2 reads the `Dispatch` field",
           re.search(r"Dispatch: YES", split) is not None,
           "Step 3.2 no longer names the field it splits on")
@@ -1527,11 +1610,18 @@ def main():
     #     a task, and a stage-level `Depends on:` that nothing parses lets a later stage
     #     close before an earlier stage's gate. Each is an exit status, and these pins
     #     keep the prose calling it.
-    check("close-out step 9 runs --dispatch-check as the reconciliation gate",
+    co = flat(closeout_report)
+    check("close-out reports dispatch and fails only a missing trailer",
           "--dispatch-check" in closeout_report
-          and affirms_claim(closeout_report, r"reconciled against Preflight's roster"),
-          "close-out reconciles dispatch by reading trailers again, so a rostered task "
-          "run inline without a reason reaches merge as a report line nobody acts on")
+          and affirms_claim(closeout_report, r"reconciled against Preflight's roster")
+          and affirms_claim(co, r"state its `dispatch:` line")
+          and re.search(r"Exit 2 → it names each rostered `Dispatch: YES` task whose "
+                        r"record is missing", co) is not None
+          and affirms_claim(co, r"amend the missing trailer")
+          and not re.search(r"user authorises the inline|re-dispatched|"
+                            r"inline \(user authorised\)", co),
+          "close-out either lost --dispatch-check's line, or still asks an authorisation "
+          "or a re-dispatch for an inline YES task instead of fixing a missing record")
     # The check opens Step 3.0, the first thing a stage does, ahead of its premise.
     step30 = section(SKILL.read_text(encoding="utf-8"),
                      r"### Step 3\.0 — Test the stage's premise", r"### Step 3\.1")

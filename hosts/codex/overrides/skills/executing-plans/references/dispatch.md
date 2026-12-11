@@ -1,7 +1,8 @@
 # Dispatch — running a plan's `Dispatch: YES` tasks
 
-The procedure `../SKILL.md` § Step 3.2 — Split by parallelism runs for every ready
-`Dispatch: YES` task: select, guard, brief, dispatch, collect, integrate. Which subagent
+The procedure `../SKILL.md` § Step 3.2 — Split by parallelism runs for every
+`Dispatch: YES` task the executor chose to dispatch: select, guard, brief, dispatch,
+collect, integrate. Which subagent
 type and stack skill a task gets is `stack-routing.md`'s to say.
 
 > On Codex, `<planning-plugin>` is this plugin's installed folder: the folder that holds `skills/` and `.codex-plugin/`. In a shell command use its absolute path, quoted.
@@ -22,26 +23,25 @@ Refuse to dispatch unless all are true:
 
 If any precondition fails, stop and report which one — do not relax them on your own.
 
-**These five preconditions are the whole check.** Satisfying them means dispatch — not a
-pause to confirm with the user first. A plan's `Dispatch: YES` is a direct order, approved
-when the plan was approved. The only legitimate halts are a precondition that genuinely
-fails, a routed role that is not installed, or dispatch
-that is mechanically unavailable or disallowed in this session — a Stop condition
-(`../SKILL.md` § Stop conditions), reported as such rather than resolved by quietly
-inlining the work. "I wasn't sure whether to fan out" is not one.
+**These five preconditions are the whole check.** Satisfying them means the dispatch you
+chose goes ahead — not a pause to confirm with the user first. The only legitimate halts
+are a precondition that genuinely fails, or a routed role that is not installed. A spawn
+that is mechanically unavailable or disallowed in this session sends the task inline under
+`Executor: inline (dispatch failed)`, the reason in its commit body (`../SKILL.md` § Step
+3.2). "I wasn't sure whether to fan out" is not a halt.
 
 ## Select
 
 From the current stage, take the tasks with `Dispatch: YES` whose every `Depends on` is
-green and that have not already been dispatched or completed. Call this set **S**. A lone
-ready task is **still dispatched**: |S| = 1 runs as a single dispatch, never inline.
-Having nothing to run alongside it is a fact about *concurrency*, while `Dispatch: YES` is
-a *delegation* directive (`../../planning-projects/SKILL.md` § Stage structure). Only
-|S| = 0 leaves nothing to do.
+green and that have not already been dispatched or completed. Call this set **S**. Two or
+more ready together are dispatched. A lone ready task (|S| = 1) runs inline unless its work would
+crowd this session's context (a wide sweep, long tool output); then it is dispatched as a
+single task. `Dispatch: YES` says the task is safe to hand off; the executor decides
+whether it is (`../SKILL.md` § Step 3.2). Only |S| = 0 leaves nothing to do.
 
-**On Codex a dispatch has two declared shapes, and neither is a hand-back.** If
+**On Codex a dispatched task has two declared shapes.** If
 `stack-routing.md` names an agent for the task, spawn it. If the table routes the task
-*inline*, the dispatch is satisfied by **table-routed inline execution** in this session,
+*inline*, it runs as **table-routed inline execution** in this session,
 on the same brief and the same Red-Green rules. That is a routing outcome the table fixed,
 not an executor judgment call, and it is recorded as one (§ Dispatch,
 § Collect and integrate).
@@ -50,8 +50,8 @@ not an executor judgment call, and it is recorded as one (§ Dispatch,
 
 For every pair in S, compare the file paths each task will modify. If the paths overlap,
 remove one from S (keep the task with the higher `Blocks` count, since it unblocks more).
-The removed task is **dispatched on its own after this batch returns** (to its routed agent, or
-table-routed inline where the table names none): the conflict decided *when*, not *whether*.
+The removed task runs after this batch returns — dispatched on its own (to its routed agent,
+or table-routed inline where the table names none), or inline: the conflict decides *when*.
 
 Guard **shared resources** the same way: the same schema migration, the same CI config
 section, the same feature flag are conflicts even when the literal paths differ. Log which
@@ -156,8 +156,8 @@ absolute: approving a plan whose execution model names this dispatch point *was*
 cannot spawn another (`max_depth` 1), so this session owns every dispatch round.
 
 Take each task's route, and the stack skill it loads first, from `stack-routing.md` — read
-it before dispatch; don't reinvent the mapping. The table decides *how* a `Dispatch: YES`
-task is dispatched, never *whether*:
+it before dispatch; don't reinvent the mapping. The table decides *how* a dispatched
+`Dispatch: YES` task runs, never *whether* the task may run:
 
 | Table says | What you do | Trailer on the task's commit |
 |---|---|---|
@@ -169,8 +169,9 @@ Neither shape may borrow `Executor: inline (dispatch failed)`: that shape means 
 mechanism was unavailable, and a table-routed inline is the mechanism working as routed.
 
 **When the routed role is not installed** (no `planning-<agent>.toml` under `$CODEX_HOME/agents`, `~/.codex/agents` when `CODEX_HOME` is unset; `python3 <planning-plugin>/scripts/install-agents.py --install` writes the missing ones), it cannot
-be spawned: that is dispatch unavailable — a Stop condition, never an inline run on your
-own authority.
+be spawned: the task runs inline under `Executor: inline (dispatch failed)`, the commit body
+naming the missing role. Only a missing `planning:code-reviewer` stops the run — a mandated
+review cannot run without it (`../SKILL.md` § Stop conditions).
 
 ## Collect and integrate
 
@@ -193,7 +194,7 @@ For each ESCALATE task:
 Count a round in **three** terms on this host — dispatched to an agent, table-routed
 inline, escalated — plus green (`3 dispatched, 2 table-routed inline, 0 escalated; 5
 green`). Folding the table-routed inlines into the dispatched count overstates delegation;
-folding them into a deviation count invents a failure that did not happen.
+counting them as plain inline loses the route the table chose.
 
 ## Merge check
 

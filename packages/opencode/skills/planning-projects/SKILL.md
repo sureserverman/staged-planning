@@ -275,7 +275,6 @@ Verify each of these and report the result:
 - [ ] **Environment**: The dev environment can build the project and run the test suite
 - [ ] **Baseline**: Existing tests pass before any changes begin (don't build on a broken foundation)
 - [ ] **Review scope**: the tier this plan's cumulative diff warrants — `none` / `light` / `standard` / `high` — stated with its reason, and declared once from the plan's **cumulative** diff rather than per task. Undeclared means `standard`; touching a risk-listed area sets `high` regardless of size. **A `high` declaration names the risk-listed tasks it binds** (`review-scope: high — tasks 1.1, 1.3 (schema migration)`), because Tier-1 attaches to the **risk-listed task**, not the plan — an unnamed `high` conservatively binds every task (`../executing-plans/references/review-scope.md`)
-- [ ] **Dispatch probe**: A throwaway subagent returns a fixed string — dispatch works in this session (skipped on an empty roster, or below tier `standard`)
 - [ ] **Dispatch roster**: Every `Dispatch: YES` task in the plan is listed with the subagent type it routes to (`../executing-plans/references/stack-routing.md`), or `0 tasks` when there are none. It must cover **every stage, not the first** — a partial roster is the instance-shaped check this skill rejects everywhere else
 - [ ] **Test-scope commands**: for a project whose full test suite is expensive (`references/test-scope-tiers.md`), the plan's stage-scope and plan-scope commands are declared here in Preflight, so executors run known-good invocations instead of improvising scope mid-execution
 
@@ -284,7 +283,7 @@ If any preflight check fails, stop. Fix it or flag it to the user before proceed
 Do not plan what execution's Preflight already does: it bootstraps a missing git repo itself
 (`../executing-plans/SKILL.md` § Git bootstrap), so no task runs `git init`.
 
-The dispatch checks are the *executor's* rules; the author's job is to carry them into the plan's Preflight so a run cannot skip them by never being asked. The reasoning lives at `../executing-plans/SKILL.md` § Dispatch roster and capability probe and is deliberately not repeated here.
+The dispatch checks are the *executor's* rules; the author's job is to carry them into the plan's Preflight so a run cannot skip them by never being asked. The reasoning lives at `../executing-plans/SKILL.md` § Dispatch roster and is deliberately not repeated here.
 
 ---
 
@@ -323,8 +322,8 @@ Stage N: [Name]
     Task N.1: [description]
       Depends on: [prior task(s) or "none"]
       Blocks:     [task(s) that wait on this one, or "none"]
-      Dispatch:   YES | NO  (an instruction to the executor — YES obligates dispatch to a
-                  subagent; it is not a note about whether a sibling task runs alongside it)
+      Dispatch:   YES | NO  (YES marks a task the executor may hand to a subagent; NO
+                  keeps it in the main session)
       Scope:      [the SET this task changes — omit when it changes exactly one thing,
                   unless Dispatch is YES]
       Test:       [concrete pass/fail criterion]
@@ -355,7 +354,7 @@ Each task carries `Status`, `Depends on`, `Blocks`, `Dispatch`, `Test:` and
 `Red-Green max cycles:`; a task sweeping a set also carries `Scope:`, and each stage carries
 `Risk:` and `Rollback:`. These rules are load-bearing enough to state here rather than defer:
 
-- **`Dispatch: YES` is a directive to dispatch**, not a description of what happened.
+- **`Dispatch: YES` says a task is safe to hand off**; the executor decides whether it is.
 - **`Scope:` is only as good as the sweep behind it** — a truncated authoring command is a
   documented way for one to arrive short, and a gate failure then repairs an instance while
   its siblings survive.
@@ -566,7 +565,8 @@ sweep that proves it).
 ## Phase 5 — Dispatch
 
 Mark a task `Dispatch: YES` when its `Depends on` are satisfiable independently and it
-shares no file with a sibling. The dispatch procedure belongs to
+shares no file with a sibling: `YES` says the task is safe to hand off, and the executor
+decides whether it is. The dispatch procedure belongs to
 `../executing-plans/references/dispatch.md` and `executing-plans` Step 3.2; what the *plan*
 owes them is accurate `Depends on` / `Blocks` / `Dispatch` fields and a file-conflict-free set.
 `python3 scripts/validate-dispatch.py <plan>` checks exactly that before presenting: it fails a

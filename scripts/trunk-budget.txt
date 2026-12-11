@@ -83,7 +83,8 @@
 # Raised 58858 -> 59186 (2.6.0): Step 3.5's Tier-2 paragraph says an Important fix closes on its fix-scope run and only a Critical fix re-dispatches the reviewer, over the fix diff (stage-gate.md § Independent evaluator for non-command checks); its decisions-conformance paragraph says the executor reads it itself and dispatches no agent (review-scope.md § Conformance lines do not fund an evaluator). Both rules sat only in references: the 2026-11-30 audit of about 140 sessions counted 13 fix-diff re-reviews after Important-only findings and 18 dispatches to read conformance.
 # Raised 59186 -> 59393 (2.7.0): the final gate's line and the close-out phase's line say a master's last sub-plan defers its plan-scope pass to the master close-out, which runs it after the bumps (close-out.md step 1). The final gate reads this line before close-out.md is opened, so a pointer there arrives after the pass has run (Stage 2 Tier-2 review, 2.7.0).
 # Raised 59393 -> 59463 (2.7.0): the record-audit line says to pass one more `--repo` per further repository the stage's tasks commit in. The gate runs the command as written here, so a stage committing in two repositories reads as a bulk flip unless this line names the second.
-core/skills/executing-plans/SKILL.md 59463
+# Lowered 59463 -> 58530 (3.0.0): the executor decides whether a `Dispatch: YES` task goes to a subagent; the Preflight dispatch probe, the inline-is-a-deviation paragraph, the `inline (user authorised)` trailer and the per-task reason in the gate report are gone, and the Stop condition names only an undispatchable review or evaluator.
+core/skills/executing-plans/SKILL.md 58530
 
 # planning-projects.
 # planning-projects is read once per plan and almost every section fires on that
@@ -140,7 +141,8 @@ core/skills/executing-plans/SKILL.md 59463
 #   `*(needs: …)*` note; it binds as each stage's Outcomes are written, and the checklist and
 #   catalog cite § Phase 2 for it (Stage 3 demo: no trunk stated it).
 # Raised 40309 -> 40440 (2.7.0): the regressions bullet says a master's last sub-plan's final gate stays at stage-scope, because the master close-out runs the full pass after the bumps; the planner writes that gate from this line (Stage 2 Tier-2 review, 2.7.0).
-core/skills/planning-projects/SKILL.md 40440
+# Lowered 40440 -> 40294 (3.0.0): the Dispatch probe item goes; `Dispatch: YES` marks a task safe to hand off, the executor decides.
+core/skills/planning-projects/SKILL.md 40294
 
 # honest-gates.
 # Its rules are WRITE-TIME disciplines: each has to be in front of whoever is writing
@@ -249,7 +251,8 @@ hosts/codex/overrides/skills/architecting-projects/SKILL.md 13632
 # Raised 68432 -> 68760 (2.6.0): as core/skills/executing-plans/SKILL.md.
 # Raised 68760 -> 68967 (2.7.0): as core/skills/executing-plans/SKILL.md.
 # Raised 68967 -> 69037 (2.7.0): as core/skills/executing-plans/SKILL.md.
-hosts/codex/overrides/skills/executing-plans/SKILL.md 69037
+# Lowered 69037 -> 67854 (3.0.0): as core/skills/executing-plans/SKILL.md; the reviewer-installed check stays at Preflight without the probe.
+hosts/codex/overrides/skills/executing-plans/SKILL.md 67850    # 2026-12-11: the footer bar is an opt-in (Stage 4 gate round 1)
 
 # Cursor and OpenCode overrides: whole-file host versions of core trunks, shipped in
 # those builds. Each ceiling is the trunk's measured size; the same ratchet applies.
@@ -289,7 +292,8 @@ hosts/cursor/overrides/skills/brainstorming/SKILL.md 5824
 # Raised 71535 -> 71863 (2.6.0): as core/skills/executing-plans/SKILL.md.
 # Raised 71863 -> 72070 (2.7.0): as core/skills/executing-plans/SKILL.md.
 # Raised 72070 -> 72140 (2.7.0): as core/skills/executing-plans/SKILL.md.
-hosts/cursor/overrides/skills/executing-plans/SKILL.md 72140
+# Lowered 72140 -> 71208 (3.0.0): as core/skills/executing-plans/SKILL.md.
+hosts/cursor/overrides/skills/executing-plans/SKILL.md 71208
 hosts/cursor/overrides/skills/honest-gates/SKILL.md 15437
 # Lowered 39953 -> 39952 (1.0.3): "nine" Light items became "ten", as core.
 # Lowered 39952 -> 39944 (1.0.5): the Light list grew to eleven items; its pointer line was tightened.
@@ -302,7 +306,8 @@ hosts/cursor/overrides/skills/honest-gates/SKILL.md 15437
 # Raised 40334 -> 40680 (2.4.0): the checklist's sixth item (--authoring) and the dry-run.md map row, as core.
 # Raised 40680 -> 40822 (2.4.0): Phase 2's needs: note, as core.
 # Raised 40822 -> 40953 (2.7.0): as core/skills/planning-projects/SKILL.md.
-hosts/cursor/overrides/skills/planning-projects/SKILL.md 40953
+# Lowered 40953 -> 40807 (3.0.0): as core/skills/planning-projects/SKILL.md.
+hosts/cursor/overrides/skills/planning-projects/SKILL.md 40807
 # Lowered 14437 -> 14275 (1.2.0): as core/skills/project-maturity/SKILL.md.
 # Raised 14275 -> 14377 (1.2.0): as core/skills/project-maturity/SKILL.md.
 # Raised 14377 -> 14569 (2.7.0): as core/skills/project-maturity/SKILL.md.
@@ -338,4 +343,6 @@ hosts/opencode/overrides/skills/architecting-projects/SKILL.md 13492
 # Raised 65691 -> 66019 (2.6.0): as core/skills/executing-plans/SKILL.md.
 # Raised 66019 -> 66226 (2.7.0): as core/skills/executing-plans/SKILL.md.
 # Raised 66226 -> 66296 (2.7.0): as core/skills/executing-plans/SKILL.md.
-hosts/opencode/overrides/skills/executing-plans/SKILL.md 66296
+# Lowered 66296 -> 65154 (3.0.0): as core/skills/executing-plans/SKILL.md; the `task`-permission note stays, about any dispatch.
+# Raised 65154 -> 65200 (3.0.0): a missing task agent sends its task inline instead of stopping, as on Codex (Stage 2 gate review).
+hosts/opencode/overrides/skills/executing-plans/SKILL.md 65189    # 2026-12-11: the bar paragraph now says OpenCode draws it (Task 4.6, Stage 4 gate round 1)

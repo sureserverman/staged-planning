@@ -6,8 +6,9 @@
 PROSE contract, not behavior. The dispatch procedure is a reference of executing-plans,
 not a skill of its own. What it pins:
 
-  1. Kept in `references/dispatch.md`: the five preconditions; the lone-task rule (a set
-     of one is still dispatched); the file and shared-resource guard; the brief template
+  1. Kept in `references/dispatch.md`: the five preconditions; the lone-task rule (since
+     3.0.0 a set of one runs inline unless it would crowd the context); the file and
+     shared-resource guard; the brief template
      with its decisions block, its prove-claim step and its dispatched trailer line; the
      main-session re-run of each green task's test; the trailer check; the merge check.
   2. Gone from it: the common-mistakes table, the when-not-to-use list and any Sources
@@ -133,11 +134,13 @@ def _check_reference(path, max_bytes, fork):
     ]:
         check(name, has(pre, pat), "not in § Preconditions")
 
-    check("lone-task rule: |S| = 1 is still dispatched",
-          has(text, r"\|S\| = 1") and has(text, r"still dispatched"),
-          "the `|S| = 1` rule or its `still dispatched` wording is gone")
-    check("file guard: an overlapping task is dispatched on its own afterwards",
-          has(text, r"paths overlap") and has(text, r"dispatched on its own after"),
+    lone = " ".join(section(text, "Select").split())
+    check("a lone ready YES task may run inline",
+          has(lone, r"\|S\| = 1\) runs inline unless its work would crowd")
+          and not re.search(r"still dispatched|never inline", lone),
+          "the `|S| = 1` rule is gone, or § Select still obliges a lone task to be dispatched")
+    check("file guard: an overlapping task runs after the batch returns",
+          has(text, r"paths overlap") and has(text, r"runs after this batch returns"),
           "the overlap rule is gone")
     check("shared-resource guard", has(text, r"shared resources"),
           "no `shared resources` guard")
