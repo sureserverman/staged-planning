@@ -68,8 +68,15 @@ def config_path():
     return Path(os.path.realpath(p)) if p.is_symlink() else p
 
 
+TOML_ESCAPES = {"\\": "\\\\", '"': '\\"', "\b": "\\b", "\t": "\\t", "\n": "\\n",
+                "\f": "\\f", "\r": "\\r"}
+
+
 def toml_str(s):
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    """A TOML basic string. TOML allows no control character in one, and the command
+    borrowed from statusline-install.py holds a tab and a newline."""
+    return '"' + "".join(TOML_ESCAPES.get(c) or (f"\\u{ord(c):04X}" if ord(c) < 0x20
+                                              or ord(c) == 0x7F else c) for c in s) + '"'
 
 
 def resolve_command():
@@ -245,6 +252,13 @@ def cmd_install(force):
         saved.write_text(json.dumps({"config": str(path), "existed": existed,
                                      "section": section, "added": added}, indent=2) + "\n",
                          encoding="utf-8")
+    if tomllib is not None:
+        try:
+            row = tomllib.loads(new)["ui"]["status_line"]
+        except (tomllib.TOMLDecodeError, KeyError, TypeError) as e:
+            die(f"the edited file would not be valid TOML ({e}); nothing was changed")
+        if row.get("command") != values["command"] or row.get("type") != values["type"]:
+            die("the edited file would not read back the row as written; nothing was changed")
     write_atomic(path, new)
     if note:
         print(note)

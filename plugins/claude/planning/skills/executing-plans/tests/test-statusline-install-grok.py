@@ -152,6 +152,31 @@ def main():
                              capture_output=True, text=True, timeout=30).stdout.strip()
         check("the row draws the newest installed copy",
               out == "CHAIN-2.10.0", f"drew {out!r} from {row.get('command')!r} {r.stderr}")
+
+        # 7. Run from a Claude plugin cache, the row reuses statusline-install.py's
+        #    command, which holds a tab and a newline: the file must still be TOML.
+        h = tmp / "claude-cache"
+        cache = h / "plugins" / "cache" / "staged-planning" / "planning"
+        for ver in ("2.9.0", "2.10.0"):
+            sd = cache / ver / "skills" / "executing-plans" / "scripts"
+            sd.mkdir(parents=True)
+            shutil.copy(INSTALLER, sd / INSTALLER.name)
+            shutil.copy(INSTALLER.parent / "statusline-install.py", sd / "statusline-install.py")
+            (sd / "statusline-chain.sh").write_text(f"#!/bin/bash\necho CHAIN-{ver}\n")
+        r = run(h, "--install", installer=cache / "2.9.0" / "skills" / "executing-plans"
+                / "scripts" / INSTALLER.name)
+        try:
+            row = row_command(h / "config.toml") if r.returncode == 0 else {}
+        except Exception as e:  # noqa: BLE001 — an unparseable file is the failure
+            row = {"error": str(e)}
+        out = subprocess.run(["sh", "-c", row.get("command", "false")], input="{}",
+                             capture_output=True, text=True, timeout=30).stdout.strip()
+        check("run from a Claude plugin cache, the file is TOML and the row draws the newest",
+              out == "CHAIN-2.10.0", f"exit {r.returncode}, row {row!r}, drew {out!r} {r.stderr}")
+        st = run(h, "--status")
+        check("--status reads the file it just wrote",
+              st.returncode == 0 and "wired to the plan bar: yes" in st.stdout,
+              f"exit {st.returncode}: {st.stdout}{st.stderr}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

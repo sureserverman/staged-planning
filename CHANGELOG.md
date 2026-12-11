@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.1 — 2026-12-11
+
+- **The Grok progress-bar installer writes a `config.toml` Grok can read.** Run from a
+  Claude Code plugin cache, the route `/planning:statusline grok` takes, it wrote the
+  row's command with a raw tab and newline, which TOML forbids in a string. Grok could
+  not read its config, and `--status` then refused the file. Every control character is
+  now escaped, and the installer reads the edited file back and changes nothing if it
+  would not parse.
+
 ## 3.0.0 — 2026-12-11
 
 - **`Dispatch: YES` marks a task safe to hand to a subagent; the executor decides whether
