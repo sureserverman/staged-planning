@@ -57,6 +57,8 @@ Grok draws one status row under its prompt from `[ui.status_line]` in its own
 | `grok remove` | `python3 "${CLAUDE_PLUGIN_ROOT}/skills/executing-plans/scripts/statusline-install-grok.py" --remove` |
 
 It edits `$GROK_HOME/config.toml` (else `~/.grok/config.toml`) and nothing else in it.
+It also sets `refresh_interval = 5` when the row has none, because Grok otherwise redraws
+the row only on its own session's events and an idle session would not follow a plan.
 An existing command row is kept and the bar is drawn on the line under it. A `builtin`
 row is refused, because a command row would replace it: say so and ask before passing
 `--force`. Grok reads the row at startup, so the user restarts it. Installed into Grok

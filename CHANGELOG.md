@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.0.2 — 2026-12-11
+
+- **Grok's progress bar keeps up while the session is idle.** Grok redraws a command row
+  only on its own session's events, so a plan another agent advanced did not move the
+  bar until something happened in Grok. The installer now sets `refresh_interval = 5`
+  in `[ui.status_line]`, unless the row already sets an interval, which it keeps.
+  `--remove` takes the line back with the rest of the row.
+
 ## 3.0.1 — 2026-12-11
 
 - **The Grok progress-bar installer writes a `config.toml` Grok can read.** Run from a

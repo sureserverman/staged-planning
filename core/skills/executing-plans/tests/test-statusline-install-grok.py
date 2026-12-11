@@ -66,6 +66,20 @@ def main():
               f"exit {r.returncode}/{r2.returncode}/{r3.returncode}, rows {row!r} {row2!r}, "
               f"{r.stderr}{r2.stderr}{r3.stderr}")
 
+        # 1a. The row re-runs on a timer, so an idle session's bar follows a plan
+        #     another agent advances; an interval the user set is kept.
+        h4 = tmp / "own-interval"
+        h4.mkdir()
+        (h4 / "config.toml").write_text('[ui.status_line]\ntype = "disabled"\nrefresh_interval = 30\n')
+        r4 = run(h4, "--install")
+        row4 = row_command(h4 / "config.toml") if r4.returncode == 0 else {}
+        again = run(h, "--install")
+        check("the row refreshes every 5 s unless the user set an interval",
+              row.get("refresh_interval") == 5 and row2.get("refresh_interval") == 5
+              and row4.get("refresh_interval") == 30 and row4.get("type") == "command"
+              and "nothing to do" in again.stdout,
+              f"rows {row!r} {row2!r} {row4!r}, re-install {again.stdout!r} {r4.stderr}{again.stderr}")
+
         # 2. A command row this script did not write is kept as the base.
         h = tmp / "foreign"
         h.mkdir()
@@ -130,7 +144,7 @@ def main():
         r = run(h, "--install")
         after = (h / "config.toml").read_text()
         strip = lambda s: [l for l in s.splitlines(keepends=True)
-                           if not l.startswith(("type = ", "command = "))]
+                           if not l.startswith(("type = ", "command = ", "refresh_interval = "))]
         check("other keys and comments survive byte for byte",
               r.returncode == 0 and strip(after) == strip(text) and after != text,
               f"exit {r.returncode}, {r.stderr}\n--- before\n{text}--- after\n{after}")

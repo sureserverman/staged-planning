@@ -16,7 +16,10 @@ CLI:
                                              or a command row that draws the bar itself
 
 The config is $GROK_HOME/config.toml, else ~/.grok/config.toml; a symlink is followed.
-Only the `[ui.status_line]` table's `type` and `command` lines change: every other key,
+Only the `[ui.status_line]` table's `type` and `command` lines change, plus a
+`refresh_interval` of 5 s when the table sets none (Grok otherwise redraws the row only
+on its own session's events, so an idle session's bar would not follow a plan another
+agent advances). Every other key,
 comment and blank line in the file stays byte for byte. What the table held before is
 saved beside the config (planning-statusline-saved.json) so --remove can restore it.
 
@@ -49,7 +52,10 @@ SAVED_NAME = "planning-statusline-saved.json"
 BASE_NAME = "planning-statusline-base.sh"
 HEADER_RE = re.compile(r"^\s*\[\s*ui\s*\.\s*status_line\s*\]\s*(#.*)?$")
 TABLE_RE = re.compile(r"^\s*\[")
-KEY_RE = {k: re.compile(r"^\s*%s\s*=" % k) for k in ("type", "command")}
+KEY_RE = {k: re.compile(r"^\s*%s\s*=" % k) for k in ("type", "command", "refresh_interval")}
+# Grok re-runs a command row only when its own session changes; this timer lets an idle
+# session's bar follow a plan another agent advances. Each run takes about 0.3 s.
+REFRESH_S = 5
 DISABLED = {"disabled", "off", "none", "hidden"}
 
 
@@ -148,11 +154,15 @@ def is_ours(row):
     return "statusline-chain.sh" in str(row.get("command", ""))
 
 
+def toml_value(v):
+    return str(v) if isinstance(v, int) else toml_str(v)
+
+
 def set_keys(lines, start, end, values):
-    """Replace or add `type` and `command` inside the table, leaving every other line."""
+    """Replace or add the keys in `values` inside the table, leaving every other line."""
     out = list(lines)
-    for key in ("command", "type"):
-        new = f"{key} = {toml_str(values[key])}\n"
+    for key in reversed(list(values)):
+        new = f"{key} = {toml_value(values[key])}\n"
         idx = next((i for i in range(start + 1, end) if KEY_RE[key].match(out[i])), None)
         if idx is None:
             out.insert(start + 1, new)
@@ -228,6 +238,8 @@ def cmd_install(force):
         die(f"the status row has a type this script does not know ({kind}); nothing was changed")
 
     values = {"type": "command", "command": prefix + command}
+    if "refresh_interval" not in row:
+        values["refresh_interval"] = REFRESH_S
     lines = text.splitlines(keepends=True)
     added = {"newline": False, "blank": False}
     if start is None:
@@ -237,8 +249,7 @@ def cmd_install(force):
         if lines and lines[-1].strip():
             lines.append("\n")
             added["blank"] = True
-        lines += ["[ui.status_line]\n", f"type = {toml_str(values['type'])}\n",
-                  f"command = {toml_str(values['command'])}\n"]
+        lines += ["[ui.status_line]\n"] + [f"{k} = {toml_value(v)}\n" for k, v in values.items()]
     else:
         lines = set_keys(lines, start, end, values)
     new = "".join(lines)
@@ -257,7 +268,7 @@ def cmd_install(force):
             row = tomllib.loads(new)["ui"]["status_line"]
         except (tomllib.TOMLDecodeError, KeyError, TypeError) as e:
             die(f"the edited file would not be valid TOML ({e}); nothing was changed")
-        if row.get("command") != values["command"] or row.get("type") != values["type"]:
+        if any(row.get(k) != v for k, v in values.items()):
             die("the edited file would not read back the row as written; nothing was changed")
     write_atomic(path, new)
     if note:
