@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.1.0 — 2026-12-12
+
+- **Codex keeps its own status line above the plan bar.** Picking **Plan progress** in
+  `/statusline` used to replace the whole footer with the bar. The provider now draws the
+  items in your `tui.status_line` first, in the words and colour slots Codex uses
+  (measured on codex-cli 0.177.3), then one bar per plan under them. With no plan in
+  flight the footer shows just your items. `task-progress` is left out: Codex does not
+  send its task list to a provider. Path and rate-limit colours can be a shade off
+  Codex's own.
+
 ## 3.0.2 — 2026-12-11
 
 - **Grok's progress bar keeps up while the session is idle.** Grok redraws a command row

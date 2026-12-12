@@ -119,7 +119,7 @@ features:
     status: native
   - id: statusline
     status: equivalent
-    note: 'experimental: the plugin''s MCP server scripts/statusline-provider.py draws the bar in Codex''s footer once the user runs `codex features enable tui_extensions_statusline` ("Custom status line") and picks the provider Plan progress in /statusline; it needs codex-cli 0.177.1 or later'
+    note: 'experimental: the plugin''s MCP server scripts/statusline-provider.py draws the bar in Codex''s footer once the user runs `codex features enable tui_extensions_statusline` ("Custom status line") and picks the provider Plan progress in /statusline; the footer keeps the user''s status-line items above the bar, all but task-progress; it needs codex-cli 0.177.1 or later'
   - id: band-pane-mod
     status: absent
     note: 'no band or plan pane: they are a Claude Code mod, and Codex has no such surface'

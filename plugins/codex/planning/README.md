@@ -78,7 +78,10 @@ unreachable records home stops the skill and creates nothing. Plans go to
 
 The progress bar is an experimental footer provider: run
 `codex features enable tui_extensions_statusline`, then pick **Plan progress** in
-`/statusline` (codex-cli 0.177.1 or later). There is no band or plan pane and no slash
+`/statusline` (codex-cli 0.177.1 or later). A provider replaces Codex's own status line,
+so this one draws your `tui.status_line` items first, in Codex's words, and puts one bar
+per plan under them. `task-progress` is the one item it cannot draw: Codex does not send
+its task list. There is no band or plan pane and no slash
 command: Codex has no surface for a plugin's panes. A design handoff
 is read from a local export only. Context use is read from Codex's session rollout. The
 repository's `docs/host-matrix.md` lists every feature's status on each host.

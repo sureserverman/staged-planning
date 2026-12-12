@@ -5,7 +5,9 @@ plugin's status-line provider draws it in the footer: `scripts/statusline-provid
 MCP server that answers through the same `plan-progress.py` renderer every host ships, so a
 run started in any agent shows here. It is **experimental** and off until the user turns it
 on, once: `codex features enable tui_extensions_statusline`, then `/statusline` → **Plan
-progress**. It needs codex-cli 0.177.1 or later; an older one shows a line saying so. The
+progress**. It needs codex-cli 0.177.1 or later; an older one shows a line saying so. A
+provider takes the whole footer, so this one draws the user's `tui.status_line` items
+first, as Codex would, and the plan rows under them. The
 core plugin's status-line installer, its chain script and the Claude Code band have no Codex
 surface, and nothing here runs them. The file is written at every transition whether or not
 the footer shows it, because the Stop hook, the gate checks and the next session read it to
@@ -110,8 +112,9 @@ tool is off by default; turning it on is the user's choice, in their Codex confi
 enabled = true
 ```
 
-and the count shows only when `task-progress` is also in their `tui.status_line` list. This
-plugin never writes that config.
+and the count shows only when `task-progress` is also in their `tui.status_line` list and
+no status-line provider is selected: a provider is not sent the task list, so the Plan
+progress footer leaves the item out. This plugin never writes that config.
 - **When `update_plan` is in this session's tool list**, call it at every transition this file
   records — task start, task green, gate open, gate green, close-out — with the current
   stage's tasks as its steps: `in_progress` on the task being executed, `completed` on each
