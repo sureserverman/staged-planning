@@ -136,6 +136,20 @@ class Destinations(unittest.TestCase):
             '- deviation: none\n- dispatch: 0 of 1\n'))
         self.assertEqual(self.resolve(boundary=True)['root'], str(self.b))
 
+    def test_bulleted_handoff_note_under_a_master_entry_is_done(self):
+        self.master.write_text(self.master.read_text().replace('- [x] integration\n',
+            '- [x] integration\n\n**Sub-plan 1 handoff (2026-01-01):**\n'
+            '- closed with Completed\n  - nested detail\n'))
+        self.assertEqual(self.resolve(boundary=True)['root'], str(self.b))
+
+    def test_open_gate_item_after_a_master_note_still_counts(self):
+        good = self.master.read_text()
+        for late in ('- [ ] late check', '* [ ] late', '- [!] bad'):
+            self.master.write_text(good.replace('- [x] integration\n',
+                '- [x] integration\n**Sub-plan 1 handoff:**\n- a note\n' + late + '\n'))
+            self.refused('pending-master-gate', lambda: self.resolve(boundary=True))
+        self.master.write_text(good)
+
     def test_blank_line_inside_gate_keeps_reading(self):
         p = self.plans[0]
         p.write_text(p.read_text().replace('- [x] synthetic check\n',

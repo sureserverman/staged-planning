@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.1.1 — 2026-12-14
+
+- **A master plan's handoff note no longer blocks the next sub-plan.** A closed register
+  entry with a bulleted handoff note under its `**Gate:**` list read as an unfinished
+  gate, so `handoff-envelope.py ready --sub-plan-boundary` refused `pending-master-gate`
+  and the next sub-plan had to be resumed by hand. A master entry's gate list now ends
+  at the first unindented line that is not a bullet, as a stage gate's already did. An
+  open or malformed check after the note still holds the gate.
+
 ## 3.1.0 — 2026-12-12
 
 - **Codex keeps its own status line above the plan bar.** Picking **Plan progress** in

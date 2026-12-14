@@ -157,8 +157,8 @@ def master_path(plan, text):
 
 
 def gates_done(text, master=False):
-    """A stage gate's checklist ends at the first unindented line that is not a bullet
-    (a `**Stage N handoff:**` lead-in, a paragraph). Inside it every bullet must be a gate
+    """A gate's checklist, a stage's or a master entry's, ends at the first unindented line
+    that is not a bullet (a `**Stage N handoff:**` lead-in, a paragraph). Inside it every bullet must be a gate
     item; after it only note bullets may follow, and a gate item there still counts."""
     active, listing, groups = False, False, []
     for line in visible_lines(text):
@@ -183,7 +183,7 @@ def gates_done(text, master=False):
                     return False
                 continue
             groups[-1].append(PARSER.gate_item_state(m[1]))
-        elif not master and line.strip() and not line[0].isspace():
+        elif line.strip() and not line[0].isspace():
             listing = False
     return bool(groups) and all(g and all(s == 'done' for s in g) for g in groups)
 
