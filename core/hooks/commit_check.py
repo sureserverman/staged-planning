@@ -588,7 +588,7 @@ def _judge(repo, pcc, committed, git, head, marker):
     more = f"\n  (+{len(missing) - 20} more)" if len(missing) > 20 else ""
     refuse(
         f"{len(missing)} proof record(s) or stage report(s) missing or stale in the commit(s) just "
-        f"made:\n{shown}{more}\n\n"
+        f"made, judged by the plan in flight, {plan_path.name}:\n{shown}{more}\n\n"
         "Fix this before any other work, and do not push. A task the plan marks `Proof: required` "
         "must prove its first claim and every claim that names its break (red if …). Run "
         "prove-claim.py claim for each on the committed code (a claim no repo patch can break: "
@@ -596,7 +596,8 @@ def _judge(repo, pcc, committed, git, head, marker):
         "new commit is enough, no history needs rewriting. A record that is present is validated "
         "whether or not it is owed: one proven before the last code change is stale, so re-prove "
         "it. If the commit's subject names a task or stage it does not belong to, amend the "
-        "subject, unless it is pushed." + ("\n" + "\n".join(notes) if notes else "")
+        "subject, unless it is pushed. If that plan is no longer being run, tell the user: its "
+        "state in .claude/plan-progress.json is left over." + ("\n" + "\n".join(notes) if notes else "")
     )
 
 

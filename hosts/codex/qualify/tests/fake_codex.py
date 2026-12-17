@@ -29,8 +29,8 @@ HOME = Path(os.environ["CODEX_HOME"])
 STATE = HOME / "fake-state.json"
 CONFIG = HOME / "config.toml"
 MUTATE = os.environ.get("FAKE_CODEX_MUTATE", "")
-EVENTS = {"Stop": "stop", "PreToolUse": "preToolUse", "SubagentStart": "subagentStart",
-          "SubagentStop": "subagentStop"}
+EVENTS = {"Stop": "stop", "PreToolUse": "preToolUse", "PostToolUse": "postToolUse",
+          "SubagentStart": "subagentStart", "SubagentStop": "subagentStop"}
 
 
 def load():

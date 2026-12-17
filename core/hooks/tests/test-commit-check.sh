@@ -1026,7 +1026,8 @@ REPO="$T/told"; mkrepo "$REPO"; run_hook "git status" "$REPO" >/dev/null
 # command says git, and the next command that does must still report it.
 change; printf 'git commit -q -m "Stage 1 Task 1.1: by a script"\n' > "$T/c.sh"
 ( cd "$REPO" && sh "$T/c.sh" ); first="$(run_hook "git log -1" "$REPO")"
-if told "$first"; then ok "a commit a script made is reported at the next git command"
+if told "$first" && grep -qF "the plan in flight, $(basename "$PLAN")" <<<"$first"; then
+    ok "a commit a script made is reported at the next git command, naming the plan it was judged by"
 else bad "a script's commit must be reported at the next git command" "$first"; fi
 again="$(run_hook "git status" "$REPO")"
 if [ -z "$again" ]; then ok "the same HEAD is reported once"
