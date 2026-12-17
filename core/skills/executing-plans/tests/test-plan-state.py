@@ -230,9 +230,6 @@ def finished_run_cases(Case):
 
         def test_hooks_stand_aside_for_a_finished_run_on_another_branch_or_detached(self):
             self.finished()
-            subprocess.run([sys.executable, str(SCRIPT.parent/'proof-hooks-install.py'),
-                '--install', '--repo', str(self.repo)], capture_output=True, text=True,
-                check=True, timeout=20)
             for move in (('switch', '-qc', 'next-plan'), ('checkout', '-q', '--detach')):
                 self.git(*move)
                 self.call('show', status='no_active_plan')
@@ -244,6 +241,11 @@ def finished_run_cases(Case):
                     '-c', 'user.email=fixture@example.invalid', 'commit', '-qm',
                     'Stage 1 green'], capture_output=True, text=True, timeout=20)
                 self.assertEqual(result.returncode, 0, (move, result.stderr))
+                result = subprocess.run(['bash', str(SCRIPT.parents[3]/'hooks/commit-check.sh')],
+                    input=json.dumps({'cwd': str(self.repo),
+                                      'tool_input': {'command': 'git commit -qm "Stage 1 green"'}}),
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual((result.returncode, result.stdout), (0, ''), (move, result.stderr))
 
         def test_replayed_init_after_finish_returns_its_original_receipt(self):
             (self.repo/'fixture-plan.md').write_text(FINISHED_PLAN)

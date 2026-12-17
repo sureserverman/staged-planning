@@ -3476,7 +3476,7 @@ else:
 
 # Catches: a renumbered record winning over the record under the clause's own number by
 # file order. req-2.json proves requirement 2 but is invalid; req-3.json carries
-# requirement 2's text too. The own-number record decides, as in the commit gate.
+# requirement 2's text too. The own-number record decides, as in the commit check.
 plan, proj, env = rec_world("rec-dup")
 plan.write_text(SHIFT_PLAN)
 (proj / "calc.py").write_text(CALC + "\n\ndef twice(a):\n    return 2 * a\n")

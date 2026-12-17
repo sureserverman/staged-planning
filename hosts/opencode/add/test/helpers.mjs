@@ -8,7 +8,7 @@
 // Each test then builds a throwaway package (the adapters' src/ beside a copy of those
 // hook scripts) so the adapters resolve ../hooks/ exactly as they do when installed.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -37,10 +37,10 @@ function buildHost() {
 // The built package the suite drives: this one when built, else a fresh build.
 export const SHIPPED = BUILT ? PKG : buildHost();
 export const HOOKS = join(SHIPPED, "hooks");
-export const INSTALL = join(SHIPPED, "skills/executing-plans/scripts/proof-hooks-install.py");
 
-for (const need of [join(HOOKS, "proof-guard.sh"), join(HOOKS, "dispatch-log.sh"),
-                    join(HOOKS, "plan_continue_classify.py"), INSTALL]) {
+for (const need of [join(HOOKS, "proof-guard.sh"), join(HOOKS, "commit-check.sh"), join(HOOKS, "commit_check.py"),
+                    join(HOOKS, "dispatch-log.sh"), join(HOOKS, "plan_continue_classify.py"),
+                    join(SHIPPED, "skills/executing-plans/scripts/prove-claim.py")]) {
   if (!existsSync(need)) throw new Error(`fixture: ${need} is missing; the suite cannot run`);
 }
 
@@ -68,6 +68,9 @@ export function makePackage({ hooks, files = {} } = {}) {
     for (const d of readdirSync(HOOKS, { withFileTypes: true })) {
       if (d.isFile()) copyFileSync(join(HOOKS, d.name), join(root, "hooks", d.name));
     }
+    // commit_check.py loads the audit and prove-claim from the skill beside hooks/.
+    cpSync(join(SHIPPED, "skills/executing-plans/scripts"), join(root, "skills/executing-plans/scripts"), { recursive: true });
+    for (const d of ["lib"]) if (existsSync(join(SHIPPED, d))) cpSync(join(SHIPPED, d), join(root, d), { recursive: true });
   } else if (hooks !== null) {
     mkdirSync(join(root, "hooks"));
     for (const [name, text] of Object.entries(hooks)) writeFileSync(join(root, "hooks", name), text);
@@ -163,13 +166,11 @@ export async function fire(rec, key, event) {
   return "ok";
 }
 
-/** A git repo; `plan` puts a plan in flight, `optIn` installs the commit-gate shim. */
-export function newRepo({ plan = false, optIn = false } = {}) {
+/** A git repo; `plan` puts a plan in flight, `broken` leaves an interrupted prove-claim run's journal. */
+export function newRepo({ plan = false, broken = false } = {}) {
   const dir = scratch("repo");
   execFileSync("git", ["init", "-q", "--template=", dir], { stdio: "ignore" });
-  if (optIn) {
-    execFileSync("python3", [INSTALL, "--install", "--repo", dir], { stdio: "ignore" });
-  }
+  if (broken) writeFileSync(join(dir, ".git", "prove-claim-journal.json"), "{}");
   if (plan) {
     mkdirSync(join(dir, ".claude"), { recursive: true });
     writeFileSync(join(dir, "plan.md"), "# Plan\n");
@@ -222,6 +223,3 @@ export function logLines(repo) {
   if (!existsSync(f)) return [];
   return readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 }
-
-// The git hooks-path key, spelled in two halves so this file's own text is not a target.
-export const HOOKS_KEY = "core.hooks" + "Path";

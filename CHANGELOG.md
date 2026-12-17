@@ -1,5 +1,26 @@
 # Changelog
 
+## 5.0.0 — 2026-12-17
+
+- **The commit check is a plugin hook; nothing goes into your projects any more.** It used
+  to be a git hook written into each repo, and that hook named one copy of the plugin by its
+  full path, so an update that removed the copy switched the gate off in that repo. It now
+  runs after each shell command, from the copy your tool has loaded, on all four hosts.
+- **It is on wherever a plan is in flight, with no opt-in.** The rules are the same: a
+  commit of a task marked `Proof: required` needs a valid proof, and a closed stage needs
+  its reports. With no plan in flight it stays silent, except for a `Stage N green` commit.
+- **It reports a commit instead of refusing it.** It runs after the command, so the commit
+  exists; the agent is told what is missing and fixes it. Proof added by a later commit
+  counts, so nothing pushed has to be rewritten. The record audit at each stage gate still
+  fails the gate on a missing proof.
+- **`proof-hooks-install.py` is gone. Remove the old git hook from each repo you opted in:**
+  `head -2 .git/hooks/reference-transaction`, and if the second line starts
+  `# planning commit gate — installed by`, `rm .git/hooks/reference-transaction`. Left in
+  place it lets every commit through and says the gate is OFF each time.
+- **`proof-guard` keeps one rule:** no commit while `prove-claim.py` has, or may have left,
+  the code broken. It no longer stops commands that name `hooksPath` or `.git/hooks`.
+- **Codex asks you to review the hooks again** after this update (`/hooks`): one is new.
+
 ## 4.0.0 — 2026-12-17
 
 - **The OpenCode build is an OpenCode 2 plugin.** Name the package's folder in the

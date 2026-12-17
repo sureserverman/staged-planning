@@ -166,9 +166,9 @@ features:
   - id: dispatch-log
     status: equivalent
     note: 'dispatch-log.ts turns a subagent call (input.agent), its child session.created with a parentID and the child session''s own execution end into payloads for core''s dispatch-log.sh, each dispatch row naming the agent under agent_name; on 2.5.1 a subagent runs in the background, so the call''s end is not the child''s; it never throws'
-  - id: git-ref-gate
-    status: native
-    note: 'a git reference-transaction hook, installed by proof-hooks-install.py as on every host'
+  - id: commit-check
+    status: equivalent
+    note: 'commit-check.ts runs core''s commit-check.sh from execute.after on the shell tool and adds what it says to the result the model reads (checked live on OpenCode 2.5.1)'
   - id: handoff-envelope
     status: absent
     note: 'handoff-envelope.py does not ship, and supervised handoff is waived on OpenCode: a handoff is the RESUME HERE block and phase handoff, and the next session is resumed by hand'

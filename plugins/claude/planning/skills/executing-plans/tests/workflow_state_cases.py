@@ -536,21 +536,7 @@ class ProjectionReaders(Case):
         self.assertNotEqual(json.loads(result.stdout).get('decision'),'block')
         self.assertEqual(before,path.read_bytes())
 
-    def test_terminal_owned_state_releases_opted_in_proof_guard(self):
-        self.init()
-        self.call('finish', {'evidence':'fixture close-out complete'})
-        snapshot=(self.repo/'.claude/plan-progress.json').read_bytes()
-        hooks=SCRIPT.parents[3]/'hooks'
-        (self.repo/'.git/hooks/reference-transaction').write_text(
-            '#!/bin/sh\n# planning commit gate — installed by fixture\n')
-        result=subprocess.run(['bash',str(hooks/'proof-guard.sh')],cwd=self.repo,
-            input=json.dumps({'cwd':str(self.repo),'tool_input':{'command':'git config core.hooksPath fixture'}}),
-            text=True,capture_output=True,timeout=10)
-        self.assertEqual(result.returncode,0)
-        self.assertEqual(result.stdout,'',result.stdout)
-        self.assertEqual((self.repo/'.claude/plan-progress.json').read_bytes(),snapshot)
-
-    def test_terminal_owned_state_releases_ref_gate_and_dispatch_observer(self):
+    def test_terminal_owned_state_releases_commit_check_and_dispatch_observer(self):
         plan=self.repo/'fixture-plan.md'
         plan.write_text('# Fixture plan\n### Task 1.1: Old task\n- **Status:** [x]\n- **Test:** `python3 test.py` — old claim (red if previous break)\n')
         self.init()
@@ -568,14 +554,16 @@ class ProjectionReaders(Case):
         log.unlink()
         subprocess.run(observer,input=event,text=True,env=env,check=True,timeout=10)
         self.assertFalse(log.exists())
-        subprocess.run([sys.executable,str(SCRIPT.parent/'proof-hooks-install.py'),
-            '--install','--repo',str(self.repo)],capture_output=True,text=True,check=True,timeout=10)
         (self.repo/'next.txt').write_text('unrelated next plan work')
         self.git('add','next.txt')
         result=subprocess.run(['git','-C',str(self.repo),'-c','user.name=Fixture',
             '-c','user.email=fixture@example.invalid','commit','-qm','Task 1.1: next plan task'],
             capture_output=True,text=True,timeout=10)
         self.assertEqual(result.returncode,0,result.stderr)
+        result=subprocess.run(['bash',str(hooks/'commit-check.sh')],cwd=self.repo,
+            input=json.dumps({'cwd':str(self.repo),'tool_input':{'command':'git commit -qm x'}}),
+            text=True,capture_output=True,timeout=30)
+        self.assertEqual((result.returncode,result.stdout),(0,''),result.stderr)
 
     def test_owned_reader_uses_protocol_bound_above_legacy_read_limit(self):
         self.init(task_desc='fixture description '+('x'*300000))
@@ -611,25 +599,20 @@ class ProjectionReaders(Case):
             self.assertEqual(result.returncode,0)
             self.assertIn('state_error',result.stdout+result.stderr)
             hooks=SCRIPT.parents[3]/'hooks'
-            # Exercise the actual opt-in proof adapters, with fixture metadata
-            # only; no Git update or hook-removal command is executed.
-            (self.repo/'.git/hooks/reference-transaction').write_text(
-                '#!/bin/sh\n# planning commit gate — installed by fixture\n')
-            result=subprocess.run(['bash',str(hooks/'proof-guard.sh')],cwd=self.repo,
-                input=json.dumps({'cwd':str(self.repo),'tool_input':{
-                    'command':'git config core.hooksPath fixture'}}),
-                text=True,capture_output=True,timeout=10)
-            self.assertEqual(result.returncode,0)
-            self.assertIn('state_error',result.stderr)
             if broken is None:
                 self.assertFalse(path.exists())
             else:
                 self.assertEqual(path.read_text(),broken)
-            self.assertNotIn('deny',result.stdout)
-            result=subprocess.run(['bash',str(hooks/'git-ref-gate.sh'),'prepared'],
-                cwd=self.repo,input='',text=True,capture_output=True,timeout=10)
+            # The commit check says it cannot establish a plan, once for this HEAD, and
+            # names no finding.
+            marker=self.repo/'.git/planning-commit-check.json'
+            marker.unlink(missing_ok=True)
+            result=subprocess.run(['bash',str(hooks/'commit-check.sh')],cwd=self.repo,
+                input=json.dumps({'cwd':str(self.repo),'tool_input':{'command':'git commit -m x'}}),
+                text=True,capture_output=True,timeout=30)
             self.assertEqual(result.returncode,0)
-            self.assertIn('state_error',result.stderr)
+            self.assertIn('state_error',result.stdout)
+            self.assertNotIn('NOT PROVEN',result.stdout)
 
 
 class Dispositions(Case):

@@ -182,7 +182,7 @@ for a rule that is present. Pick a marker that sits on one physical line.
 | Phase 3 — Stage execution | For each stage in order |
 | Step 3.0 — Test the stage's premise first, in the real environment | --stage-order-check |
 | Step 3.0 — Test the stage's premise first, in the real environment | gets them now, from the Goal |
-| Step 3.0 — Test the stage's premise first, in the real environment | the `Stage N green` commit is refused without it |
+| Step 3.0 — Test the stage's premise first, in the real environment | the `Stage N green` commit is flagged without it |
 | Step 3.0 — Test the stage's premise first, in the real environment | If one is false, stop |
 | Step 3.1 — Identify what can run now | every task in its `Depends on` list is green |
 | Step 3.2 — Split by parallelism | The executor decides whether it goes to one |

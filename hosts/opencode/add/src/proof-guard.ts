@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 export type Options = { hooksDir?: string; timeoutMs?: number };
 
 const DEFAULT_HOOKS = fileURLToPath(new URL("../hooks/", import.meta.url));
-const FALLBACK_REASON = "Denied by the planning commit gate.";
+const FALLBACK_REASON = "Denied by planning's proof guard.";
 
 /** Runs `bash <script>` with `input` on stdin. Resolves to {status, stdout}; never rejects. */
 export function runScript(

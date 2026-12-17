@@ -68,17 +68,15 @@ on after a stop, start a session and name `executing-plans` again.
 ## Hooks
 
 Two adapters run inside the plugin on OpenCode's permission, tool and session events:
-- **proof-guard** (`shell` calls). While a plan is in flight it denies a command that would
-  switch off the proof-record commit gate, and the agent sees the reason.
+- **proof-guard** (`shell` calls). It denies a commit while a
+  `prove-claim.py` run has, or may have left, the code broken.
+- **commit-check** (`shell` calls). While a plan is in flight it looks at each new
+  commit after the command that made it. A task the plan marks `Proof: required` with no
+  valid proof, or a stage closed without its reports, is named to the agent, which fixes it
+  with a follow-up commit. Nothing is installed in your project.
 - **dispatch-log** (`subagent` calls). Logs each dispatch, with its agent and description, and
   each subagent start and stop, so `review-ledger-check.py` can check a gate's claimed
   reviews against the agents that actually ran. It never blocks a call.
-
-The proof-record commit gate itself is a git hook, opt-in per project:
-`python3 <package folder>/skills/executing-plans/scripts/proof-hooks-install.py --install --repo <repo>`. In an opted-in repo with no plan in flight it
-refuses one commit, a `Stage N green` subject, and its refusal names `plan-state.py init`. A snapshot the gate cannot read or that names another branch (`state_error`) and a
-finished run are not "no plan": the gate allows them, so a new plan started after a finished
-one is ungated until `plan-state.py init` records it.
 
 ## Where artifacts live
 

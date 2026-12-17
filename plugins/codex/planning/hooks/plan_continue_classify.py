@@ -324,17 +324,17 @@ def finished(state, root):
 
 
 def mentions_git_commit(command):
-    """True when the text names both `git` and `commit`: the commit gates' trigger. Two
+    """True when the text names both `git` and `commit`: what both commit hooks look for. Two
     linear searches, not one `git.*commit` pattern, so a large payload with many `git`
-    and no `commit` costs no backtracking. Over-inclusive on purpose, as the gates are."""
+    and no `commit` costs no backtracking. Over-inclusive on purpose too."""
     return bool(re.search(r"\bgit\b", command) and re.search(r"\bcommit\b", command))
 
 
 def live_proof_break(repo):
     """Why a commit in `repo` must wait for prove-claim.py, or None: an interrupted run's
     journal is still there (its break may be in the tree), or a run holds its lock now
-    (the lock is held for the whole run, so a break may be applied). Shared by the
-    Claude guard (proof-guard.sh) and the git ref hook (git-ref-gate.sh).
+    (the lock is held for the whole run, so a break may be applied). proof-guard.sh asks it
+    before a commit runs.
 
     Only prove-claim takes that lock or writes that journal, so a repo that never ran it
     never matches. FAILS OPEN: git failing or printing nothing, the lock missing, or a

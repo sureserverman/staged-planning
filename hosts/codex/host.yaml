@@ -110,8 +110,9 @@ features:
   - id: dispatch-log
     status: equivalent
     note: 'a hook fork takes the project folder from the payload''s cwd and logs subagent start and stop only'
-  - id: git-ref-gate
-    status: native
+  - id: commit-check
+    status: equivalent
+    note: 'PostToolUse on Bash, which fires on a non-zero exit too; plugin hooks start untrusted until the user trusts them'
   - id: handoff-envelope
     status: native
     note: 'the writer learns its id from $PLANNING_SUPERVISOR_ID_CMD, as on every host'

@@ -1,17 +1,17 @@
 README.md:
-  base_sha256: ce5eda9d7c15a01e723a94c9d0cd1670ccea0afba6011b12425c31099a9a6b6b
+  base_sha256: 3f07aa2f2ac8065e4c8003819978563004936018d7858fad46442b8ffb69332e
 agents/code-reviewer.md:
   base_sha256: 53f272065e491fa4bddf92a4e857a05608d92a4fb404593f4a2e43eeacf0f981
 hooks/dispatch-log.sh:
   base_sha256: 9d0056efc4ac1263b6b7e69a0f11a0898552d85e4b27fd57b249b1d49ffea578
   host_fact: Grok's subagent tool is spawn_subagent, and SubagentStart and SubagentStop carry the agent's id and type as subagentId and subagentType with no agent_id or agent_type (grok-probe.sh, grok 2.0.15), so the fork matches that tool and reads those fields.
   depends_on:
-    hooks/plan_continue_classify.py: 88bdf42c9f2a8f163a30820463a53cbb3cea2ec9a21f8be5f6e80b26af3c9d09
+    hooks/plan_continue_classify.py: cdfe2e50a84e8c7309aefaea60a2d5f099e7ea41d40523950aea9720f36e7eff
 hooks/plan-continue.sh:
   base_sha256: faad5a7de1e4b551406aa7c5afc3301787220cdaaeb3f3a6a79fe0f7c8bd422c
   host_fact: Grok's Stop input carries the last message as last_assistant_message (its transcript_path is a file in Grok's own format, not read), continues a blocked stop in the same turn with stop_hook_active true on the next Stop, and sends a session-end Stop with reason shutdown (grok-probe.sh, grok 2.0.15), so the fork reads that field, blocks once per turn and reads only end_turn, opted in with GROK_PLAN_CONTINUE=1.
   depends_on:
-    hooks/plan_continue_classify.py: 88bdf42c9f2a8f163a30820463a53cbb3cea2ec9a21f8be5f6e80b26af3c9d09
+    hooks/plan_continue_classify.py: cdfe2e50a84e8c7309aefaea60a2d5f099e7ea41d40523950aea9720f36e7eff
 skills/executing-plans/references/session-handoff.md:
   base_sha256: 24b1b3f113652f4ddba39887638db262137e03881e0d84c02a66dba82aeacd9b
 skills/executing-plans/scripts/context-usage.py:

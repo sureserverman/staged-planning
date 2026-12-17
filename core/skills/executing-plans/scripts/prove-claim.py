@@ -1509,8 +1509,8 @@ def blob_drift(rec, blobs):
 
 
 def validate(rec, fingerprint=None, expect=None, allow_legacy=False, blobs=None):
-    """Problems with a record, [] when valid. Shared by the audit and the commit gate
-    (hooks/git-ref-gate.sh).
+    """Problems with a record, [] when valid. Shared by the audit and the commit check
+    (hooks/commit_check.py).
 
     The tree a record is judged against: `blobs` ({path: blob id}) and `fingerprint`,
     both of that tree. A claim or req record carrying `touched_blobs` and a non-empty

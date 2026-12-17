@@ -43,8 +43,8 @@ echo
 CASES=(
   "skills/executing-plans/tests/test-plan-flip-audit.py|strong tier voids alone -> demoted to advisory|18"
   "skills/executing-plans/tests/test-prove-claim.py|prove: green under the break is recorded|5"
-  "hooks/tests/test-git-ref-gate.sh|ref gate: acts in the committed phase, where a refusal aborts nothing|23"
-  "hooks/tests/test-proof-guard.sh|guard: the hooksPath rule off|6"
+  "hooks/tests/test-commit-check.sh|commit check: a finding is not told to the agent|23"
+  "hooks/tests/test-proof-guard.sh|guard: the lock rule off|6"
 )
 
 for case in "${CASES[@]}"; do

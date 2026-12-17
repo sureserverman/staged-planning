@@ -34,8 +34,9 @@
  *    for a configured deny (its permission hook rules), and the hook leaves a deny alone
  *    besides, so a user's deny still wins.
  *
- * 3. GUARDS AND LOGS through the two adapters: proof-guard.ts (a `shell` command the
- *    commit gate refuses is denied, with its reason) and dispatch-log.ts (a subagent's
+ * 3. GUARDS AND LOGS through three adapters: proof-guard.ts (a commit while a proof has
+ *    the code broken is denied, with the reason), commit-check.ts (a new task commit with
+ *    no proof is named in the command's result) and dispatch-log.ts (a subagent's
  *    dispatch, start and stop are logged, and the logger never throws). The returned
  *    cleanup stops the log's event listener.
  *
@@ -53,6 +54,7 @@ import { isAbsolute, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDispatchLog } from "./dispatch-log.ts";
 import { createProofGuard } from "./proof-guard.ts";
+import { createCommitCheck } from "./commit-check.ts";
 
 type YamlMap = Record<string, unknown>;
 type Rule = { action: string; resource: string; effect: string };
@@ -472,6 +474,7 @@ export default {
       ["commands", registerCommands],
       ["permission", allowPackageReads],
       ["proof-guard", (c: any) => createProofGuard()(c)],
+      ["commit-check", (c: any) => createCommitCheck()(c)],
       ["dispatch-log", (c: any) => createDispatchLog()(c)],
       ["replaced copies", async (c: any, _r: string, s: State) => watchReplaced(c, s)],
     ] as Array<[string, (ctx: any, root: string, st: State) => Promise<unknown>]>) {

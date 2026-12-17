@@ -1,23 +1,20 @@
 #!/usr/bin/env bash
-# Fixture suite for the opt-in commit gate — run directly (repo convention):
+# Fixture suite for the after-command commit check — run directly (repo convention):
 #
-#     bash core/hooks/tests/test-git-ref-gate.sh
+#     bash core/hooks/tests/test-commit-check.sh
 #
-# WHAT THIS SUITE IS REALLY GUARDING. In a project that opted in (the shim that
-# proof-hooks-install.py writes), a task commit cannot land without prove-claim.py
-# records for the claims the plan requires of a task it marks `Proof: required` — the
-# FIRST claim and every claim that names its break "(red if …)" (plan-flip-audit's
-# owed_claims); a task without the field owes none. The hook is a
-# git reference-transaction hook, so these cases make REAL commits by every route:
-# a gate that reads the index before the command runs misses `-a`, and one that
-# parses commands is beaten by a quoted `;`. Two failures matter equally: an
-# unproven task commit landing, and legitimate work blocked — and a third: a
-# project that did NOT opt in being gated at all.
+# WHAT THIS SUITE IS REALLY GUARDING. While a plan is in flight, a commit of a task the
+# plan marks `Proof: required` with no valid prove-claim.py record for a claim it owes (the
+# FIRST claim and every claim that names its break "(red if …)", plan-flip-audit's
+# owed_claims) must be reported to the agent after the command that made it, by whatever
+# route it was made. So these cases make REAL commits and then run the plugin hook with the
+# payload a host sends. Two failures matter equally: an unproven task commit passing in
+# silence, and legitimate work reported — and a third: a project with no plan in flight, or
+# anything written into a project's git hooks.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-INSTALL="$HERE/../../skills/executing-plans/scripts/proof-hooks-install.py"
 PC="$HERE/../../skills/executing-plans/scripts/prove-claim.py"
-GIT_HOOK="$HERE/../git-ref-gate.sh"
+HOOK="$HERE/../commit-check.sh"
 T="$(mktemp -d)"
 trap 'chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
 pass=0; fail=0
@@ -27,7 +24,7 @@ bad() { fail=$((fail+1)); echo "  FAIL  $1"; [ -n "${2:-}" ] && printf '        
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
-for f in "$INSTALL" "$PC" "$GIT_HOOK"; do
+for f in "$PC" "$HOOK" "$HERE/../commit_check.py"; do
     [ -f "$f" ] || { echo "FAIL: $f does not exist"; exit 1; }
 done
 
@@ -64,7 +61,6 @@ mkrepo() {  # $1 = path; a repo with calc.py, its test, and a plan in flight
     printf '{"plan": "%s", "phase": "task", "stage": 1, "task": "1.1", "updated": "2026-10-04T10:00:00Z"}\n' "$PLAN" > "$1/.claude/plan-progress.json"
 }
 REPO="$T/repo"; mkrepo "$REPO"
-python3 "$INSTALL" --install --repo "$REPO" >/dev/null 2>"$T/inst.err" || bad "fixture: installing the git hook failed" "$(cat "$T/inst.err")"
 
 mkbreak() {  # the break (add subtracts), made from calc.py as it stands now
     python3 - "$REPO" "$T/break.patch" <<'PY'
@@ -91,11 +87,26 @@ change() {  # a new, staged version of calc.py
     printf 'def add(a, b):\n    return a + b\n\n\ndef v%s():\n    return %s\n' "$n" "$n" > "$REPO/calc.py"
     git -C "$REPO" add calc.py
 }
-try_commit() {  # run a commit command in the repo; sets rc and err
-    ( cd "$REPO" && bash -c "$1" ) >/dev/null 2>"$T/commit.err"; rc=$?; err="$(cat "$T/commit.err")"
+run_hook() {  # $1 = command, $2 = cwd [$3 = event]: what the hook tells the agent
+    python3 -c 'import json, sys
+print(json.dumps({"hook_event_name": sys.argv[3], "tool_name": "Bash",
+                  "tool_input": {"command": sys.argv[1]}, "cwd": sys.argv[2]}))' \
+        "$1" "$2" "${3:-PostToolUse}" | bash "$HOOK" 2>"$T/hook.err" \
+        | python3 -c 'import json, sys
+t = sys.stdin.read()
+print(json.loads(t)["hookSpecificOutput"]["additionalContext"] if t.strip() else "")'
+}
+try_commit() {  # run a command in the repo, then the hook. rc=1 when it reports the commit,
+    # whose HEAD is then taken back, so each case starts from a judged one; err = its words.
+    local was; run_hook "git status" "$REPO" >/dev/null   # the agent's earlier command
+    was=$(head_of)
+    ( cd "$REPO" && bash -c "$1" ) >/dev/null 2>"$T/commit.err"; rc=$?
+    err="$(run_hook "$1" "$REPO")"
+    if grep -q 'NOT PROVEN' <<<"$err"; then rc=1; git -C "$REPO" reset -q --soft "$was"; fi
+    err="$err$(cat "$T/commit.err" "$T/hook.err")"
 }
 
-echo "git-ref-gate — an opted-in project's task commit needs proof for the code it commits"
+echo "commit-check — while a plan is in flight, a task commit needs proof for the code it holds"
 echo
 echo "the claim set (first claim + named breaks)"
 
@@ -171,14 +182,14 @@ echo
 echo "records are bound to the commit's own tree"
 
 # Catches: the hook fingerprinting any index but the one git commits.
-change; prove && git -C "$REPO" add proof
+change; prove && git -C "$REPO" add proof; cp "$REPO/calc.py" "$T/proven.py"
 printf '\n# swept in by -a, never proven\n' >> "$REPO/calc.py"
 h=$(head_of)
 try_commit 'git commit -q -a -m "Stage 1 Task 1.1: v3"'
 if [ $rc -ne 0 ] && [ "$(head_of)" = "$h" ] && grep -q 'claim 1: proven on a different tree' <<<"$err"; then
     ok "git commit -a that sweeps in an unproven edit is refused as stale"
 else bad "-a must be checked against the tree git commits (rc=$rc)" "$err"; fi
-git -C "$REPO" checkout -q -- calc.py
+cp "$T/proven.py" "$REPO/calc.py"; git -C "$REPO" add calc.py
 try_commit 'git commit -q -m "Stage 1 Task 1.1: v3"'
 if [ $rc -eq 0 ]; then ok "the same proof, committed without the unproven edit, lands"
 else bad "proven commit must land (rc=$rc)" "$err"; fi
@@ -302,34 +313,6 @@ change
 try_commit 'git commit -q -m "Stage 1 Task 1.1: no plan in flight"'
 if [ $rc -eq 0 ]; then ok "with no plan in flight, a task commit is not this gate's to judge"
 else bad "no plan in flight must allow (rc=$rc)" "$err"; fi
-# Catches: a commit from a plain shell while prove-claim.py has a break applied. No
-# PreToolUse hook sees a terminal's `git commit -am`; the ref hook sees every route, plan
-# in flight or not. A live run holds its lock; an interrupted one leaves its journal.
-LP="$(git -C "$REPO" rev-parse --git-path prove-claim.lock)"; case "$LP" in /*) ;; *) LP="$REPO/$LP" ;; esac
-JP="$(git -C "$REPO" rev-parse --git-path prove-claim-journal.json)"; case "$JP" in /*) ;; *) JP="$REPO/$JP" ;; esac
-rm -f "$T/held"
-python3 -c 'import fcntl, sys, time
-f = open(sys.argv[1], "w"); fcntl.flock(f, fcntl.LOCK_EX)
-open(sys.argv[2], "w").close(); time.sleep(60)' "$LP" "$T/held" &
-holder=$!
-for _ in $(seq 50); do [ -f "$T/held" ] && break; sleep 0.1; done
-change; h=$(head_of)
-try_commit 'git commit -q -am "wip during a proof"'
-kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
-if [ $rc -ne 0 ] && [ "$(head_of)" = "$h" ] && grep -q 'prove-claim.lock' <<<"$err"; then
-    ok "a commit while prove-claim.py holds its lock is refused by the ref hook, naming the lock"
-else bad "a commit during a live proof must be refused (rc=$rc)" "$err"; fi
-printf '{}' > "$JP"
-change; h=$(head_of)
-try_commit 'git commit -q -am "wip after an interrupted proof"'
-rm -f "$JP"
-if [ $rc -ne 0 ] && [ "$(head_of)" = "$h" ] && grep -q 'prove-claim-journal.json' <<<"$err"; then
-    ok "a commit while an interrupted run's journal is present is refused, naming it"
-else bad "a commit over an interrupted proof must be refused (rc=$rc)" "$err"; fi
-change; h=$(head_of)
-try_commit 'git commit -q -am "wip with no proof running"'
-if [ $rc -eq 0 ] && [ "$(head_of)" != "$h" ]; then ok "with the lock free and no journal the commit lands"
-else bad "with no proof running the commit must land (rc=$rc)" "$err"; fi
 # Catches: a session that never writes the execution state closing a stage ungated.
 change; h=$(head_of)
 try_commit 'git commit -q -m "Stage 1 green"'
@@ -380,7 +363,7 @@ echo "it must not block reading someone else's history"
 # Catches: every commit not on a LOCAL branch treated as one being added. A
 # teammate's task commit, fetched, must be checkable-out and fast-forwardable.
 TEAM="$T/team"; git clone -q --template= "$REPO" "$TEAM"
-printf '# teammate\n' >> "$TEAM/calc.py"; git -C "$TEAM" commit -q -am "Stage 1 Task 1.1: teammate"
+printf '# teammate\n' >> "$TEAM/calc.py"; GIT_COMMITTER_EMAIL=mate@t git -C "$TEAM" commit -q -am "Stage 1 Task 1.1: teammate"
 git -C "$REPO" fetch -q "$TEAM" main:refs/remotes/team/main 2>"$T/f.err" || bad "fixture: fetch failed" "$(cat "$T/f.err")"
 h=$(head_of)
 try_commit 'git checkout -q --detach team/main'
@@ -392,159 +375,33 @@ else bad "a fast-forward to fetched commits must land (rc=$rc)" "$err"; fi
 
 echo
 echo "it fails open on its own errors"
-# Catches: a missing python3 aborting every ref update in an opted-in repo.
+payload() { python3 -c 'import json, sys
+print(json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Bash",
+                  "tool_input": {"command": sys.argv[1]}, "cwd": sys.argv[2]}))' "$1" "$2"; }
+# Catches: a missing python3 turning every shell command into a hook error.
 NOPY="$T/nopy"; mkdir -p "$NOPY"
 for b in git bash sh cat readlink dirname env; do ln -s "$(command -v $b)" "$NOPY/$b"; done
-change
-( cd "$REPO" && PATH="$NOPY" git commit -q -m "Stage 1 Task 1.1: no python" ) >/dev/null 2>"$T/np.err"; rc=$?
-if [ $rc -eq 0 ] && grep -q 'python3' "$T/np.err"; then ok "no python3: the update goes through, saying why"
-else bad "a missing python3 must fail open with a note (rc=$rc)" "$(cat "$T/np.err")"; fi
-# Catches: an uncaught exception in the hook's own code refusing the update. The
-# git on PATH vanishes after its first use and PATH holds no other, so the next
-# call raises.
+out="$(payload 'git commit -m x' "$REPO" | PATH="$NOPY" bash "$HOOK" 2>&1)"; rc=$?
+if [ $rc -eq 0 ] && [ -z "$out" ]; then ok "no python3: no output, exit 0"
+else bad "a missing python3 must fail open (rc=$rc)" "$out"; fi
+# Catches: an uncaught exception in the check's own code failing the hook. The git on PATH
+# vanishes after its first use and PATH holds no other, so the next call raises.
 FAKE="$T/fakegit"; mkdir -p "$FAKE"
 for b in python3 bash cat readlink dirname; do ln -s "$(command -v $b)" "$FAKE/$b"; done
 printf '#!/bin/sh\n%s -f "%s/git"\nexec %s "$@"\n' "$(command -v rm)" "$FAKE" "$(command -v git)" > "$FAKE/git"; chmod +x "$FAKE/git"
-change
-c=$(git -C "$REPO" commit-tree "$(git -C "$REPO" write-tree)" -p HEAD -m "Stage 1 Task 1.1: crash")
-( cd "$REPO" && printf '%s %s refs/heads/main\n' "$(git rev-parse HEAD)" "$c" \
-    | PATH="$FAKE" bash "$GIT_HOOK" prepared ) >/dev/null 2>"$T/x.err"; rc=$?
-if [ $rc -eq 0 ] && grep -q 'commit gate:.*allowing' "$T/x.err"; then ok "an internal error fails open, saying why"
-else bad "an uncaught error must fail open (rc=$rc)" "$(cat "$T/x.err")"; fi
-git -C "$REPO" reset -q
-ZERO=0000000000000000000000000000000000000000
-# Catches: a large transaction failing open. The kernel caps one environment string at
-# 128 KiB, so updates handed to the checker that way would make the exec fail and let the
-# update through unchecked. 1500 unrelated ref lines put it over the cap.
-change
-c=$(git -C "$REPO" commit-tree "$(git -C "$REPO" write-tree)" -p HEAD -m "Stage 1 Task 1.1: big transaction")
-( cd "$REPO" && { for i in $(seq 1 1500); do printf '%s %s refs/remotes/origin/pad-%05d\n' "$ZERO" "$(git rev-parse HEAD)" "$i"; done
-    printf '%s %s refs/heads/main\n' "$(git rev-parse HEAD)" "$c"; } \
-    | bash "$GIT_HOOK" prepared ) >/dev/null 2>"$T/big.err"; rc=$?
-if [ $rc -ne 0 ] && grep -q 'Task 1.1' "$T/big.err"; then ok "a 170 KB transaction is still checked and refused"
-else bad "a large transaction must still be checked (rc=$rc)" "$(head -c 400 "$T/big.err")"; fi
-git -C "$REPO" reset -q
-
-echo
-echo "opt-in: a project without the shim is not gated"
-# Catches: the gate reaching a project that never opted in. The plugin's hook file
-# exists on disk for every user; only the per-project shim makes git run it.
-PLAIN="$T/plain"; mkrepo "$PLAIN"
-printf 'def add(a, b):\n    return a + b\n# x\n' > "$PLAIN/calc.py"; git -C "$PLAIN" add calc.py
-if git -C "$PLAIN" commit -q -m "Stage 1 Task 1.1: not opted in" 2>"$T/p.err"; then
-    ok "a repo without the shim commits an unproven task freely"
-else bad "a repo that did not opt in must not be gated" "$(cat "$T/p.err")"; fi
-if [ ! -e "$PLAIN/.git/hooks/reference-transaction" ]; then ok "nothing installs the shim by default"
-else bad "a fresh repo must carry no shim"; fi
-
-echo
-echo "proof-hooks-install.py"
-SHIM="$REPO/.git/hooks/reference-transaction"
-if [ -x "$SHIM" ] && grep -q "git-ref-gate.sh" "$SHIM"; then
-    ok "--install writes an executable shim that execs the plugin's git hook"
-else bad "--install must write an executable shim" "$(cat "$SHIM" 2>&1)"; fi
-python3 "$INSTALL" --status --repo "$REPO" >"$T/s.out" 2>&1; rc=$?
-if [ $rc -eq 0 ] && grep -q '^installed' "$T/s.out"; then ok "--status reports an installed shim (exit 0)"
-else bad "--status must report installed (rc=$rc)" "$(cat "$T/s.out")"; fi
-before="$(cat "$SHIM")"
-python3 "$INSTALL" --install --repo "$REPO" >"$T/s.out" 2>&1
-if grep -q 'already installed' "$T/s.out" && [ "$(cat "$SHIM")" = "$before" ]; then
-    ok "re-install is a no-op"
-else bad "re-install must leave the shim unchanged" "$(cat "$T/s.out")"; fi
-
-# Catches: the marker alone counting as installed. git ignores a hook without its
-# exec bit, and an edited shim proves nothing.
-chmod a-x "$SHIM"
-python3 "$INSTALL" --status --repo "$REPO" >"$T/s.out" 2>&1; rc=$?
-if [ $rc -eq 1 ]; then ok "a shim without its exec bit is not installed (exit 1)"
-else bad "a non-executable shim must not count as installed" "$(cat "$T/s.out")"; fi
-python3 "$INSTALL" --install --repo "$REPO" >/dev/null 2>&1
-printf 'exit 0\n' >> "$SHIM"
-python3 "$INSTALL" --status --repo "$REPO" >"$T/s.out" 2>&1; rc=$?
-if [ $rc -eq 1 ]; then ok "an edited shim is not installed (exit 1)"
-else bad "an edited shim must not count as installed" "$(cat "$T/s.out")"; fi
-python3 "$INSTALL" --install --repo "$REPO" >/dev/null 2>&1
-if [ -x "$SHIM" ] && python3 "$INSTALL" --status --repo "$REPO" >/dev/null 2>&1; then
-    ok "--install restores an altered shim"
-else bad "re-install must restore the shim"; fi
-
-# Catches: a repo the retired Cursor build opted in left with a dead gate. Its installer
-# signed the shim "installed by hooks-install.py"; that build is gone since 4.0.0.
-sed -i -e '2s/proof-hooks-install\.py/hooks-install.py/' -e "s#'[^']*git-ref-gate\.sh'#'$T/gone/git-ref-gate.sh'#g" "$SHIM"
-if grep -q 'by hooks-install.py' "$SHIM" && grep -q "$T/gone/" "$SHIM"; then :; else bad "fixture: the Cursor build's shim"; fi
-python3 "$INSTALL" --status --repo "$REPO" >"$T/s.out" 2>&1; rc=$?
-if [ $rc -eq 1 ] && grep -q 're-run --install' "$T/s.out"; then ok "--status says to re-install over the Cursor build's shim"
-else bad "--status must say to re-install over the Cursor build's shim (rc=$rc)" "$(cat "$T/s.out")"; fi
-python3 "$INSTALL" --install --repo "$REPO" >"$T/s.out" 2>&1
-if python3 "$INSTALL" --status --repo "$REPO" >/dev/null 2>&1; then ok "--install takes over the Cursor build's shim"
-else bad "--install must take over the Cursor build's shim" "$(cat "$T/s.out")"; fi
-
-# Catches: a foreign hook overwritten — the one outcome worse than doing nothing.
-F="$T/foreign"; mkrepo "$F"; mkdir -p "$F/.git/hooks"
-printf '#!/bin/sh\n# somebody else\nexit 0\n' > "$F/.git/hooks/reference-transaction"
-chmod +x "$F/.git/hooks/reference-transaction"
-cp "$F/.git/hooks/reference-transaction" "$T/foreign.orig"
-python3 "$INSTALL" --install --repo "$F" >"$T/s.out" 2>&1; rc=$?
-if [ $rc -ne 0 ] && cmp -s "$F/.git/hooks/reference-transaction" "$T/foreign.orig"; then
-    ok "--install refuses a foreign reference-transaction hook and leaves it intact"
-else bad "a foreign hook must not be overwritten (rc=$rc)" "$(cat "$T/s.out")"; fi
-python3 "$INSTALL" --remove --repo "$F" >/dev/null 2>&1
-if cmp -s "$F/.git/hooks/reference-transaction" "$T/foreign.orig"; then
-    ok "--remove leaves a foreign hook alone"
-else bad "--remove must remove only its own shim"; fi
-
-# Catches: argparse prefix abbreviation — `--rem` would run --remove past the
-# guard's text rule. Only the full flags are accepted.
-python3 "$INSTALL" --rem --repo "$REPO" >"$T/s.out" 2>&1; rc=$?
-if [ $rc -ne 0 ] && [ -x "$SHIM" ]; then ok "an abbreviated flag (--rem) is refused; the shim stays"
-else bad "--rem must not act as --remove (rc=$rc)" "$(cat "$T/s.out")"; fi
-
-# Catches: a foreign hook taken for ours because it mentions the marker.
-F2="$T/foreign2"; mkrepo "$F2"; mkdir -p "$F2/.git/hooks"
-printf '#!/bin/sh\n# chains the planning commit gate after its own checks\nexit 0\n' > "$F2/.git/hooks/reference-transaction"
-cp "$F2/.git/hooks/reference-transaction" "$T/foreign2.orig"
-python3 "$INSTALL" --install --repo "$F2" >"$T/s.out" 2>&1; rc=$?
-python3 "$INSTALL" --remove --repo "$F2" >>"$T/s.out" 2>&1
-if [ $rc -ne 0 ] && cmp -s "$F2/.git/hooks/reference-transaction" "$T/foreign2.orig"; then
-    ok "a foreign hook that merely mentions the marker is not ours"
-else bad "the marker must identify only our shim (rc=$rc)" "$(cat "$T/s.out")"; fi
-
-# Catches: a hooks directory shared by other repos (a global core.hooksPath) —
-# installing there opts in every repo that uses it.
-SH="$T/shared-hooks"; mkdir -p "$SH"
-SA="$T/sa"; mkrepo "$SA"; git -C "$SA" config core.hooksPath "$SH"
-python3 "$INSTALL" --install --repo "$SA" >"$T/s.out" 2>&1; rc=$?
-if [ $rc -ne 0 ] && [ ! -e "$SH/reference-transaction" ] && grep -q 'outside' "$T/s.out"; then
-    ok "a hooks directory outside the repo is refused, nothing written"
-else bad "a shared hooks directory must be refused (rc=$rc)" "$(cat "$T/s.out")"; fi
-
-# core.hooksPath and linked worktrees: the shim goes where git will look.
-HP="$T/hookspath"; mkrepo "$HP"; git -C "$HP" config core.hooksPath .githooks
-python3 "$INSTALL" --install --repo "$HP" >/dev/null 2>&1
-if [ -x "$HP/.githooks/reference-transaction" ]; then ok "the shim honours core.hooksPath"
-else bad "the shim must go where git runs hooks" "$(find "$HP" -name reference-transaction)"; fi
-
-# Catches: --status saying "installed" while git-ref-gate.sh fails open on a missing file it
-# loads from beside itself. Run from a copy of the plugin, so the real tree is never touched.
-CP="$T/plugin"; cp -r "$HERE/../.." "$CP"
-CPI="$CP/skills/executing-plans/scripts/proof-hooks-install.py"
-SR="$T/status-req"; mkrepo "$SR"
-python3 "$CPI" --install --repo "$SR" >/dev/null 2>&1
-python3 "$CPI" --status --repo "$SR" >"$T/s.out" 2>&1; rc=$?
-if [ $rc -eq 0 ] && grep -q '^installed' "$T/s.out" && ! grep -q 'does not exist' "$T/s.out"; then
-    ok "--status from a plugin copy with every file the hook loads: installed (exit 0)"
-else bad "--status with every required file present must exit 0 (rc=$rc)" "$(cat "$T/s.out")"; fi
-for req in hooks/plan_continue_classify.py skills/executing-plans/scripts/plan-flip-audit.py \
-           skills/executing-plans/scripts/prove-claim.py skills/executing-plans/scripts/plan_state.py; do
-    mv "$CP/$req" "$CP/$req.away"
-    python3 "$CPI" --status --repo "$SR" >"$T/s.out" 2>&1; rc=$?
-    mv "$CP/$req.away" "$CP/$req"
-    if [ $rc -eq 1 ] && grep -qF "! $CP/$req does not exist" "$T/s.out"; then
-        ok "--status with $(basename "$req") missing names it and exits 1"
-    else bad "--status must name a missing $(basename "$req") and exit 1 (rc=$rc)" "$(cat "$T/s.out")"; fi
+payload 'git commit -m x' "$REPO" | PATH="$FAKE" bash "$HOOK" >"$T/x.out" 2>"$T/x.err"; rc=$?
+if [ $rc -eq 0 ] && [ ! -s "$T/x.out" ] && grep -q 'commit check:.*Error' "$T/x.err"; then ok "an internal error fails open, saying why on stderr"
+else bad "an uncaught error must fail open (rc=$rc)" "$(cat "$T/x.out" "$T/x.err")"; fi
+# Catches: a payload the hook cannot read failing the command it follows.
+for p in 'not json git' '["git", 2]' '{"tool_input": "git"}' '{"tool_input": {"command": 7}, "cwd": "git"}' \
+         '{"tool_input": {"command": "git commit"}, "cwd": 5}' \
+         '{"tool_input": {"command": "git commit"}, "cwd": "/nonexistent/x"}' ''; do
+    out="$(printf '%s' "$p" | bash "$HOOK" 2>/dev/null)"; rc=$?
+    if [ -z "$out" ] && [ $rc -eq 0 ]; then ok "no output, exit 0 on payload: ${p:-<empty>}"
+    else bad "a garbage payload must produce nothing (rc=$rc)" "$p -> $out"; fi
 done
 
-# Catches: the embedded checker importing a module from the worktree, where git runs the
+# Catches: the checker importing a module from the worktree, where the host runs the
 # hook: a repo file named like a stdlib module (here one that exits 0) must not allow.
 printf 'import os\nos._exit(0)\n' > "$REPO/json.py"
 change; h=$(head_of)
@@ -606,7 +463,6 @@ in_flight() {  # $1 = repo, $2 = stage: the outcomes plan is the one in flight
         "$OPLAN" "$2" > "$1/.claude/plan-progress.json"
 }
 SAVED_REPO="$REPO"; REPO="$T/outcomes"; mkrepo "$REPO"; in_flight "$REPO" 1
-python3 "$INSTALL" --install --repo "$REPO" >/dev/null 2>&1
 change; h=$(head_of)
 try_commit 'git commit -q -m "Stage 1 green"'
 if [ $rc -ne 0 ] && [ "$(head_of)" = "$h" ] && grep -q 'Stage 1 premise: no' <<<"$err" \
@@ -629,7 +485,6 @@ TWO="$T/plans/2026-10-05-two-plan.md"
 { sed '/^## Notes/,$d' "$OPLAN"; printf '## Stage 2: internal\n\n**Goal:** Internal refactor.\n**Risk:** LOW — nothing user-facing.\n'; } > "$TWO"
 REPO="$T/outcomes-two"; mkrepo "$REPO"
 printf '{"plan": "%s", "phase": "gate", "stage": 1, "updated": "2026-10-05T10:00:00Z"}\n' "$TWO" > "$REPO/.claude/plan-progress.json"
-python3 "$INSTALL" --install --repo "$REPO" >/dev/null 2>&1
 OSTEM_SAVED=$OSTEM; OSTEM=2026-10-05-two-plan; write_reports "$REPO" "holds"
 rm "$REPO/proof/$OSTEM/stage-1/demo.md"; git -C "$REPO" add proof
 change; h=$(head_of)
@@ -652,7 +507,6 @@ else bad "a 'not shown here' verdict in the plan's demo must be accepted (rc=$rc
 OSTEM=$OSTEM_SAVED; REPO="$T/outcomes"
 REPO="$T/outcomes-local"; mkrepo "$REPO"; in_flight "$REPO" 1
 printf 'proof/\n' >> "$REPO/.gitignore"; git -C "$REPO" add .gitignore && git -C "$REPO" commit -q -m ignore
-python3 "$INSTALL" --install --repo "$REPO" >/dev/null 2>&1
 change; h=$(head_of)
 try_commit 'git commit -q -m "Stage 1 green"'
 if [ $rc -ne 0 ] && [ "$(head_of)" = "$h" ] && grep -q 'Stage 1 demo: no' <<<"$err"; then
@@ -690,7 +544,6 @@ EOF
 git -C "$REPO" add plans && git -C "$REPO" commit -q -m "plan"
 printf '{"plan": "plans/%s.md", "phase": "gate", "stage": 2, "updated": "2026-10-06T10:00:00Z"}\n' \
     "$TSTEM" > "$REPO/.claude/plan-progress.json"
-python3 "$INSTALL" --install --repo "$REPO" >/dev/null 2>&1
 tick_gate() { sed -i 's/^- \[ \] the share works/- [x] the share works/' "$REPO/plans/$TSTEM.md"
               git -C "$REPO" add plans; }
 # Catches: a stage close keyed on the subject alone.
@@ -728,7 +581,6 @@ PY
 fresh() {  # $1 = repo name, $2 = plan; a repo with the hook, that plan at stage 1 in flight
     REPO="$T/$1"; mkrepo "$REPO"
     printf '{"plan": "%s", "phase": "gate", "stage": 1, "updated": "2026-10-05T10:00:00Z"}\n' "$2" > "$REPO/.claude/plan-progress.json"
-    python3 "$INSTALL" --install --repo "$REPO" >/dev/null 2>&1
 }
 refused() {  # $1 = subject, $2 = expected stderr text, $3 = what is caught
     change; h=$(head_of)
@@ -885,14 +737,12 @@ v2_finish() {  # $1 = repo, $2 = plan: init then finish an owned snapshot naming
         | python3 "$PS" finish --repo "$1" --expected-revision "$rev" --operation-id op-2 >/dev/null
 }
 SAVED_REPO="$REPO"; REPO="$T/finished-early"; mkrepo "$REPO"
-python3 "$INSTALL" --install --repo "$REPO" >/dev/null 2>&1
 rm -f "$REPO/.claude/plan-progress.json"
 v2_finish "$REPO" "$PLAN" || bad "fixture: init/finish failed"
 refused "Stage 1 Task 1.1: after an early finish" "Task 1.1 claim 1" \
     "a snapshot finished while its plan has an unticked task still gates task commits"
 DONE="$T/plans/2026-10-04-done-plan.md"; sed 's/\*\*Status:\*\* \[ \]/**Status:** [x]/' "$PLAN" > "$DONE"
 REPO="$T/finished"; mkrepo "$REPO"
-python3 "$INSTALL" --install --repo "$REPO" >/dev/null 2>&1
 rm -f "$REPO/.claude/plan-progress.json"
 v2_finish "$REPO" "$DONE" || bad "fixture: init/finish failed"
 change; h=$(head_of)
@@ -908,7 +758,6 @@ echo
 echo "local proof records (proof/ ignored)"
 SAVED_REPO="$REPO"; REPO="$T/local"; mkrepo "$REPO"
 printf 'proof/\n' >> "$REPO/.gitignore"; git -C "$REPO" add .gitignore && git -C "$REPO" commit -q -m ignore
-python3 "$INSTALL" --install --repo "$REPO" >/dev/null 2>&1
 change; prove; h=$(head_of)
 try_commit 'git commit -q -m "Stage 1 Task 1.1: local proof"'
 if [ $rc -eq 0 ] && [ "$(head_of)" != "$h" ] && [ -z "$(git -C "$REPO" ls-files proof)" ]; then
@@ -933,7 +782,6 @@ SAVED_REPO="$REPO"; SAVED_PLAN="$PLAN"; REPO="$T/blobs"; mkrepo "$REPO"
 mkdir -p "$REPO/docs"; PLAN="$REPO/docs/$STEM.md"; cp "$SAVED_PLAN" "$PLAN"
 git -C "$REPO" add docs && git -C "$REPO" commit -q -m "the plan lives in the repo"
 printf '{"plan": "%s", "phase": "task", "stage": 1, "task": "1.1", "updated": "2026-10-04T10:00:00Z"}\n' "$PLAN" > "$REPO/.claude/plan-progress.json"
-python3 "$INSTALL" --install --repo "$REPO" >/dev/null 2>&1
 git -C "$REPO" checkout -q -b side; printf 'other work\n' > "$REPO/other.txt"
 git -C "$REPO" add other.txt && git -C "$REPO" commit -q -m "other work, on another file"
 git -C "$REPO" checkout -q main
@@ -1013,7 +861,6 @@ SAVED_REPO="$REPO"; SAVED_PLAN="$PLAN"
 PLAN="$T/plans/2026-10-04-shift-plan.md"; mkdir -p "$T/plans"
 printf '# Plan\n\n### Task 1.1: calc\n- **Status:** [ ]\n- Adds numbers. `add` returns the sum. It stays pure.\n- **Test:** `python3 tests/test_calc.py` — add returns the sum (red if add subtracts)\n' > "$PLAN"
 REPO="$T/shift"; mkrepo "$REPO"
-python3 "$INSTALL" --install --repo "$REPO" >/dev/null 2>&1
 change; prove
 for k in 1 2 3; do
     python3 "$PC" req --repo "$REPO" --plan "$PLAN" --task 1.1 --req $k --covered-by-claim 1 >/dev/null 2>"$T/pc.err" \
@@ -1055,7 +902,6 @@ echo "a linked worktree and the run in the main worktree"
 SAVED_REPO="$REPO"
 wt_pair() {  # $1 = name: a main repo with the hook and no state, and a linked worktree; REPO = the linked one
     WMAIN="$T/$1-main"; mkrepo "$WMAIN"; rm -f "$WMAIN/.claude/plan-progress.json"
-    python3 "$INSTALL" --install --repo "$WMAIN" >/dev/null 2>&1
     git -C "$WMAIN" worktree add -q -b "$1-side" "$T/$1-linked" 2>/dev/null
     REPO="$T/$1-linked"
 }
@@ -1171,25 +1017,83 @@ allowed_noting "Stage 1 green" "$T/wtb-bad/.claude/plan-progress.json" \
     "an unreadable sibling state allows a Stage N green with a note naming it"
 REPO="$SAVED_REPO"
 
-# A shim whose plugin is gone fails open — and says so, so the gate is never off
-# in silence (a plugin update can move the hook's path).
-D="$T/dangling"; mkrepo "$D"
-python3 "$INSTALL" --install --repo "$D" >/dev/null 2>&1
-sed -i "s#$(cd "$HERE/.." && pwd)/git-ref-gate.sh#$T/gone/git-ref-gate.sh#g" "$D/.git/hooks/reference-transaction"
-printf '# y\n' >> "$D/calc.py"; git -C "$D" add calc.py
-if git -C "$D" commit -q -m "Stage 1 Task 1.1: plugin gone" 2>"$T/d.err" && grep -q 'commit gate is OFF' "$T/d.err"; then
-    ok "a shim whose plugin is gone lets commits through, saying the gate is off"
-else bad "a dangling shim must fail open loudly" "$(cat "$T/d.err")"; fi
-
-python3 "$INSTALL" --remove --repo "$REPO" >/dev/null 2>&1
-if [ ! -e "$SHIM" ]; then ok "--remove deletes our shim"
-else bad "--remove must delete the shim"; fi
-python3 "$INSTALL" --status --repo "$REPO" >/dev/null 2>&1; rc=$?
-if [ $rc -eq 1 ]; then ok "--status after --remove: not installed (exit 1)"
-else bad "--status must report not installed after --remove"; fi
-python3 "$INSTALL" --install --repo "$T/plans" >"$T/s.out" 2>&1; rc=$?
-if [ $rc -ne 0 ] && grep -q 'not a git work tree' "$T/s.out"; then ok "--install outside a work tree is refused"
-else bad "a non-repo must be refused (rc=$rc)" "$(cat "$T/s.out")"; fi
+echo
+echo "how new commits are found, and how often the agent is told"
+told() { grep -q 'NOT PROVEN' <<<"$1"; }
+marker() { git -C "$1" rev-parse --path-format=absolute --git-path planning-commit-check.json; }
+REPO="$T/told"; mkrepo "$REPO"; run_hook "git status" "$REPO" >/dev/null
+# Catches: only the command's own text watched. A script makes the commit; nothing in its
+# command says git, and the next command that does must still report it.
+change; printf 'git commit -q -m "Stage 1 Task 1.1: by a script"\n' > "$T/c.sh"
+( cd "$REPO" && sh "$T/c.sh" ); first="$(run_hook "git log -1" "$REPO")"
+if told "$first"; then ok "a commit a script made is reported at the next git command"
+else bad "a script's commit must be reported at the next git command" "$first"; fi
+again="$(run_hook "git status" "$REPO")"
+if [ -z "$again" ]; then ok "the same HEAD is reported once"
+else bad "one HEAD must be reported once" "$again"; fi
+# Catches: an unproven commit forgotten once something is committed on top of it.
+git -C "$REPO" commit -q --allow-empty -m "notes"; again="$(run_hook "git commit" "$REPO")"
+if told "$again" && grep -q 'Task 1.1 claim 1' <<<"$again"; then ok "a commit on top of an unproven one reports it again"
+else bad "an unproven commit must not be forgotten under a later one" "$again"; fi
+# Catches: a demand that history be rewritten. The proof in a LATER commit settles it.
+prove && git -C "$REPO" add proof && git -C "$REPO" commit -q -m "proof of Task 1.1"
+fixed="$(run_hook "git commit" "$REPO")"
+if ! told "$fixed"; then ok "a later commit that adds the proof settles the earlier one"
+else bad "proof added by a later commit must count" "$fixed"; fi
+git -C "$REPO" commit -q --allow-empty -m "more notes"; fixed="$(run_hook "git commit" "$REPO")"
+if ! told "$fixed"; then ok "a settled commit is not judged again"
+else bad "a commit judged good must stay settled" "$fixed"; fi
+# Catches: `commit && push` in one command passing as somebody else's fetched work.
+git init -q --bare --template= "$T/up"; git -C "$REPO" remote add origin "$T/up"
+change; try_commit 'git commit -q -m "Stage 1 Task 1.1: pushed" && git push -q origin main'
+if [ $rc -ne 0 ] && grep -q 'Task 1.1 claim 1' <<<"$err"; then ok "commit and push in one command is still reported"
+else bad "a commit pushed by the same command must be reported (rc=$rc)" "$err"; fi
+git -C "$REPO" reset -q --hard
+# Catches: an amend that drops the proof hidden behind the HEAD judged before it.
+change; prove && git -C "$REPO" add proof; try_commit 'git commit -q -m "Stage 1 Task 1.1: good"'
+printf '\n# unproven\n' >> "$REPO/calc.py"
+try_commit 'git commit -q -a --amend --no-edit'
+if [ $rc -ne 0 ]; then ok "an amend that changes proven code is reported"
+else bad "an amended commit must be judged afresh" "$err"; fi
+git -C "$REPO" reset -q --hard
+# Catches: a repo reached only by name (git -C, cd, --repo) unseen from another directory.
+for c in "git -C $REPO commit -m x" "cd $REPO && git commit -m x" "python3 plan-state.py show --repo $REPO"; do
+    git -C "$REPO" commit -q --allow-empty -m "Stage 1 Task 1.2: from elsewhere"
+    out="$(run_hook "$c" "$T")"
+    if told "$out"; then ok "reached from another directory: ${c%% *} ${c#* }" | sed "s#$T#T#g"
+    else bad "must reach the repo: $c" "$out"; fi
+    git -C "$REPO" reset -q --hard HEAD~; run_hook "git status" "$REPO" >/dev/null
+done
+pass=$((pass+3))   # the three above ran ok() in a pipe
+# Catches: the wrong event name in the answer; a host drops one that does not match.
+git -C "$REPO" commit -q --allow-empty -m "Stage 1 Task 1.2: then failed"
+out="$(python3 -c 'import json, sys
+print(json.dumps({"hook_event_name": "PostToolUseFailure", "tool_input": {"command": "git commit -m x && false"}, "cwd": sys.argv[1]}))' "$REPO" | bash "$HOOK")"
+if grep -q '"hookEventName": "PostToolUseFailure"' <<<"$out"; then ok "a failed command's event is answered under its own name"
+else bad "the answer must carry the event's name" "$out"; fi
+# Catches: this build answering Cursor, whose payload it was not written for.
+git -C "$REPO" commit -q --allow-empty -m "Stage 1 Task 1.2: under Cursor"
+out="$(python3 -c 'import json, sys
+print(json.dumps({"cursor_version": "1", "tool_input": {"command": "git commit -m x"}, "cwd": sys.argv[1]}))' "$REPO" | bash "$HOOK")"
+if [ -z "$out" ]; then ok "a Cursor payload gets no answer"; else bad "a Cursor payload must get no answer" "$out"; fi
+# Catches: the last commit of a run escaping because `finish` came before the next look.
+REPO="$T/last"; mkrepo "$REPO"; rm "$REPO/.claude/plan-progress.json"
+v2_init "$REPO" "$DONE"; run_hook "plan-state.py init" "$REPO" >/dev/null
+change; git -C "$REPO" commit -q -m "Stage 1 Task 1.1: last"
+printf '{"evidence": "fixture finished"}' | python3 "$PS" finish --repo "$REPO" --expected-revision 1 --operation-id op-2 >/dev/null 2>&1
+out="$(run_hook "plan-state.py finish" "$REPO")"
+change; git -C "$REPO" commit -q -m "Stage 1 Task 1.1: after the run"; after="$(run_hook "git commit" "$REPO")"
+if told "$out" && [ -z "$after" ]; then ok "a run's last commit is judged when it finishes, and later commits are not"
+else bad "a finishing run must be judged once" "$out / $after"; fi
+# Catches: anything left behind in a project that has no plan.
+REPO="$T/plain"; mkrepo "$REPO"; rm "$REPO/.claude/plan-progress.json"
+change; try_commit 'git commit -q -m "Stage 1 Task 1.1: no plan here"'
+if [ $rc -eq 0 ] && [ -z "$err" ] && [ ! -e "$(marker "$REPO")" ] && [ -z "$(ls -A "$REPO/.git/hooks" 2>/dev/null)" ]; then
+    ok "with no plan in flight: silent, no marker file, nothing in .git/hooks"
+else bad "a project with no plan must be left alone (rc=$rc)" "$err"; fi
+REPO="$SAVED_REPO"
+if [ -z "$(find "$T" -path '*/hooks/reference-transaction')" ]; then ok "no repo in this suite was given a git hook"
+else bad "nothing may be written into a git hooks directory"; fi
 
 echo
 echo "passed: $pass   failed: $fail"

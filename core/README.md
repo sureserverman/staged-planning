@@ -1,6 +1,6 @@
 # planning
 
-A ten-skill pipeline (v4.0.0) that turns a vague idea into executed work — including redesigning an app to a Claude Design handoff — and keeps each project's contracts and records honest. Each skill hands off to the next; they were designed as a unit.
+A ten-skill pipeline (v5.0.0) that turns a vague idea into executed work — including redesigning an app to a Claude Design handoff — and keeps each project's contracts and records honest. Each skill hands off to the next; they were designed as a unit.
 
 ## Highlights
 
@@ -249,15 +249,25 @@ Enable per project in `.claude/settings.json`:
 open on every unexpected condition and always exits 0. Full contract:
 `skills/executing-plans/references/plan-continue-hook.md`.
 
-### Proof-record commit gate — **opt-in per project**
+### Commit check — **on, inert outside a plan run**
 
-A git `reference-transaction` hook (`hooks/git-ref-gate.sh`) that refuses a task commit
-without valid `prove-claim.py` records, while a plan is in flight, for a task the plan marks
-`Proof: required` (its first claim and each claim marked `(red if …)`); a record that is
-present on any task is validated too. A task commit is one whose
-subject names a task of the plan (*"Stage 2 Task 2.3: …"*). It reads the finished commit, so
-`--no-verify`, `-a`, `--amend`, `commit-tree` + `update-ref`, cherry-pick and a detached HEAD
-all pass through it. A record must match the commit's own tree and the plan's current wording.
+A hook after each shell command (`hooks/commit-check.sh`, `PostToolUse` and
+`PostToolUseFailure` on `Bash`). While a plan is in flight it looks at the commits that are
+new since its last look, and tells the agent about a task commit without valid
+`prove-claim.py` records, for a task the plan marks `Proof: required` (its first claim and
+each claim marked `(red if …)`), or a stage closed without its reports. A record that is
+present on any task is validated too. A task commit is one whose subject names a task of the
+plan (*"Stage 2 Task 2.3: …"*).
+
+It is a plugin hook like the others: nothing is written into your project's git hooks, and a
+plugin update needs no second step. It runs after the command, so it cannot refuse a commit.
+It names what is missing once per `HEAD`, and again when `HEAD` moves, until it is proven;
+`plan-flip-audit.py` at the stage gate is what fails the gate. Proof added by a later commit
+counts, so nothing already pushed has to be rewritten. It reads commits, not commands:
+`--no-verify`, `-a`, `--amend`, plumbing, a cherry-pick, a detached `HEAD` and a commit made
+by a script (seen at the next command that mentions git) all come under it.
+
+A record must match the commit's own tree and the plan's current wording.
 A record binds two maps of `{path: blob id}`, read from the index the proof ran on:
 `touched_blobs`, the files its break touched (`touched`), and `witness_blobs`, the tracked
 files the test (or a req's check) command names — an interpreter's script argument, a tracked
@@ -274,43 +284,33 @@ tracked — writes neither map, and the record falls back to the fingerprint rul
 against the whole tree, as is a record without both maps (written before this binding). So is a
 deviation, which proves no file: in a plan kept in the repo, record a deviation after the
 task's Status flip, or the flip stales it. A req covered by a claim carries that claim's maps,
-and the commit gate refuses a covered req carrying a map that differs from the claim it
+and the commit check reports a covered req carrying a map that differs from the claim it
 cites. A record has drifted when a later commit holds another blob for a file it binds. Drift
-is reported, never refused: a `Stage N green` commit names it on stderr, with the file and the
-record, and lands. `plan-flip-audit.py --repo` reports drift against HEAD as advisory (finding
+is named, never a failure: at a `Stage N green` commit the check names the file and the
+record. `plan-flip-audit.py --repo` reports drift against HEAD as advisory (finding
 8, once per record, a covered req under its claim), and says whether the stage closed on the
 proof or on a file that had already changed. Re-proving rebinds the record to the tree it
 runs on. With `proof/` committed, the new record lands with the commit that carries it; with
 `proof/` kept local, it binds to the next commit whose subject names that task.
-A file under `proof/` that is not a record is named on stderr and the commit lands. A
-requirement whose only records fail to validate is refused (the audit only advises on requirements). A proven commit lands by
-any route. Not checked: a commit naming no task; a commit already reachable from a local branch
-or a remote-tracking ref (a fetched one, or one written there by hand); a ref other than `HEAD`
-and `refs/heads/*`; and past the newest 200 commits of one update, which it says on stderr.
-With no plan in flight (no execution state, or one naming no plan or a plan that is gone) it
-refuses one commit: a `Stage N green` subject, since a stage closed with no state could never
-be checked. The refusal names `plan-state.py init`. A snapshot the gate cannot read or that names another branch (`state_error`) and a
-finished run are not "no plan": the gate allows them, so a new plan started after a finished
-one is ungated until `plan-state.py init` records it.
+A file under `proof/` that is not a record is named and is no failure. A requirement whose
+only records fail to validate is reported (the audit only advises on requirements). Not
+checked: a commit naming no task; a commit made before the run was first seen; a commit on a
+remote-tracking ref that another committer made; and past the newest 200 new commits, which
+it says. With no plan in flight it names one commit: a `Stage N green` one just made, since a
+stage closed with no state could never be checked; the message names `plan-state.py init`. An
+execution state it cannot read, or one that names another branch (`state_error`), is named
+and judges nothing. A finished run is judged once, as it finishes.
 
-Nothing installs it. Opt a project in with:
+What it has judged is kept in `planning-commit-check.json` in the worktree's git directory,
+written only while a plan is in flight or when it had something to say.
 
-```bash
-python3 <planning>/skills/executing-plans/scripts/proof-hooks-install.py --install --repo .
-```
+A `PreToolUse` hook on `Bash` (`hooks/proof-guard.sh`) denies a commit while a
+`prove-claim.py` run is in progress or an interrupted one left its journal, since
+`git commit -a` would carry the break. Both hooks fail open on their own errors.
 
-`--status` reports it; `--remove` takes it out. The installer refuses to replace someone else's
-`reference-transaction` hook, and refuses a hooks directory outside the repo (a shared or global
-`core.hooksPath`), since a shim there would gate every repo that uses it.
-
-A `PreToolUse` hook on `Bash` (`hooks/hooks.json` → `hooks/proof-guard.sh`) keeps the gate on.
-In an opted-in repo with a plan in flight, it denies a command that mentions `hooksPath`, names
-the hook file or `.git/hooks`, or runs the installer's `--remove` — remove it yourself with
-`! python3 …/proof-hooks-install.py --remove --repo .`. Everywhere else it does nothing. It is
-a rail, not a sandbox: shell quoting, deleting `.claude/plan-progress.json` and the Write/Edit
-tools get past it. Both hooks fail open on their own errors, and the installed shim lets every
-update through, saying the gate is OFF, if the plugin copy it points at is gone — re-run
-`--install`.
+Up to 4.0.0 this was a git hook installed per project. Remove a leftover one with
+`rm .git/hooks/reference-transaction`, if its second line starts
+`# planning commit gate — installed by`.
 
 ### Dispatch log — **on, inert outside a plan run**
 

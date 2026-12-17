@@ -132,7 +132,7 @@ def argparse_scripts(build):
 # set unnoticed.
 KNOWN = {"check-master-register.py", "context-usage.py", "evaluation-ledger.py",
          "handoff-envelope.py", "owner-decision.py", "plan-flip-audit.py", "plan-state.py",
-         "proof-hooks-install.py", "prove-claim.py", "review-ledger-check.py",
+         "prove-claim.py", "review-ledger-check.py",
          "stage-brief.py", "statusline-install.py", "validate-dispatch.py",
          "validate-gate-checks.py"}
 

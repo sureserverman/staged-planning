@@ -53,7 +53,7 @@ or whose product is a checker that produces a verdict — a validator, an audit,
 task pays one mutation proof, for its first claim and each claim marked `(red if …)`
 (`../../executing-plans/SKILL.md` Step 3.3 rule 4a). It buys the one check nothing else
 makes: that the test can fail. Any other task goes from green to its commit, and the record
-audit and the commit gate ask nothing of it. The field takes one value; `Proof: skip` is not
+audit and the commit check ask nothing of it. The field takes one value; `Proof: skip` is not
 a thing, because an absent field already means no proof is owed.
 
 ### `Test:` — the outcome, and a way to go red

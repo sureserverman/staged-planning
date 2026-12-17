@@ -197,12 +197,12 @@ probe app from an installed platform stage-verify skill, which shares to the app
 for files as another app does). **Dispatch the evaluator with that output exactly as
 printed** — do not summarise it, reword an Outcome, or add a fallback. The evaluator fills in
 `demo.md`, and the `Stage N green` commit carries it (or, with `proof/` local, leaves it on
-disk): the git hook refuses that commit unless every Outcome's section quotes the plan, reads
+disk): the commit check reports that commit, and the record audit fails the gate, unless every Outcome's section quotes the plan, reads
 `Verdict: holds` or `not shown here`, and has evidence. At an earlier stage the command prints
 one line and writes nothing, and that stage's green commit needs no demo. Its Outcomes are held to the worksheet as first
 committed, so a worksheet rewritten later does not move them; with `proof/` local the
 worksheet has no history, and the copy on disk is the baseline — so deleting the plan's
-Outcomes together with both reports goes unseen there. Limits the hook cannot decide: an
+Outcomes together with both reports goes unseen there. Limits the check cannot decide: an
 Outcome dropped before the worksheet's first commit never reaches the baseline, which is why
 the worksheet is committed with the stage's first task; a worksheet moved into place with
 `git mv` has no first add, and its current copy becomes the baseline; an owner note counts
@@ -220,7 +220,7 @@ The demo is the plan's gate evaluator, so it follows the tier: at `none` and `li
 not run, and a green commit needs the premise worksheet only. Where
 the tier mandates it, two forms stand in. One is the owner's evidenced opt-out: a `## Not demoed`
 section in `demo.md` quoting their words (`owner, <date>: "<words>"`). A reason in the
-executor's own words is not one, and the hook refuses it. The other, below `high`, is the skip
+executor's own words is not one, and the check reports it. The other, below `high`, is the skip
 form of § Skipped when a recorded command decides the goal.
 
 With no device or environment to drive, the evaluator grades those Outcomes `not shown
@@ -313,11 +313,11 @@ Any other evaluator line saying `skipped` fails too. So does a scope line where 
 is mandated, unless it quotes the owner: an excuse word does not excuse a mandated evaluator.
 A mandated gate reporting no evaluator line fails as well.
 
-At the plan's last gate, `demo.md` records the skip in place of a demo, and the git hook
+At the plan's last gate, `demo.md` records the skip in place of a demo, and the commit check
 holds it to that form. It carries the same ``Evaluator: skipped — goal command
 `<cmd>` at <sha>`` line. Under each `## Outcome K` come the quoted Outcome,
 `Verdict: holds`, ``Decided by: `<command>` at <sha>`` naming a ticked gate box's command, and
-`Evidence:` with what the command printed, on its own lines after that label. The hook refuses the form at a plan declaring `high`, at a gate with a
+`Evidence:` with what the command printed, on its own lines after that label. The check reports the form at a plan declaring `high`, at a gate with a
 `(judgment)` line, without a ticked `(goal)` box running the named command, at a `<sha>` that is not the tree the
 stage ends on, or with an Outcome whose `Decided by:` is missing or names a command no ticked
 gate box runs.

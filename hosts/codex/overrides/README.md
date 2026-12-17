@@ -27,7 +27,7 @@ python3 <plugin folder>/scripts/install-agents.py --install  # copy the missing 
 `planning:design-handoff-reproducer`, `planning:claim-verifier` and
 `planning:goal-evaluator`.
 
-Trust the hooks. Plugin hooks start untrusted on Codex; review and trust the four in
+Trust the hooks. Plugin hooks start untrusted on Codex; review and trust the five in
 `/hooks` to turn them on.
 
 ## Skills
@@ -53,17 +53,15 @@ Trust the hooks. Plugin hooks start untrusted on Codex; review and trust the fou
   it), a finished run, a measured handoff, or stale state. A loop guard ends it after 25
   continuations with no movement (`CODEX_PLAN_CONTINUE_MAX`). It is opt-in per session:
   start the Codex session that executes a plan with `CODEX_PLAN_CONTINUE=1`.
-- **proof-guard** (PreToolUse, shell commands). While a plan is in flight it denies a
-  command that would switch off the proof-record commit gate.
+- **proof-guard** (PreToolUse, shell commands). It denies a commit while a
+  `prove-claim.py` run has, or may have left, the code broken.
+- **commit-check** (PostToolUse, shell commands). While a plan is in flight it looks at each new
+  commit after the command that made it. A task the plan marks `Proof: required` with no
+  valid proof, or a stage closed without its reports, is named to the agent, which fixes it
+  with a follow-up commit. Nothing is installed in your project.
 - **dispatch-log** (SubagentStart, SubagentStop). Logs each spawned agent's role and id,
   so `review-ledger-check.py` can check a gate's claimed reviews against the agents that
   actually started.
-
-The proof-record commit gate itself is a git hook, opt-in per project:
-`python3 <plugin folder>/skills/executing-plans/scripts/proof-hooks-install.py --install --repo <repo>`. In an opted-in repo with no plan in flight it
-refuses one commit, a `Stage N green` subject, and its refusal names `plan-state.py init`. A snapshot the gate cannot read or that names another branch (`state_error`) and a
-finished run are not "no plan": the gate allows them, so a new plan started after a finished
-one is ungated until `plan-state.py init` records it.
 
 ## Where artifacts live
 

@@ -17,7 +17,7 @@ features:
     status: native
   - id: dispatch-log
     status: native
-  - id: git-ref-gate
+  - id: commit-check
     status: native
   - id: handoff-envelope
     status: native

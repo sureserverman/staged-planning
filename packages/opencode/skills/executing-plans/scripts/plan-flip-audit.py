@@ -352,7 +352,7 @@ STATUS_TICKED = re.compile(r"^\s*[-*+]\s*\*\*Status:\*\*\s*\[[xX]\]")
 PROOF_REQUIRED = re.compile(r"^\s*[-*+]\s*\*\*Proof:\*\*\s*required\b", re.I)
 TEST_FIELD = re.compile(r"^\s*[-*+]\s*\*\*Test:\*\*\s*(.*)$")
 # The tasks a commit SUBJECT names. One reader for the audit and the git ref hook
-# (hooks/git-ref-gate.sh), so they cannot disagree about which commit is whose:
+# (hooks/commit_check.py), so they cannot disagree about which commit is whose:
 # case-insensitive, "Task 2.1", "task-2.1", "Task #2.1", "Tasks 2.1 and 2.2",
 # "Task 1.1 + Task 1.2", and ranges within a stage, "Tasks 2.4-2.7".
 TASK_LIST = re.compile(
@@ -1499,7 +1499,7 @@ def proof_records(repo, plan):
                 text, at = rec["text"], j
         items.append((rel, rec, kind, task, k, text, at))
     # A record under a clause's own number that carries the clause's text decides that
-    # clause, valid or not, whatever the file order (as the commit gate reads it); a
+    # clause, valid or not, whatever the file order (as the commit check reads it); a
     # renumbered record counts for a clause only without one. Own-number records go first.
     own = {(task, kind, k) for _rel, rec, kind, task, k, text, at in items
            if at == k and text is not None and isinstance(rec, dict)

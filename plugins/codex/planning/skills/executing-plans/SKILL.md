@@ -419,7 +419,7 @@ out whether it is.
    `python3 <planning-plugin>/skills/executing-plans/scripts/stage-brief.py premise --plan <plan> --repo <repo> --stage <N>` writes
    (`proof/<plan>/stage-<N>/premise.md`): one entry per assumption — what was checked, the
    command, what came back, and a verdict. Commit it with the stage's first task (with
-   `proof/` local, it stays on disk); the `Stage N green` commit is refused without it.
+   `proof/` local, it stays on disk); the `Stage N green` commit is flagged without it.
 4. **If one is false, stop** (§ Stop conditions, "The plan's premise is false"). Report the
    evidence and what it means for the Goal, and record the stop with `plan-state.py
    set-blocker` (`awaiting_owner_decision`). Do not build around it, and do not record it as

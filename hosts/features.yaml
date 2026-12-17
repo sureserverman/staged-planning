@@ -12,11 +12,11 @@ features:
   - id: stop-continue
     what: a Stop hook keeps a plan in flight running past an early end of turn
   - id: proof-guard
-    what: a tool-use guard refuses edits that would bypass the proof records while a plan runs
+    what: a tool-use guard refuses a commit while a proof run has, or may have left, the code broken
   - id: dispatch-log
     what: a hook logs each agent dispatch, for the review-ledger check
-  - id: git-ref-gate
-    what: an opt-in git reference-transaction hook refuses an unproven task commit
+  - id: commit-check
+    what: a hook after each shell command names a new task commit that lacks its proof, to the agent
   - id: handoff-envelope
     what: a session handoff writes and verifies the handoff envelopes
   - id: plan-progress

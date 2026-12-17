@@ -53,15 +53,15 @@ model, so each runs on the model of the session that spawns it.
   record: a blocker recorded with `plan-state.py set-blocker`, a finished run, a measured
   handoff and stale state end the turn. It is opt-in per session: start Grok with
   `GROK_PLAN_CONTINUE=1`. `GROK_PLAN_CONTINUE_MAX` caps continuations with no movement.
-- **proof-guard** (PreToolUse, `run_terminal_command`). While a plan is in flight it
-  denies a command that would switch off the proof-record commit gate.
+- **proof-guard** (PreToolUse, `run_terminal_command`). It denies a commit while a
+  `prove-claim.py` run has, or may have left, the code broken.
+- **commit-check** (PostToolUse, `run_terminal_command`). While a plan is in flight it looks at each new
+  commit after the command that made it. A task the plan marks `Proof: required` with no
+  valid proof, or a stage closed without its reports, is named to the agent, which fixes it
+  with a follow-up commit. Nothing is installed in your project.
 - **dispatch-log** (PreToolUse on `spawn_subagent`, SubagentStart, SubagentStop). Logs
   each spawned agent, so `review-ledger-check.py` can check a gate's claimed reviews
   against the agents that actually started.
-
-The proof-record commit gate itself is a git hook, opt-in per project:
-`python3 <plugin folder>/skills/executing-plans/scripts/proof-hooks-install.py --install --repo <repo>`.
-`<plugin folder>` is the installed copy under `~/.grok/installed-plugins/`.
 
 ## The progress bar
 

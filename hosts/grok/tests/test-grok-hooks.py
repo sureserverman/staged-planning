@@ -7,11 +7,11 @@ shape grok-probe.sh recorded from Grok 2.0.15 (camelCase fields beside their sna
 twins), and with the variables Grok sets for a plugin hook (GROK_PLUGIN_ROOT and its alias
 CLAUDE_PLUGIN_ROOT, CLAUDE_PROJECT_DIR, GROK_SESSION_ID).
 
-  wiring      Stop, PreToolUse on run_terminal_command and on spawn_subagent, SubagentStart
-              and SubagentStop each reach a script the build ships; Claude Code's tool
+  wiring      Stop, PreToolUse and PostToolUse on run_terminal_command, PreToolUse on
+              spawn_subagent, SubagentStart and SubagentStop each reach a script the build ships; Claude Code's tool
               names (Bash, Agent, Task) reach none
-  commit gate in a repo with the shim and a plan in flight, a git command that turns the
-              gate off is denied, in the reply form Grok reads; an ordinary one is not
+  commits     a commit while a proof has the code broken is denied, in the reply form Grok
+              reads; an unproven task commit is named to the agent after the command
   dispatch    a spawn_subagent call writes its dispatch line (type and description), and
               SubagentStart and SubagentStop write start and stop lines with the id
   stop        opted in with GROK_PLAN_CONTINUE=1 and a plan in flight, a turn ending on a
@@ -97,25 +97,24 @@ try:
     check(ships(commands("PreToolUse", "run_terminal_command"))
           and "proof-guard.sh" in " ".join(commands("PreToolUse", "run_terminal_command")),
           "PreToolUse on run_terminal_command runs the shipped proof-guard.sh")
+    check(ships(commands("PostToolUse", "run_terminal_command"))
+          and "commit-check.sh" in " ".join(commands("PostToolUse", "run_terminal_command")),
+          "PostToolUse on run_terminal_command runs the shipped commit-check.sh")
     for ev, tool in (("PreToolUse", "spawn_subagent"), ("SubagentStart", None), ("SubagentStop", None)):
         check(ships(commands(ev, tool)) and "dispatch-log.sh" in " ".join(commands(ev, tool)),
               f"{ev}{' on ' + tool if tool else ''} runs the shipped dispatch-log.sh")
-    check(not any(commands("PreToolUse", t) for t in ("Bash", "Agent", "Task")),
+    check(not any(commands(e, t) for e in ("PreToolUse", "PostToolUse") for t in ("Bash", "Agent", "Task")),
           "no hook is wired to Claude Code's tool names")
 
-    # --- commit gate
+    # --- commits
     state()
-    inst = os.path.join(out, "skills", "executing-plans", "scripts", "proof-hooks-install.py")
-    r = subprocess.run([sys.executable, inst, "--install", "--repo", repo], capture_output=True,
-                       text=True, env=gitenv)
-    check(r.returncode == 0, "fixture: the commit-gate shim installs")
 
-    def shell(cmd):
-        p = base("pre_tool_use", "PreToolUse")
+    def shell(cmd, event="PreToolUse", snake="pre_tool_use"):
+        p = base(snake, event)
         p.update(toolName="run_terminal_command", tool_name="run_terminal_command",
                  toolInput={"command": cmd, "description": "x"},
                  tool_input={"command": cmd, "description": "x"}, toolUseId="t1", tool_use_id="t1")
-        return fire("PreToolUse", p, tool="run_terminal_command")
+        return fire(event, p, tool="run_terminal_command")
 
     def denied(res):
         for _, so in res:
@@ -127,9 +126,26 @@ try:
             if h.get("permissionDecision") == "deny" or d.get("decision") == "deny":
                 return True
         return False
-    check(denied(shell("git -c core.hooksPath=/dev/null commit -m x")),
-          "a commit with the gate turned off is denied")
+    journal = os.path.join(repo, ".git", "prove-claim-journal.json")
+    open(journal, "w").write("{}")
+    check(denied(shell("git commit -a -m x")), "a commit while a proof may have the code broken is denied")
     check(not denied(shell("git status")), "an ordinary git command is not denied")
+    os.remove(journal)
+    check(not denied(shell("git commit -a -m x")), "an ordinary commit is not denied")
+
+    def told(res):
+        return " ".join(json.loads(so)["hookSpecificOutput"]["additionalContext"] for _, so in res if so.strip())
+    after = lambda cmd: told(shell(cmd, "PostToolUse", "post_tool_use"))
+    plan_file = os.path.join(tmp, "p-plan.md")
+    open(plan_file, "w").write("# Plan\n\n### Task 9.1: calc\n- **Status:** [ ]\n- **Proof:** required\n- It adds.\n"
+                               "- **Test:** `python3 t.py` — it adds (red if it subtracts)\n")
+    after("git status")
+    subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                    "--allow-empty", "-m", "Stage 9 Task 9.1: calc"], check=True, env=gitenv)
+    check("Task 9.1 claim 1: no record" in after("git commit -m x"),
+          "an unproven task commit is named to the agent after the command")
+    check(after("git status") == "", "and once for that HEAD")
+    os.remove(plan_file)
 
     # --- dispatch
     if os.path.exists(log_path):

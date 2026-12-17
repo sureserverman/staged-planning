@@ -181,9 +181,9 @@ features:
   - id: dispatch-log
     status: native
     note: 'SubagentStart (parent sessionId, subagentType) and SubagentStop (the child''s sessionId) fired in both modes, as did PreToolUse on spawn_subagent'
-  - id: git-ref-gate
+  - id: commit-check
     status: native
-    note: 'a git reference-transaction hook, installed by proof-hooks-install.py as on every host'
+    note: 'PostToolUse on run_terminal_command, which fires on a non-zero exit too; its additionalContext reaches the model (checked live on Grok 2.0.15)'
   - id: handoff-envelope
     status: native
     note: 'the writer learns its id from $PLANNING_SUPERVISOR_ID_CMD, as on every host; not exercised by the probe'

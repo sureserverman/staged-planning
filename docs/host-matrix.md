@@ -10,9 +10,9 @@ Each feature's status per host: `native` (the host does it as the identity host 
 | `review-dispatch` | a review or evaluator runs as a fresh agent that sees only its brief | native | equivalent | native | native |
 | `parallel-dispatch` | Dispatch YES tasks run as concurrent agents | native | equivalent | native | native |
 | `stop-continue` | a Stop hook keeps a plan in flight running past an early end of turn | native | equivalent | native | absent |
-| `proof-guard` | a tool-use guard refuses edits that would bypass the proof records while a plan runs | native | equivalent | native | equivalent |
+| `proof-guard` | a tool-use guard refuses a commit while a proof run has, or may have left, the code broken | native | equivalent | native | equivalent |
 | `dispatch-log` | a hook logs each agent dispatch, for the review-ledger check | native | equivalent | native | equivalent |
-| `git-ref-gate` | an opt-in git reference-transaction hook refuses an unproven task commit | native | native | native | native |
+| `commit-check` | a hook after each shell command names a new task commit that lacks its proof, to the agent | native | equivalent | native | equivalent |
 | `handoff-envelope` | a session handoff writes and verifies the handoff envelopes | native | native | native | absent |
 | `plan-progress` | the execution state file the progress display and the tools read | native | native | native | native |
 | `statusline` | a status-line progress bar for the plan in flight | native | equivalent | equivalent | equivalent |
@@ -44,8 +44,9 @@ Each feature's status per host: `native` (the host does it as the identity host 
 - **codex / `dispatch-log`** (equivalent): a hook fork takes the project folder from the payload's cwd and logs subagent start and stop only
 - **grok / `dispatch-log`** (native): SubagentStart (parent sessionId, subagentType) and SubagentStop (the child's sessionId) fired in both modes, as did PreToolUse on spawn_subagent
 - **opencode / `dispatch-log`** (equivalent): dispatch-log.ts turns a subagent call (input.agent), its child session.created with a parentID and the child session's own execution end into payloads for core's dispatch-log.sh, each dispatch row naming the agent under agent_name; on 2.5.1 a subagent runs in the background, so the call's end is not the child's; it never throws
-- **grok / `git-ref-gate`** (native): a git reference-transaction hook, installed by proof-hooks-install.py as on every host
-- **opencode / `git-ref-gate`** (native): a git reference-transaction hook, installed by proof-hooks-install.py as on every host
+- **codex / `commit-check`** (equivalent): PostToolUse on Bash, which fires on a non-zero exit too; plugin hooks start untrusted until the user trusts them
+- **grok / `commit-check`** (native): PostToolUse on run_terminal_command, which fires on a non-zero exit too; its additionalContext reaches the model (checked live on Grok 2.0.15)
+- **opencode / `commit-check`** (equivalent): commit-check.ts runs core's commit-check.sh from execute.after on the shell tool and adds what it says to the result the model reads (checked live on OpenCode 2.5.1)
 - **codex / `handoff-envelope`** (native): the writer learns its id from $PLANNING_SUPERVISOR_ID_CMD, as on every host
 - **grok / `handoff-envelope`** (native): the writer learns its id from $PLANNING_SUPERVISOR_ID_CMD, as on every host; not exercised by the probe
 - **opencode / `handoff-envelope`** (absent): handoff-envelope.py does not ship, and supervised handoff is waived on OpenCode: a handoff is the RESUME HERE block and phase handoff, and the next session is resumed by hand
