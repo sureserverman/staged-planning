@@ -3,8 +3,8 @@
 
 Four fixture homes, one per host. Each loads `planning@staged-planning`; a second case on
 each adds a copy the gate must not miss. On Claude Code and Codex the host names its
-source, so the second copy is `planning@example-market` and `--forbid` catches it. On Cursor
-and OpenCode no marketplace is recorded, so a copy that declares no id reads
+source, so the second copy is `planning@example-market` and `--forbid` catches it. On Grok
+(a local install) and OpenCode no marketplace is recorded, so a copy that declares no id reads
 `planning@local`, and `--expect planning@staged-planning` fails on the duplicate. Every id
 here is invented. Stdlib only.
 """
@@ -76,11 +76,28 @@ def package(root, rel, ident, skills=("executing-plans",)):
     return base
 
 
-def cursor_home(root, copies):
-    for name, ident in copies:
-        base = package(root, f"home/.cursor/plugins/local/{name}", ident)
-        write(os.path.join(base, ".cursor-plugin", "plugin.json"),
-              json.dumps({"name": name.split("-")[0], "version": "1.0.0"}))
+def grok_home(root, copies, disabled=(), untrusted=()):
+    """A fake grok: `inspect --json` lists each copy as Grok loads it (enabled or not), and
+    `plugin list --json` gives the marketplace of each, as grok 2.0.15 prints them."""
+    plugins, listed = [], []
+    for name, ident, market in list(copies) + [(n, i, m) for n, i, m in disabled]:
+        base = package(root, f"home/.grok/installed-plugins/{name}-0a1b2c3d", ident)
+        write(os.path.join(base, ".grok-plugin", "plugin.json"), json.dumps({"name": name}))
+        on = (name, ident, market) not in disabled
+        plugins.append({"name": name.split("-")[0], "path": base, "enabled": on,
+                        "trusted": (name, ident, market) not in untrusted})
+        if on:
+            listed.append({"status": "installed", "name": name.split("-")[0], "path": base,
+                           "version": "1.0.0", "source": "/src", "marketplace": market})
+    insp, lst = os.path.join(root, "grok-inspect.json"), os.path.join(root, "grok-list.json")
+    write(insp, json.dumps({"plugins": plugins, "skills": []}))
+    write(lst, json.dumps(listed))
+    path = os.path.join(root, "bin", "grok")
+    write(path, "#!/bin/sh\n"
+                f'[ "$1 $2" = "inspect --json" ] && exec cat "{insp}"\n'
+                f'[ "$1 $2 $3" = "plugin list --json" ] && exec cat "{lst}"\n'
+                "exit 2\n")
+    os.chmod(path, 0o755)
 
 
 def opencode_home(root, loose_copy):
@@ -88,7 +105,7 @@ def opencode_home(root, loose_copy):
     write(os.path.join(pkg, "package.json"), json.dumps({"name": "opencode-example"}))
     write(os.path.join(pkg, "src", "index.ts"), "export default {}\n")
     extra = package(root, "pkgs/extra", "extra@example-tools", skills=("extra-skill",))
-    cfg = {"plugin": [f"file://{pkg}/src/index.ts"],
+    cfg = {"plugins": [pkg],
            "skills": {"paths": [os.path.join(extra, "skills")]}}
     write(os.path.join(root, "home", ".config", "opencode", "opencode.json"), json.dumps(cfg))
     if loose_copy:
@@ -113,8 +130,8 @@ for host, clean, dirty in [
      lambda r: claude_home(r, [OURS, "planning@example-market"])),
     ("codex", lambda r: codex_home(r, [OURS]),
      lambda r: codex_home(r, [OURS, "planning@example-market"])),
-    ("cursor", lambda r: cursor_home(r, [("planning", OURS)]),
-     lambda r: cursor_home(r, [("planning", OURS), ("planning-old", None)])),
+    ("grok", lambda r: grok_home(r, [("planning", OURS, None)]),
+     lambda r: grok_home(r, [("planning", OURS, None), ("planning-old", None, None)])),
     ("opencode", lambda r: opencode_home(r, False), lambda r: opencode_home(r, True)),
 ]:
     c = case(host, clean)
@@ -132,7 +149,8 @@ for host, clean, dirty in [
 
 with tempfile.TemporaryDirectory() as root:
     os.makedirs(os.path.join(root, "home"))
-    rc, out = run(root, "--host", "cursor", "--expect", OURS)
+    grok_home(root, [])
+    rc, out = run(root, "--host", "grok", "--expect", OURS)
     check(rc == 1 and "missing" in out, "an expected id a host does not load is reported missing",
           out)
     claude_home(root, [OURS])
@@ -144,6 +162,17 @@ with tempfile.TemporaryDirectory() as root:
     os.remove(os.path.join(root, "bin", "claude"))
     rc, out = run(root, "--host", "claude", "--expect", OURS)
     check(rc == 2 and "claude" in out, "a host CLI that cannot run is exit 2, never a pass", out)
+
+with tempfile.TemporaryDirectory() as root:
+    os.makedirs(os.path.join(root, "home"))
+    grok_home(root, [("planning", None, "staged-planning"), ("other", "other@example-tools", None)],
+              disabled=[("extra", "extra@example-tools", None)],
+              untrusted=[("other", "other@example-tools", None)])
+    rc, out = run(root, "--host", "grok", "--expect", OURS, "--forbid",
+                  "extra@example-tools,other@example-tools")
+    check(rc == 0 and OURS in out and "extra@" not in out and "other@" not in out,
+          "grok: a copy with no declared id takes its marketplace, and a disabled or an "
+          "untrusted plugin is not loaded", out)
 
 # A reader that parsed nothing must not pass a --forbid: input of the wrong shape is
 # unreadable (exit 2), never "nothing loaded".
@@ -157,6 +186,14 @@ with tempfile.TemporaryDirectory() as root:
     rc, out = run(root, "--host", "opencode", "--forbid", "planning@example-market")
     check(rc == 2 and "Traceback" not in out,
           "an opencode.json that is not an object is exit 2, not a traceback", out)
+    bad = os.path.join(root, "grok-inspect.json")
+    write(bad, json.dumps(["not an object"]))
+    path = os.path.join(root, "bin", "grok")
+    write(path, f'#!/bin/sh\n[ "$1 $2" = "inspect --json" ] && exec cat "{bad}"\nexit 2\n')
+    os.chmod(path, 0o755)
+    rc, out = run(root, "--host", "grok", "--forbid", "planning@example-market")
+    check(rc == 2 and "Traceback" not in out,
+          "a `grok inspect --json` that is not an object is exit 2, never a pass", out)
 
 if FAILURES:
     print(f"\n{len(FAILURES)} failure(s)")

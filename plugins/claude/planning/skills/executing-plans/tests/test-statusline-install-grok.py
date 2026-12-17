@@ -191,6 +191,96 @@ def main():
         check("--status reads the file it just wrote",
               st.returncode == 0 and "wired to the plan bar: yes" in st.stdout,
               f"exit {st.returncode}: {st.stdout}{st.stderr}")
+
+        # 8. The Grok build, installed twice, carries its version in .grok-plugin/
+        #    plugin.json (no .claude-plugin folder): the row still draws the newest.
+        #    The older copy sorts last by name, so a tie on version cannot pass.
+        h = tmp / "grok-build"
+        ip = h / "installed-plugins"
+        for name, ver in (("planning-zzzz", "3.9.0"), ("planning-aaaa", "3.10.0")):
+            sd = ip / name / "skills" / "executing-plans" / "scripts"
+            sd.mkdir(parents=True)
+            shutil.copy(INSTALLER, sd / INSTALLER.name)
+            (sd / "statusline-chain.sh").write_text(f"#!/bin/bash\necho CHAIN-{ver}\n")
+            (ip / name / ".grok-plugin").mkdir()
+            (ip / name / ".grok-plugin" / "plugin.json").write_text(json.dumps({"version": ver}))
+        grok_installer = ip / "planning-zzzz" / "skills" / "executing-plans" / "scripts" / INSTALLER.name
+        r = run(h, "--install", installer=grok_installer)
+        row = row_command(h / "config.toml") if r.returncode == 0 else {}
+        out = subprocess.run(["sh", "-c", row.get("command", "false")], input="{}",
+                             capture_output=True, text=True, timeout=30).stdout.strip()
+        check("the Grok build's row draws its newest installed copy",
+              out == "CHAIN-3.10.0", f"drew {out!r} from {row.get('command')!r} {r.stderr}")
+
+        # 9. A row that runs the Claude copy's chain (wired from a Claude plugin cache,
+        #    with a kept base) is repointed at the Grok install: one row, the base kept.
+        h = tmp / "repoint"
+        ip = h / "installed-plugins" / "planning-cccc"
+        sd = ip / "skills" / "executing-plans" / "scripts"
+        sd.mkdir(parents=True)
+        shutil.copy(INSTALLER, sd / INSTALLER.name)
+        (sd / "statusline-chain.sh").write_text("#!/bin/bash\necho GROK-CHAIN\n")
+        (ip / ".grok-plugin").mkdir()
+        (ip / ".grok-plugin" / "plugin.json").write_text(json.dumps({"version": "4.0.0"}))
+        base = h / "planning-statusline-base.sh"
+        base.write_text("#!/bin/bash\necho MY-BASE\n")
+        claude = str(h / ".claude" / "plugins" / "cache" / "staged-planning" / "planning"
+                     / "3.1.1" / "skills" / "executing-plans" / "scripts" / "statusline-chain.sh")
+        (h / "config.toml").write_text(
+            'model = "grok-4"\n\n[ui.status_line]\ntype = "command"\n'
+            f"command = \"PLAN_STATUSLINE_BASE={base} bash {claude}\"\n"
+            "refresh_interval = 5\n")
+        r = run(h, "--install", installer=sd / INSTALLER.name)
+        text = (h / "config.toml").read_text()
+        row = row_command(h / "config.toml") if r.returncode == 0 else {}
+        cmd = str(row.get("command", ""))
+        check("a row on the Claude copy is repointed at the Grok install, not duplicated",
+              r.returncode == 0 and text.count("[ui.status_line]") == 1
+              and text.count("command = ") == 1 and ".claude/plugins" not in cmd
+              and "installed-plugins" in cmd and f"PLAN_STATUSLINE_BASE={base}" in cmd,
+              f"exit {r.returncode} {r.stderr}\n{text}")
+
+        # 10. `grok plugin install` rewrites config.toml, and a row of ours whose command
+        #     holds a newline (3.x wrote one) comes back as a multi-line string. It is
+        #     still ours: repaired and removed like any other. Someone else's is refused.
+        ours = ('sh -c "d=/x/.claude/plugins; s=skills/executing-plans/scripts/statusline-chain.sh\n'
+                '[ -f $d/$s ] && exec bash $d/$s"')
+        after = '\n[plugins]\nenabled = ["planning"]  # keep\n'
+        for name, q in (("basic", '"' * 3), ("literal", "'" * 3)):
+            h = tmp / f"multi-{name}"
+            h.mkdir()
+            cfg = h / "config.toml"
+            before = (f'{OTHER}\n[ui.status_line]\ntype = "command"\ncommand = {q}\n{ours}\n{q}\n'
+                      f'refresh_interval = 5\n{after}')
+            cfg.write_text(before)
+            s = run(h, "--status")
+            untouched = cfg.read_text() == before
+            r = run(h, "--install")
+            text = cfg.read_text()
+            row = row_command(cfg) if r.returncode == 0 else {}
+            check(f"our row rewritten as a multi-line {name} string is repaired",
+                  s.returncode == 0 and "plan bar: yes" in s.stdout and untouched
+                  and r.returncode == 0 and text.count("command = ") == 1 and q not in text
+                  and text.startswith(OTHER) and text.endswith("refresh_interval = 5\n" + after)
+                  and "statusline-chain.sh" in str(row.get("command", ""))
+                  and ".claude/plugins" not in str(row.get("command", "")),
+                  f"status {s.returncode} {s.stdout}{s.stderr} exit {r.returncode} {r.stderr}\n{text}")
+            cfg.write_text(before)
+            r = run(h, "--remove")
+            text = cfg.read_text()
+            check(f"our row rewritten as a multi-line {name} string is removed",
+                  r.returncode == 0 and "status_line" not in text and "statusline-chain" not in text
+                  and text.startswith(OTHER) and text.endswith(after.lstrip("\n")),
+                  f"exit {r.returncode} {r.stderr}\n{text}")
+        h = tmp / "multi-foreign"
+        h.mkdir()
+        q = '"' * 3
+        before = f'[ui.status_line]\ntype = "command"\ncommand = {q}\necho a\necho b{q}\n'
+        (h / "config.toml").write_text(before)
+        r = run(h, "--install")
+        check("someone else's multi-line row is refused and left alone",
+              r.returncode == 2 and "by hand" in r.stderr and (h / "config.toml").read_text() == before,
+              f"exit {r.returncode} {r.stderr}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

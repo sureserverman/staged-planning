@@ -2,15 +2,22 @@
  * proof-guard — the OpenCode adapter for hooks/proof-guard.sh.
  *
  * The text rules have one copy: ../hooks/proof-guard.sh, shipped from core unchanged.
- * This adapter only reshapes. On `tool.execute.before` for the `bash` tool it pipes
- * {"tool_input":{"command":…},"cwd":…} to the script, and when the script prints a
- * `deny` decision it throws with the script's reason: a throw from
- * `tool.execute.before` is how an OpenCode plugin blocks a tool call. `cwd` is the
- * call's own `workdir` (resolved against the session's directory) when it names one,
- * else the session's directory.
+ * This adapter only reshapes. It registers two hooks on the OpenCode 2 plugin context:
+ *   execute.before   for the `shell` tool, keeps the call's full command and its
+ *                    `workdir`, keyed by the call id;
+ *   evaluate         for a `shell` permission decision, pipes
+ *                    {"tool_input":{"command":…},"cwd":…} to the script and, when the
+ *                    script prints a `deny` decision, sets `effect = "deny"` with the
+ *                    script's reason as `message`, which the model sees.
+ * The command is the one the tool call carried, matched by the request's `source.id`; a
+ * request with no such call is checked on its `resources` (the scanner's pieces of the
+ * command), joined one per line. `cwd` is the call's `workdir` resolved against the
+ * plugin's location when it names one, else the location's directory.
  *
  * It FAILS OPEN, as the script does on its own errors: a script that cannot run, exits
- * non-zero, times out, or prints anything but a deny decides nothing, and the tool runs.
+ * non-zero, times out, or prints anything but a deny decides nothing, and the decision
+ * OpenCode made stands. OpenCode does not call the hook for a configured deny, which is
+ * final anyway.
  *
  * Erasable TypeScript only (no enum, no value namespace, no parameter properties): the
  * package's suite runs this file under Node's type stripping, OpenCode under Bun.
@@ -19,7 +26,6 @@ import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export type Ctx = { directory?: string; worktree?: string };
 export type Options = { hooksDir?: string; timeoutMs?: number };
 
 const DEFAULT_HOOKS = fileURLToPath(new URL("../hooks/", import.meta.url));
@@ -84,23 +90,48 @@ export async function guardDecision(
   }
 }
 
+// Calls whose permission request has not come yet. Bounded: a call that never asks
+// (denied before the hook, or cancelled) must not hold memory for the session's life.
+const PENDING_MAX = 256;
+
 export function createProofGuard(opts: Options = {}) {
   const hooksDir = opts.hooksDir ?? DEFAULT_HOOKS;
   const timeoutMs = opts.timeoutMs ?? 15000;
-  return async (ctx: Ctx) => ({
-    "tool.execute.before": async (input: { tool?: string }, output: { args?: any }) => {
+  return async (ctx: any): Promise<void> => {
+    const base = typeof ctx?.location?.directory === "string" && ctx.location.directory
+      ? ctx.location.directory : process.cwd();
+    const pending = new Map<string, { command: string; workdir?: string }>();
+    await ctx.tool.hook("execute.before", (event: any) => {
+      try {
+        if (event?.tool !== "shell" || typeof event.id !== "string") return;
+        const input = event.input ?? {};
+        if (typeof input.command !== "string") return;
+        pending.delete(event.id);
+        pending.set(event.id, { command: input.command,
+                                workdir: typeof input.workdir === "string" && input.workdir ? input.workdir : undefined });
+        while (pending.size > PENDING_MAX) pending.delete(pending.keys().next().value as string);
+      } catch {
+        // decides nothing
+      }
+    });
+    await ctx.permission.hook("evaluate", async (event: any) => {
       let reason = "";
       try {
-        if (input?.tool !== "bash") return;
-        const args = output?.args ?? {};
-        if (typeof args.command !== "string") return;
-        const base = typeof ctx?.directory === "string" && ctx.directory ? ctx.directory : process.cwd();
-        const cwd = typeof args.workdir === "string" && args.workdir ? resolve(base, args.workdir) : base;
-        reason = await guardDecision(args.command, cwd, hooksDir, timeoutMs);
+        if (event?.action !== "shell" || event.effect === "deny") return;
+        const id = event.source?.type === "tool" && typeof event.source.id === "string" ? event.source.id : "";
+        const seen = id ? pending.get(id) : undefined;
+        const resources = Array.isArray(event.resources) ? event.resources.filter((r: unknown) => typeof r === "string") : [];
+        const command = seen?.command ?? resources.join("\n");
+        if (!command) return;
+        const cwd = seen?.workdir ? resolve(base, seen.workdir) : base;
+        reason = await guardDecision(command, cwd, hooksDir, timeoutMs);
       } catch {
         return;
       }
-      if (reason) throw new Error(reason);
-    },
-  });
+      if (reason) {
+        event.effect = "deny";
+        event.message = reason;
+      }
+    });
+  };
 }

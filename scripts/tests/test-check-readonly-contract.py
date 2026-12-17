@@ -84,7 +84,7 @@ def main():
               f"(orphans={orph}, problems={probs}, sites={n})")
 
     print("check-readonly-contract — a host's override of the agent carries its host's text:")
-    for host in ("cursor", "opencode"):
+    for host in ("grok", "opencode"):
         body = (ro.CONTRACTS / f"read-only.{host}.md").read_text(encoding="utf-8").rstrip("\n")
         block = f"# code-reviewer\n\n{ro.OPEN}\n{body.replace('{N_SITES}', 'One')}\n{ro.CLOSE}\n"
         with tempfile.TemporaryDirectory() as tmp:

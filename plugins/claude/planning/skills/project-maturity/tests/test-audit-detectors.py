@@ -330,6 +330,29 @@ def check_config(failures: list) -> None:
         check_security_out(label, out, want_items, want_ev, n_notes, n_errors, failures, note)
 
 
+def check_worktree_pruned(failures: list) -> None:
+    """A plan-run worktree lives in the project at .claude/worktrees/<topic> and is a
+    second copy of the project: nothing in it may fire a detector."""
+    with tempfile.TemporaryDirectory() as tmp:
+        proj = Path(tmp) / "proj"
+        (proj / ".claude" / "worktrees" / "run" / "tests").mkdir(parents=True)
+        (proj / "README.md").write_text("# proj\n", encoding="utf-8")
+        wt = proj / ".claude" / "worktrees" / "run"
+        (wt / "LICENSE").write_text("MIT License\n", encoding="utf-8")
+        (wt / "tests" / "test_calc.py").write_text("def test_x():\n    assert 1\n", encoding="utf-8")
+        # Read by detectors that walk the whole tree (MCP server, AGENTS.md).
+        (wt / ".mcp.json").write_text('{"mcpServers": {"x": {"command": "x"}}}\n', encoding="utf-8")
+        (wt / "AGENTS.md").write_text("# agents\n", encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(SCRIPT), str(proj)], capture_output=True, text=True,
+                              env=isolated_env(str(Path(tmp) / "xdg")))
+        out = json.loads(proc.stdout) if proc.returncode == 0 else {}
+        fired = {ax: {d.get("item") if isinstance(d, dict) else d for d in (v or [])}
+                 for ax, v in (out.get("detectors") or {}).items()}
+        hit = sorted(f"{ax}:{n}" for ax, ns in fired.items() for n in ns if n != "README")
+        if proc.returncode != 0 or hit:
+            failures.append(f"worktree: files under .claude/worktrees/ fired detectors {hit} (rc={proc.returncode})")
+
+
 def main() -> int:
     if not SCRIPT.exists():
         print(f"FAIL: detector script not found at {SCRIPT}", file=sys.stderr)
@@ -340,6 +363,7 @@ def main() -> int:
     check_reports(failures)
     check_naming(failures)
     check_config(failures)
+    check_worktree_pruned(failures)
     if failures:
         print("FAILURES:")
         for f in failures:

@@ -69,7 +69,8 @@ Evaluated in this order; the script names the rule that fired and its numbers in
 4. **Dead weight**: handoff when the next stage's `Scope:` / `Test:` paths are `disjoint`
    from every stage finished in this session **and** the context is above 25%. Nothing the
    session holds helps the next stage, so it pays for context it does not use. A stage with
-   no `Scope:` field makes `disjoint` `unknown`, and `unknown` is never a stop.
+   no `Scope:` field makes `disjoint` `unknown`, and `unknown` is never a stop. The plan is
+   `--plan`, else the one the run state names, so the bare call after a gate commit checks it.
 5. **Dated external wait**: a gate check that cannot run before a named future date (a
    release, a store review, a device delivery) is written `- [~]` with the date, and the run
    hands off naming it. This rule's `reason:` is the dated check, quoted; paste the

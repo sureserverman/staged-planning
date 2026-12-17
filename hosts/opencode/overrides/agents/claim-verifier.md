@@ -1,10 +1,7 @@
 ---
-description: Use to prove a task's Test claims and requirements with prove-claim.py from a clean context, breaking the code each claim is about and watching its test go red. Triggers include "verify Task N.M", "prove this task's claims", "verify Stage N", "run the claim verifier". On OpenCode, dispatch it through the task tool as claim-verifier.
+description: Use to prove a task's Test claims and requirements with prove-claim.py from a clean context, breaking the code each claim is about and watching its test go red. Triggers include "verify Task N.M", "prove this task's claims", "verify Stage N", "run the claim verifier". On OpenCode, dispatch it through the subagent tool as claim-verifier.
 mode: subagent
-permission:
-  edit: deny
-  bash: allow
-  webfetch: deny
+permissions: [{"action":"edit","resource":"*","effect":"deny"},{"action":"shell","resource":"*","effect":"allow"},{"action":"webfetch","resource":"*","effect":"deny"}]
 ---
 # claim-verifier
 

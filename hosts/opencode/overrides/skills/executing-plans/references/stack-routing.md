@@ -4,7 +4,7 @@ Read by `executing-plans` at Step 3.2 and by `dispatch.md` (the brief and the
 dispatch). It answers two questions for a ready task: **should
 this go to a subagent at all**, and if so **which agent, and which stack skill should
 that agent load first**. On OpenCode a subagent is dispatched by a task-tool call naming
-the agent; the calling agent needs the `task` permission.
+the agent; the calling agent needs the `subagent` permission.
 
 The point is *context hygiene*, not speed or token thrift. A subagent runs in its
 own context window and returns only a condensed result, so the orchestrator's
@@ -87,15 +87,15 @@ treat a handoff pack there as loose visual inspiration, not a fidelity target.
 `executing-plans` Step 3.3 requires every dispatched task to run its `Test:`, flip its
 `Status:` to `[x]`, and land a commit ending in an executor trailer. **An installed stack
 agent may not be able to do that**, because its grant withholds what it takes. An OpenCode
-agent declares a `permission:` map (`edit`, `bash`, `webfetch`, …), not a tool list, so
-read the matched agent's `permission:` map before dispatch (`opencode agent list` prints
-every agent's resolved rules):
+agent declares a `permissions` list of `{action, resource, effect}` rules (`edit`, `shell`,
+`webfetch`, …), not a tool list, so read the matched agent's `permissions` list, in its
+agent file, before dispatch:
 
 | Routed agent | Can run a test? | Can commit? |
 |---|---|---|
 | `design-handoff-reproducer` | yes | **yes** — edits and shell allowed |
 | `general` (built-in) | yes | **yes** — edits and shell allowed |
-| an installed stack agent | only if its map lets `bash` run the test's command | only if its map allows `edit` and lets `bash` run a git write; an `edit: deny` map, or a `bash` map that allows only read-only git, cannot |
+| an installed stack agent | only if its list lets `shell` run the test's command | only if its list allows `edit` and lets `shell` run a git write; a list that denies `edit`, or allows `shell` only for read-only git, cannot |
 
 Rows this table routes for *research or review* rather than for a task — `architecture-researcher`, `code-reviewer` — are deliberately out of scope for this table: they never carry a `Status:` or a commit obligation, so commit capability is not a property they need (both deny edits). Their absence is a scoping decision, not a gap.
 

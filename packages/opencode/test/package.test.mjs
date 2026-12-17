@@ -11,13 +11,29 @@ import { BUILT, PKG, REPO, SHIPPED } from "./helpers.mjs";
 const manifest = JSON.parse(readFileSync(join(SHIPPED, "package.json"), "utf8"));
 const norm = (f) => f.replace(/\/+$/, "");
 
-test("name, licence, module type and entry", () => {
+test("name, licence, module type, and the two parts a version 2 plugin exports", () => {
   assert.equal(manifest.name, "opencode-staged-planning");
   assert.equal(manifest.license, "MIT");
   assert.equal(manifest.type, "module");
-  assert.equal(manifest.main, "./src/index.ts");
   assert.deepEqual(manifest.exports, { ".": "./src/index.ts", "./tui": "./src/tui.tsx" });
-  assert.ok(existsSync(join(SHIPPED, "src", "index.ts")));
+  for (const target of Object.values(manifest.exports)) {
+    assert.ok(existsSync(join(SHIPPED, target)), `export ${target} is not shipped`);
+  }
+  // `main` was the version 1 entry; a version 2 host reads `exports`.
+  assert.equal(manifest.main, undefined);
+  assert.match(manifest.engines?.opencode ?? "", /^>=2\./);
+});
+
+test("no shipped source returns a version 1 hook", () => {
+  const dir = join(SHIPPED, "src");
+  const sources = readdirSync(dir).filter((n) => /\.tsx?$/.test(n));
+  assert.ok(sources.length > 0);
+  for (const n of sources) {
+    const text = readFileSync(join(dir, n), "utf8");
+    for (const v1 of [/["']tool\.execute\.(before|after)["']\s*:/, /\bconfig\s*:\s*async\b/, /\bserver\s*\(\s*\)/]) {
+      assert.doesNotMatch(text, v1, `${n} still returns a version 1 hook (${v1})`);
+    }
+  }
 });
 
 test("the version is the build's to fill, from VERSION", () => {

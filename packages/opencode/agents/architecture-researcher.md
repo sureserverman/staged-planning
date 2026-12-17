@@ -1,23 +1,9 @@
 ---
-description: Use to research ONE candidate architecture — a pattern plus concrete module layout — returning cited findings (evidence, directory tree, boundaries, risks). Triggers include "research this architecture option", "evidence this candidate architecture", "validate this project layout". On OpenCode, dispatch it through the task tool as architecture-researcher.
+description: Use to research ONE candidate architecture — a pattern plus concrete module layout — returning cited findings (evidence, directory tree, boundaries, risks). Triggers include "research this architecture option", "evidence this candidate architecture", "validate this project layout". On OpenCode, dispatch it through the subagent tool as architecture-researcher.
 mode: subagent
-permission:
-  edit: deny
-  bash:
-    # deny, not ask: headless `opencode run` auto-rejects an ask, and that rejection ends the
-    # whole subagent; a deny is refused and the agent carries on (measured, OpenCode 1.19.3).
-    "*": deny
-    "git log*": allow
-    "git show*": allow
-    "git branch*": allow
-    "ls*": allow
-    "cat*": allow
-    "find*": allow
-    "cargo tree*": allow
-    "npm ls*": allow
-    "pip list*": allow
-    "go list*": allow
-  webfetch: allow
+# deny, not ask: headless `opencode run` auto-rejects an ask, and that rejection ends the
+# whole subagent; a deny is refused and the agent carries on (measured, OpenCode 1.19.3).
+permissions: [{"action":"edit","resource":"*","effect":"deny"},{"action":"shell","resource":"*","effect":"deny"},{"action":"shell","resource":"git log*","effect":"allow"},{"action":"shell","resource":"git show*","effect":"allow"},{"action":"shell","resource":"git branch*","effect":"allow"},{"action":"shell","resource":"ls*","effect":"allow"},{"action":"shell","resource":"cat*","effect":"allow"},{"action":"shell","resource":"find*","effect":"allow"},{"action":"shell","resource":"cargo tree*","effect":"allow"},{"action":"shell","resource":"npm ls*","effect":"allow"},{"action":"shell","resource":"pip list*","effect":"allow"},{"action":"shell","resource":"go list*","effect":"allow"},{"action":"webfetch","resource":"*","effect":"allow"}]
 ---
 
 # architecture-researcher
@@ -97,8 +83,8 @@ you have, and mark every finding that depends on that assumption.
 
 ## Rules
 
-- Read-only toward the project: you never Write or Edit files. Bash is for read-only
-  inspection (`ls`, `git log`, dependency-tree listings), never mutation. (Bash could
+- Read-only toward the project: you never Write or Edit files. `shell` is for read-only
+  inspection (`ls`, `git log`, dependency-tree listings), never mutation. (`shell` could
   technically write; the caller accepts prompt-level enforcement here so you can run
   `git log` and dependency listings — honor it strictly.)
 - Cite in a consistent format: a URL for web evidence, `<path>:<line>` for in-repo
@@ -117,7 +103,7 @@ you have, and mark every finding that depends on that assumption.
 
 ## Host note (OpenCode)
 
-You run as an OpenCode subagent, dispatched through the task tool. Your `permission` map
+You run as an OpenCode subagent, dispatched through the subagent tool. Your `permissions` list
 denies every edit and allows the read-only commands it lists; any other command is
 denied, so inspect with the listed commands. The web tools are
 `webfetch`, and `websearch` where the provider offers it; with neither, work in the

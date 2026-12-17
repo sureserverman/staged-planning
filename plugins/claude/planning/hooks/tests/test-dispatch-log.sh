@@ -144,8 +144,9 @@ python3 -c 'import json; print(json.dumps({"session_id": "s", "hook_event_name":
     || bad "a dispatch through the Task alias is logged" "lines=$(lines "$K")"
 
 # Catches: this hook answering under Cursor. cursor-agent runs a Claude Code plugin's hooks
-# too, with its own payload, which always carries `cursor_version`; the Cursor plugin logs
-# that dispatch itself, so this hook must step aside or the line is written twice. The
+# too, with its own payload, which always carries `cursor_version`. No Cursor build of this
+# plugin logs there any more, and this hook reads Claude Code's payload only, so it must
+# step aside rather than log a payload it was not written for. The
 # payloads are ones it would otherwise log: a dispatch and a start, plus the key.
 C="$T/cursor"; mkrepo "$C" plan
 for ev in PreToolUse SubagentStart; do

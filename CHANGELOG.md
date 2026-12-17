@@ -1,5 +1,51 @@
 # Changelog
 
+## 4.0.0 — 2026-12-17
+
+- **The OpenCode build is an OpenCode 2 plugin.** Name the package's folder in the
+  `plugins` array of `opencode.json`; that one entry loads the skills, agents, commands and
+  the progress bar. The entry is a plain `{ id, setup }` with no dependencies, and it
+  registers everything through OpenCode 2's transforms. Agents carry a `permissions` list
+  and no model, and a user's own agent, skill or command of the same name is kept. On
+  OpenCode 1, stay on 3.1.1: this build does not load there.
+- **The commit guard denies through OpenCode's permission hook.** A `shell` command the
+  plan gate refuses is denied, and the agent sees the gate's reason. The dispatch log
+  follows the `subagent` tool, and it takes a subagent's stop from the child session's
+  own end, because OpenCode 2 runs every subagent in the background.
+- **The OpenCode context reader reads OpenCode 2's session store.** A long run hands off
+  when its context is more than half full, as on the other hosts. A store holding only
+  version 1's tables reads `unknown` and says so.
+- **The OpenCode skills and agents use OpenCode 2's tool names**: `shell` for `bash`,
+  `subagent` for `task`, and an agent's `permissions` list.
+- **The OpenCode install check and clean-machine run speak OpenCode 2.** They install by
+  `plugins` and read OpenCode's lists from a private server. They carry the login as
+  OpenCode 2 stores it: only the model's provider's `credential` rows, copied into the
+  throwaway store and removed with it. `host-status.py` reads a `plugins` entry too.
+- **Grok Build is the fourth host, and the Cursor build is gone.** `plugins/grok/planning`
+  installs with `grok plugin marketplace add sureserverman/staged-planning` and
+  `grok plugin install planning --trust`. It uses Grok's tool names, its hooks answer
+  Grok's payloads, its agents carry no model and run on the session's model, and
+  `/planning:statusline install` puts the bar in Grok's status row, which also gives the
+  gate's context check its figure. Trust each project folder (`/hooks-trust`): Grok holds
+  plugin hooks back until you do. Cursor Agent became Grok Build, so the Cursor build
+  ended at 3.1.1. If you installed it, remove the copy:
+  `rm -rf ~/.cursor/plugins/local/planning`. Grok 2.0.15 does not load a plugin from that
+  folder (measured with the 3.1.1 copy in place), so the old copy does nothing there.
+  If `/statusline` wired the bar into Cursor's own status line, run the old copy's
+  `statusline-install.py --remove` first: `~/.cursor/cli-config.json` names a script in it.
+  If that copy's `hooks-install.py --install --repo` put the commit gate in a project,
+  the gate is OFF once the copy is gone, and git says so on each commit. Run
+  `proof-hooks-install.py --install --repo <repo>` from another build once per project:
+  it now takes over the old hook, which it used to refuse as someone else's.
+- **The install check, the clean-machine run and `host-status.py` take `grok`.**
+  `host-install-check.py --host grok --isolated` installs the build into a throwaway home
+  and compares Grok's lists with it, with no model and no login. `check-agent-pins.py`
+  reads the built Grok and OpenCode agents, so a pin a rewrite missed is caught.
+- **The Grok bar survives an upgrade.** `grok plugin install` rewrites `config.toml`, and
+  the row 3.x wrote came back as a multi-line string that `/planning:statusline install`
+  refused to edit. It now repairs or removes its own row in that form; another command in
+  that form is still left alone.
+
 ## 3.1.1 — 2026-12-14
 
 - **A master plan's handoff note no longer blocks the next sub-plan.** A closed register

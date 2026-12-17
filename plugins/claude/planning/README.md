@@ -1,6 +1,6 @@
 # planning
 
-A ten-skill pipeline (v3.1.1) that turns a vague idea into executed work — including redesigning an app to a Claude Design handoff — and keeps each project's contracts and records honest. Each skill hands off to the next; they were designed as a unit.
+A ten-skill pipeline (v4.0.0) that turns a vague idea into executed work — including redesigning an app to a Claude Design handoff — and keeps each project's contracts and records honest. Each skill hands off to the next; they were designed as a unit.
 
 ## Highlights
 
@@ -122,7 +122,7 @@ The `light` bar is a size the diff can be measured against, with escalation carr
 
 **Live progress.** Execution state is mirrored to `.claude/plan-progress.json` at every transition, and `skills/executing-plans/scripts/plan-progress.py` renders it as a statusline progress bar (`⚙ plan ▐██████░░░░▌ 3/6 (50%) · S2/3 ▶ T2.2 …`). It chains after an existing statusline invoked as a plain `bash <script>` and prints nothing when no plan is executing; done/total are derived from the plan's authoritative `Status:` fields, so a missed update shows a wrong CURRENT-TASK label rather than wrong counts — and a `⚠ status lag N` marker when the markers themselves stop moving.
 
-**One record, every agent.** Every host writes the run to `.claude/plan-progress.json` in the project, and every host's bar reads it through the same renderer, so a run started in Codex shows in Claude Code, OpenCode, Cursor and Grok, and the other way round. Codex draws it through an experimental footer provider, OpenCode in a TUI slot, Grok in its status row (`/planning:statusline grok`).
+**One record, every agent.** Every host writes the run to `.claude/plan-progress.json` in the project, and every host's bar reads it through the same renderer, so a run started in Codex shows in Claude Code, OpenCode and Grok, and the other way round. Codex draws it through an experimental footer provider, OpenCode in a TUI slot, Grok in its status row (`/planning:statusline grok`).
 
 **On Claude Code 2.1.288+ — the band and `/plan-view`.** The plugin also ships a mod (`hooks/mod/`, a Claude Code hooks module) that draws the same plans, counts and phase text as a band above the prompt, in the status line's colours and columns, sized to the window rather than the status line's unbounded width, with no settings entry to write. With more than one plan in flight, each row's own **Plan** button opens a pane for that plan: its bar, its stages and tasks (a master's: its sub-plans in flight). It reads the same `plan-progress.py --json` model, refreshed when a tool call in this session touches the state file or a plan file, and every 30 s — never while drawing. The band's **Plan** button, or `/plan-view`, opens a pane with the master, every stage with its gate count, every task with its status, the remediation round, and every agent this session has dispatched, with its outcome. On these builds `/planning:statusline` is optional: with both wired the bars show twice, and when your user settings run `statusline-chain.sh` the mod says so once per session.
 

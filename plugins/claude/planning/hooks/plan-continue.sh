@@ -56,8 +56,9 @@
 # Kill switch: PLAN_CONTINUE=0 (or simply unset).
 #
 # IT STEPS ASIDE UNDER CURSOR. cursor-agent runs a Claude Code plugin's Stop hook too,
-# and its payload carries a top-level `cursor_version` key. The Cursor build of this
-# plugin has its own stop hook, so a payload with that key gets no answer from this one.
+# and its payload carries a top-level `cursor_version` key. This plugin no longer ships a
+# Cursor build (it ended at 3.1.1), so no Cursor hook answers either: a payload with that
+# key still gets no answer from this one, which was written for Claude Code's payload.
 
 set -uo pipefail
 

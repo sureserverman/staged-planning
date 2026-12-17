@@ -12,7 +12,7 @@ trailer's rationale stays in the trunk beside the trailer shapes themselves (Ste
 ### Why a mandated review gets skipped — the precedence rule
 
 Two rules about dispatch live in different places, and nothing forces a session to
-reconcile them: a standing session caution of the form *"do not call the task tool
+reconcile them: a standing session caution of the form *"do not call the subagent tool
 unless the user requested it,"* and the plan's own execution model naming dispatch points
 — tier-mandated reviews and evaluators. Nothing arbitrates between the two, so the more
 general, more recently read caution wins by default. That is the whole failure — not
@@ -55,7 +55,7 @@ plan that reads as reviewed and was not.
 
 1. **Enumerate the roster.** Sweep **every task in the plan**, across all stages, and
    list in the Preflight report each task whose `Dispatch:` field reads `YES`, with the
-   agent it routes to — on OpenCode the task tool takes the agent's name — per
+   agent it routes to — on OpenCode the subagent tool takes the agent's name — per
    `stack-routing.md`:
 
    ```
@@ -75,7 +75,7 @@ plan that reads as reviewed and was not.
    stage is not a roster. An empty roster is a legitimate result — write `0 tasks`, so
    the absence is on the record as observed rather than as never examined.
 
-   `<agent>` is the name the task tool takes, written without a leading `@`. The routing
+   `<agent>` is the name the subagent tool takes, written without a leading `@`. The routing
    table's fallback is OpenCode's built-in `general` agent, present in every session, so no
    task routes to nothing and the roster never carries a route the run cannot take.
 
@@ -103,9 +103,9 @@ plan that reads as reviewed and was not.
    run can modify is not evidence about the run unless you pin it first. Write `0 tasks`
    when there are none — an empty list observed beats an absent one.
 
-**On OpenCode the `task` permission gates every dispatch.** Dispatch is a real mechanism —
+**On OpenCode the `subagent` permission gates every dispatch.** Dispatch is a real mechanism —
 a subagent (`mode: subagent`) reached by a task-tool call with its name — and the one thing
-gating it is the calling agent's `task` permission. Judge a dispatch by its returned text,
+gating it is the calling agent's `subagent` permission. Judge a dispatch by its returned text,
 never by an exit status: under `opencode run` a refused permission — the
 `external_directory` refusal is the known case — prints a preamble and still exits 0. With
 the permission denied, a `YES` task runs inline under `Executor: inline (dispatch failed)`,
@@ -130,9 +130,9 @@ A task dispatch is not on this list. A task the executor runs inline is its own 
 a dispatch that fails sends the task inline under `Executor: inline (dispatch failed)` —
 the trailer records it, and nothing is lost but parallelism.
 
-**On OpenCode the mechanism is the `task` permission, and that sharpens the rule.** "Make the
+**On OpenCode the mechanism is the `subagent` permission, and that sharpens the rule.** "Make the
 reviewer dispatchable" is one concrete thing the user can grant. Both review tiers are
-dispatches of `code-reviewer`, so a denied `task` permission takes the reviews down: one Stop
+dispatches of `code-reviewer`, so a denied `subagent` permission takes the reviews down: one Stop
 condition, raised at the first gate that owes a review. The tasks are not stopped by it;
 they run inline, each commit saying so.
 

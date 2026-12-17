@@ -1519,7 +1519,7 @@ def case_master_grouping():
         MASTER_NAME: GROUP_MASTER, SUB1_NAME: GROUP_SUB_1,
         "2026-09-09-unrelated-plan.md": GROUP_SUB_1.replace("Master:", "NotMaster:")})
     (repo6 / ".claude" / "plan-progress.json").write_text(json.dumps({
-        "plan": str(vplans6 / SUB1_NAME), "phase": "task", "stage": 1, "task": "1.1",
+        "plan": str(vplans6 / SUB1_NAME), "phase": "task", "stage": 1, "task": "1.2",
         "updated": datetime.now(timezone.utc).isoformat()}))
     lines6 = plain_lines(mod, repo6)
     check(len(lines6) == 3, f"still capped at MAX_BARS=3 (got {len(lines6)})")
@@ -1551,7 +1551,7 @@ def case_master_grouping():
           f"they do not displace ({lines7})")
     shutil.rmtree(tmp7, ignore_errors=True)
     check(len(lines6) > 2 and lines6[1].startswith("└─ ") and "sub-01" in lines6[1]
-          and "▶ T1.1" in lines6[1],
+          and "▶ T1.2" in lines6[1],
           f"the pinned child keeps its phase indicator UNDER its master ({lines6})")
     check(len(lines6) > 2 and "unrelated" in lines6[2] and not lines6[2].startswith("└"),
           f"the newer unrelated plan is pushed below the whole group ({lines6})")
@@ -1741,9 +1741,9 @@ def case_phase_indicator():
     # `S-1/3`. A truthy-`or` form would let `stage` silently beat an explicit
     # `stage_index`; the rule is "among VALID values", which these pin.
     for bad_stage in (0, -1, -99):
-        lines = render_with(phase="task", stage=bad_stage, task="1.1", task_desc="d")
+        lines = render_with(phase="task", stage=bad_stage, task="1.2", task_desc="d")
         pinned = [ln for ln in lines if "middle" in ln][0]
-        check(f"S{bad_stage}/" not in pinned and "▶ T1.1 d" in pinned,
+        check(f"S{bad_stage}/" not in pinned and "▶ T1.2 d" in pinned,
               f"stage={bad_stage} is not a stage position ({pinned!r})")
     lines = render_with(phase="gate", stage=-1)
     pinned = [ln for ln in lines if "middle" in ln][0]
@@ -1751,9 +1751,9 @@ def case_phase_indicator():
           f"and a negative stage never reaches the gate glyph either ({pinned!r})")
 
     for bad in (True, 1.5, "2", None, [], {"a": 1}):
-        lines = render_with(phase="task", stage=bad, task="1.1", task_desc="d")
+        lines = render_with(phase="task", stage=bad, task="1.2", task_desc="d")
         pinned = [ln for ln in lines if "middle" in ln][0]
-        check("▶ T1.1 d" in pinned and "S" + str(bad) not in pinned,
+        check("▶ T1.2 d" in pinned and "S" + str(bad) not in pinned,
               f"stage={bad!r} degrades to no stage position, task intact ({pinned!r})")
 
     # A gate with no stage at all must not render the literal "SNone gate".
@@ -2212,6 +2212,83 @@ LAGGING_PLAN = """# Plan: markers that stopped moving
 ### Task 1.4: fourth
 - **Status:** [ ]
 """
+
+
+NEXT_TASK_PLAN = """# Project Plan: Notes
+
+## Stage 1: Notes
+
+### Task 1.1: First note
+- **Status:** {s1}
+- **Depends on:** none
+- **Test:** `true`
+
+### Task 1.2: Second note
+- **Status:** {s2}
+- **Depends on:** Task 1.1
+- **Test:** `true`
+
+### Task 1.3: Third note
+- **Status:** {s3}
+- **Depends on:** Task 1.2
+- **Test:** `true`
+
+### Stage 1 Gate
+- [ ] `true`
+"""
+
+
+def case_label_first_open_task():
+    """The label names the plan's next task when the run state does not.
+
+    Measured live on OpenCode 2.5.1 (2026-12-15): a model ticked every task on time
+    but called `transition` for 1 of 4 runs' tasks, so the state's task stayed empty
+    (phase `preflight`) or on a task already ticked. The renderer then names the
+    plan's first open task, with its title; a state naming an open task still wins.
+    """
+    print("the label names the first open task when the run state names none:")
+    mod = load_module()
+    tmp = Path(tempfile.mkdtemp(prefix="pp-nexttask-"))
+    repo = tmp / "repo"
+    (repo / "plans").mkdir(parents=True)
+    plan = repo / "plans" / "notes-plan.md"
+
+    def shown(marks, **state):
+        s1, s2, s3 = (m if isinstance(m, str) else "[x]" if m else "[ ]" for m in marks)
+        plan.write_text(NEXT_TASK_PLAN.format(s1=s1, s2=s2, s3=s3))
+        write_state(repo, plan=str(plan), stage=1, **state)
+        text = ANSI_RE.sub("", "".join(mod.render(str(repo))))
+        groups = jdoc(run_json(repo)).get("groups") or [{}]
+        return text, groups[-1].get("task")
+
+    out, task = shown((1, 0, 0), phase="task", task="", task_desc="")
+    check("▶ T1.2 Second note" in out and task == "1.2",
+          f"phase task, no task: names 1.2 and its title, --json agrees ({out!r}, {task!r})")
+    out, task = shown((1, 0, 0), phase="task", task="1.1", task_desc="First note")
+    check("▶ T1.2 Second note" in out and "T1.1" not in out and task == "1.2",
+          f"phase task, a ticked task: names the next one ({out!r}, {task!r})")
+    out, task = shown((1, 0, 0), phase="task", task="1.3", task_desc="Third, early")
+    check("▶ T1.3 Third, early" in out and task == "1.3",
+          f"a state naming an open task wins ({out!r}, {task!r})")
+    out, task = shown((1, 0, 0), phase="preflight", task="")
+    check("▶ T1.2 Second note" in out and "preflight" not in out and task == "1.2",
+          f"preflight with a task ticked: drawn as the first open task ({out!r}, {task!r})")
+    out, task = shown((1, 0, 0), phase="task", task="", task_desc="writing the notes")
+    check("▶ writing the notes" in out and "T1.2" not in out,
+          f"a task_desc with no task is the state's own word, kept ({out!r}, {task!r})")
+    out, task = shown((0, 0, 0), phase="preflight", task="")
+    check("⚑ preflight" in out and "▶" not in out and task is None,
+          f"preflight with nothing ticked: still preflight ({out!r}, {task!r})")
+    out, task = shown((1, "[~]", 0), phase="task", task="1.1", task_desc="First note")
+    check("▶ T1.2 Second note" in out and task == "1.2",
+          f"a `[~]` task is still open: it is the next one ({out!r}, {task!r})")
+    out, task = shown((1, 1, 1), phase="task", task="1.3", task_desc="Third note")
+    check("▶" not in out and task is None,
+          f"every task ticked: no task label ({out!r}, {task!r})")
+    out, task = shown((1, 0, 0), phase="gate", task="1.1")
+    check("◆ S1 gate" in out and "▶" not in out,
+          f"the gate phase is unchanged ({out!r})")
+    shutil.rmtree(tmp, ignore_errors=True)
 
 
 def case_status_lag_warns():
@@ -2986,8 +3063,9 @@ def case_json_spans():
          head2 + [("◆ S2 gate", P, False), (" ", None, False), ("↻1/2", Y, False)]),
         ("gate, round 2 of 2", dict(plan=str(plan), phase="gate", stage=2, remediation_round=2),
          head2 + [("◆ S2 gate", P, False), (" ", None, False), ("↻2/2", R, False)]),
-        ("preflight", dict(plan=str(plan), phase="preflight", stage=2),
-         head2 + [("⚑ preflight", Y, False)]),
+        ("preflight, a task ticked: drawn as the first open task",
+         dict(plan=str(plan), phase="preflight", stage=2),
+         head2 + [("▶ T2.2 ", G, False), ("render output", None, False)]),
         ("handoff + dim reason", dict(plan=str(plan), phase="handoff", stage=2, reason="ctx"),
          head2 + [("⏸ HANDOFF", Y, False), (" ", None, False), ("ctx", None, True)]),
         ("close-out", dict(plan=str(plan), phase="closeout", stage=2),
@@ -3994,9 +4072,13 @@ def main():
               f"malformed remediation_budget ({bad_budget!r}) falls back to default 2")
 
     print("preflight / closeout / blocked phases:")
-    write_state(repo, plan=str(plan), phase="preflight")
+    # Nothing ticked: a ticked task under `preflight` is drawn as the next task instead.
+    fresh = plan.with_name("fresh-plan.md")
+    fresh.write_text(PLAN.replace("[x]", "[ ]"))
+    write_state(repo, plan=str(fresh), phase="preflight")
     _, out = run(repo)
     check("⚑ preflight" in out, "preflight glyph")
+    fresh.unlink()
     write_state(repo, plan=str(plan), phase="closeout")
     _, out = run(repo)
     check("✔ close-out" in out, "close-out glyph")
@@ -4074,6 +4156,7 @@ def main():
     case_alignment_and_composition()
     case_blocked_gate_renders()
     case_status_lag_warns()
+    case_label_first_open_task()
     case_budget_check()
     case_dispatch_check()
     case_stage_order()

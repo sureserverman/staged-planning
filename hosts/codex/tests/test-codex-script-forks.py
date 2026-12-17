@@ -49,6 +49,30 @@ try:
                         rollout], cwd=repo, capture_output=True, text=True)
     check("now=450000" in r.stdout and "window=1000000" in r.stdout,
           f"context-usage reads the last token_count row ({r.stdout.strip()[-160:]})")
+    # No --plan, as the trunk runs it after a gate commit: the run state names the plan.
+    fixture_plan = os.path.join(REPO, "core", "skills", "executing-plans", "tests", "fixtures",
+                                "context-usage", "plan.md")
+    staged = os.path.join(tmp, "staged-rollout.jsonl")
+    green = {"type": "event_msg", "payload": {"type": "item_completed", "item": {
+        "type": "CommandExecution", "status": "completed",
+        "command": ["bash", "-lc", 'git commit -m "Stage 1 green"']}}}
+    with open(staged, "w") as fh:
+        fh.write("\n".join(json.dumps(x) for x in [rows[0], rows[1], green, rows[2]]) + "\n")
+    def disjoint_now():
+        r = subprocess.run([sys.executable, os.path.join(scripts, "context-usage.py"), "--transcript",
+                            staged, "--next-stage", "3", "--format", "json"], cwd=repo,
+                           capture_output=True, text=True)
+        try:
+            return json.loads(r.stdout).get("disjoint")
+        except ValueError:
+            return r.stdout + r.stderr
+    check(disjoint_now() is None, "no --plan and no run state: disjoint null")
+    state = os.path.join(repo, ".claude", "plan-progress.json")
+    with open(state, "w") as fh:
+        json.dump({"plan": fixture_plan}, fh)
+    got = disjoint_now()
+    check(got is True, f"no --plan: the run state's plan decides Stage 3's disjointness (got {got!r})")
+    os.remove(state)
     with open(rollout, "w") as fh:
         fh.write(json.dumps(rows[0]) + "\n")
     r = subprocess.run([sys.executable, os.path.join(scripts, "context-usage.py"), "--transcript",

@@ -28,12 +28,11 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.join(os.path.dirname(HERE), "SKILL.md")
 MAX_BYTES = 5000
-# The Cursor build ships a whole-file fork of the trunk; the same contract binds it. Its
-# host facts (the plugin-folder note, the check-the-command-ran block) cost up to 1000 B
-# more. Absent from a built copy of this test, where only the trunk beside it is checked.
+# A host that ships a whole-file fork of the trunk is bound by the same contract; no host
+# ships one now. Absent from a built copy of this test, where only the trunk beside it is
+# checked.
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
-FORKS = [(os.path.join(REPO, "hosts", "cursor", "overrides", "skills", "brainstorming",
-                       "SKILL.md"), MAX_BYTES + 1000)]
+FORKS = []
 
 FAILED = []
 

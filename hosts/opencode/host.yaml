@@ -1,27 +1,29 @@
 # OpenCode: facts measured by scripts/probes/opencode-probe.sh in throwaway HOMEs
-# (opencode 1.19.3, model ollama-cloud/kimi-k3). Probe keys only; the host layer's own
-# keys are added when that layer is built. Where these differ from the docs, the
-# measurement stands.
+# (opencode 2.5.1, no login and no model). Probe keys only; the host layer's own keys are
+# added when that layer is built. Where these differ from the docs, the measurement
+# stands. A fact still from version 1 (probe of 2026-10-24) says so.
 host: opencode
 out: packages/opencode
 install_shape:
-  # Measured with the built package loaded by local path, no model: its config hook's
-  # additions take effect. `opencode debug config` shows the package's skills path under
-  # skills.paths and its external_directory allow merged after the user's rules;
-  # `opencode debug skill` lists the package's skills; `opencode debug agent` lists the allow for
-  # the package folder after the default `* ask`; `opencode agent list` shows the 4 agents.
-  # A skill root named in the global config's `skills` array loads: `opencode debug config`
-  # shows it normalized to skills.paths, `opencode debug skill` lists the skill, and a
-  # prompt naming it gets the skill's content from the skill tool.
-  skills: config-skills-paths
-  # A plugin's `config` hook can add agents and commands by mutating cfg.agent and
-  # cfg.command (not documented on the plugins page; typed in @opencode-ai/plugin). The
-  # injected subagent ran through the task tool and the injected command through
-  # `opencode run --command`, from either load route below.
-  agents_commands: plugin-config-hook
-  # `plugin: ["<abs path>/index.ts"]` loads the plugin; debug config shows it as a file:// URL.
+  # Measured 2026-12-15 (opencode-probe.sh --case load): the package's folder named in
+  # opencode.json's `plugins` loads it. A private `opencode serve` (basic auth, user
+  # `opencode`, password from OPENCODE_SERVER_PASSWORD) lists the plugin staged-planning
+  # active, with features server and tui, every skill the package ships with its
+  # SKILL.md path, its 4 agents with no model and its 3 commands. The package's default
+  # export is a plain {id, setup} with no imports, so it needs no dependencies. The
+  # version 1 package, loaded by its folder, failed with "Plugin must export a default
+  # definition" (dry run, 2026-12-15). A skill root in the config's skills.paths still
+  # loads (config parser).
+  skills: plugin-skill-transform
+  # setup() registers skills, agents and commands through ctx.skill.transform,
+  # ctx.agent.transform and ctx.command.transform. The agent transform sees only the
+  # built-in agents: OpenCode applies the user's own config and files after every plugin
+  # transform, so a user's same-named agent, skill or command wins.
+  agents_commands: plugin-transforms
+  # `plugins: ["<abs path to the package folder>"]` loads the package.
   plugin_local_path: true
-  # A .ts file in ~/.config/opencode/plugins/ loads with no config entry.
+  # Version 1: a .ts file in ~/.config/opencode/plugins/ loaded with no config entry; not
+  # re-measured on 2.5.1.
   plugin_dir_autoload: true
   # The TUI surface, measured by scripts/probes/statusline-surfaces-probe.sh on 2026-12-11
   # (opencode 2.5.1, --standalone, model ollama-cloud/kimi-k3); evidence in the records home,
@@ -31,9 +33,12 @@ install_shape:
     # `export default Plugin.define({ id, setup(context) { context.ui.slot({ append, render }) } })`;
     # the binary serves this import itself, with no node_modules, and solid-js resolves too.
     import: '@opencode/plugin/tui'
-    # A package whose exports hold only ./tui loads when listed by local folder in
-    # <config>/opencode/cli.json "plugins"; listed in opencode.json it did not load.
-    load: cli-json-plugins
+    # A package whose exports hold only ./tui loaded when listed by local folder in
+    # <config>/opencode/cli.json "plugins", and not from opencode.json (2026-12-11). The
+    # built package, which also exports `.`, draws its bar from its one opencode.json
+    # `plugins` entry with no cli.json: `1/2 (50%)` on screen 8 s after a bare
+    # `opencode --standalone` start over a scratch run (2026-12-15, no login, no model).
+    load: opencode-json-plugins
     # ./tui pointing at src/tui.tsx loaded with no build step.
     tsx_without_build: true
     # On screen during a session, in this order of preference; prompt.footer.status also
@@ -42,21 +47,23 @@ install_shape:
     slot: prompt.footer.status
     # A setInterval updating a Solid signal redrew the slot each second.
     timer_redraw: true
-# Other tools' skill roots OpenCode also lists. ~/.claude/plugins/cache/<mkt>/<plugin>/<ver>/skills
+# Version 1 (2026-10-24), not re-measured on 2.5.1. Other tools' skill roots OpenCode also lists. ~/.claude/plugins/cache/<mkt>/<plugin>/<ver>/skills
 # is NOT read. With one same-named skill in ~/.config/opencode/skills, ~/.claude/skills and
 # ~/.agents/skills, only the ~/.config/opencode/skills copy is listed and served; the
 # others are hidden, not reported.
 co_visible_roots:
   - ~/.claude/skills
   - ~/.agents/skills
-# From the sentinel token in each run's output, never the exit code: both runs exited 0.
+# Version 1 (2026-10-24). On 2.5.1 the package's permission `evaluate` hook allows an
+# external_directory request inside its own folder. From the sentinel token in each run's
+# output, never the exit code: both runs exited 0.
 # With default permissions `opencode run` printed "permission requested:
 # external_directory (...); auto-rejecting" and the read failed. Allowing
 # <home>/outside/** under permission.external_directory let the read through.
 external_directory:
   default: rejected
   with_permission: allowed
-probe_date: 2026-10-24
+probe_date: 2026-12-15
 probe_script: scripts/probes/opencode-probe.sh
 # The owner's rulings on the probe evidence. Each names the probe and its date.
 rulings:
@@ -97,7 +104,7 @@ rewrites:
   - glob: '**/*.md'
     pattern: '\bplanning:(code-reviewer|architecture-researcher|design-handoff-reproducer|claim-verifier)\b'
     replace: '\1'
-  # A plan's roster names the agent a task routes to: the task tool takes an agent name.
+  # A plan's roster names the agent a task routes to: the subagent tool takes an agent name.
   - glob: skills/planning-projects/references/plan-document-template.md
     pattern: 'with the subagent type it routes to'
     replace: 'with the agent it routes to'
@@ -119,6 +126,10 @@ rewrites:
   - glob: skills/executing-plans/scripts/review-ledger-check.py
     pattern: 'subagent_type'
     replace: 'agent_name'
+  # OpenCode 2 names its shell tool `shell`; core's capture recipe says Claude's `Bash`.
+  - glob: skills/applying-design-handoff/references/playwright-capture.md
+    pattern: '\bBash\b'
+    replace: 'shell'
   # Natural-language auto-trigger is unreliable on OpenCode, so every description says
   # the skill is invoked by name. The match stays inside the frontmatter and takes a
   # folded description's continuation lines; the added line continues the same scalar.
@@ -136,25 +147,25 @@ rewrites:
 features:
   - id: skills
     status: native
-    note: 'the package''s config hook adds its skills folder under skills.paths and `opencode debug skill` listed every skill the package ships (probe); each is invoked by its bare name (the names ruling), since natural-language auto-trigger is unreliable on OpenCode; the hook also allows reads across the package folder under permission.external_directory, which opencode run otherwise auto-rejects'
+    note: 'the plugin''s setup registers each skill the package ships through ctx.skill.transform, and the server''s skill list held every one (probe, 2.5.1); each is invoked by its bare name (the names ruling), since natural-language auto-trigger is unreliable on OpenCode; a permission evaluate hook allows reads across the package folder, which OpenCode otherwise asks about as an external directory'
   - id: agents
     status: equivalent
-    note: 'no plugin manifest ships agents: the package''s config hook adds the four to cfg.agent, each named by its file name, with mode subagent, a permission map and no model; `opencode agent list` showed them and an injected subagent ran through the task tool (probe). Lost: the per-agent model and effort pins core agents carry, as the hook sets neither; reopen if OpenCode gains a provider-neutral per-agent model or effort setting a package can ship'
+    note: 'no plugin manifest ships agents: the plugin''s setup creates the four through ctx.agent.transform, each named by its file name, with mode subagent, a `permissions` list and no model; the server''s agent list held them with no model (probe, 2.5.1). Lost: the per-agent model and effort pins core agents carry, as setup sets neither; reopen if OpenCode gains a provider-neutral per-agent model or effort setting a package can ship'
   - id: review-dispatch
     status: native
-    note: 'a review is a task-tool dispatch of code-reviewer and an evaluator runs on the built-in general agent; the review ledger reads the dispatch log''s agent_name rows'
+    note: 'a review is a subagent-tool dispatch of code-reviewer and an evaluator runs on the built-in general agent; the review ledger reads the dispatch log''s agent_name rows'
   - id: parallel-dispatch
     status: native
-    note: 'every selected task is dispatched through the task tool before waiting on any; the probe measured a task dispatch, not the concurrency'
+    note: 'every selected task is dispatched through the subagent tool before waiting on any; on 2.5.1 a subagent runs in the background and its call returns at once, so the dispatches overlap; not measured live'
   - id: stop-continue
     status: absent
     note: 'no blocking Stop: OpenCode has no hook that can hold or resume a turn, so plan-continue.sh does not ship; a turn that ends waits for the user, and the skill''s run-to-completion rule is the whole control'
   - id: proof-guard
     status: equivalent
-    note: 'proof-guard.ts runs core''s proof-guard.sh from tool.execute.before on the bash tool and throws when it denies, which blocks the call; the package''s node suite checks the block, the probe did not exercise it'
+    note: 'proof-guard.ts runs core''s proof-guard.sh from a permission evaluate hook on the shell action, fed the call''s full command from execute.before, and sets effect deny with the script''s reason, which the model sees; it fails open; the package''s node suite checks the deny, no live session has exercised it yet'
   - id: dispatch-log
     status: equivalent
-    note: 'dispatch-log.ts turns a task call, its child session.created and the call''s end into payloads for core''s dispatch-log.sh, each dispatch row naming the agent under agent_name (OpenCode 1.19.3''s task input carries subagent_type); it allows explicitly and never throws'
+    note: 'dispatch-log.ts turns a subagent call (input.agent), its child session.created with a parentID and the child session''s own execution end into payloads for core''s dispatch-log.sh, each dispatch row naming the agent under agent_name; on 2.5.1 a subagent runs in the background, so the call''s end is not the child''s; it never throws'
   - id: git-ref-gate
     status: native
     note: 'a git reference-transaction hook, installed by proof-hooks-install.py as on every host'
@@ -166,7 +177,7 @@ features:
     note: 'the state file is written as on every host, and the build ships core''s plan-progress.py with its budget, stage-order and dispatch checks'
   - id: statusline
     status: equivalent
-    note: 'the package''s TUI part (src/tui.tsx, export ./tui) draws the bar in the prompt.footer.status slot, refreshed every 2 seconds, once the package is listed in cli.json plugins; it needs no dependencies, as OpenCode 2.5.1 serves @opencode/plugin/tui and solid-js itself. statusline-install.py and statusline-chain.sh do not ship'
+    note: 'the package''s TUI part (src/tui.tsx, export ./tui) draws the bar in the prompt.footer.status slot, refreshed every 2 seconds, from the package''s one opencode.json plugins entry; it needs no dependencies, as OpenCode 2.5.1 serves @opencode/plugin/tui and solid-js itself. statusline-install.py and statusline-chain.sh do not ship'
   - id: band-pane-mod
     status: absent
     note: 'no band or plan pane: they are a Claude Code mod, and OpenCode has no mod API'
@@ -175,7 +186,7 @@ features:
     note: 'a local handoff pack only; DesignSync is a Claude Code connector that OpenCode does not have'
   - id: context-usage
     status: equivalent
-    note: 'a fork reads OpenCode''s SQLite session store and models cache instead of a transcript, with four stop rules: the supervisor''s rollover request goes with the handoff envelope'
+    note: 'a fork reads OpenCode 2''s SQLite session store (session_v2, session_message, session_part) and the window from opencode.json or the store''s model catalog instead of a transcript, with four stop rules: the supervisor''s rollover request goes with the handoff envelope; a store with only version 1 tables reads unknown'
   - id: commands
     status: equivalent
-    note: 'the config hook registers backlog, decisions and project-maturity in cfg.command, each a prompt that hands off to its skill; an injected command ran through `opencode run --command` (probe); no statusline command, since the bar is the package''s TUI slot and needs no setup step'
+    note: 'the plugin''s setup registers backlog, decisions and project-maturity through ctx.command.transform, each a prompt that hands off to its skill; the server''s command list held all three (probe, 2.5.1); no statusline command, since the bar is the package''s TUI slot and needs no setup step'

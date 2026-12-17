@@ -20,26 +20,35 @@ disjointness test are the core's, unchanged.
 
 What it reads, from `$XDG_DATA_HOME/opencode/opencode.db` (default
 `~/.local/share/opencode/opencode.db`), opened read-only (`mode=ro`); the store runs in
-WAL mode, so SQLite may create its `-shm`/`-wal` side files, as OpenCode itself does:
+WAL mode, so SQLite may create its `-shm`/`-wal` side files, as OpenCode itself does.
+These are OpenCode 2's tables; a store holding only version 1's (`session`, `message`,
+`part`) is verdict `unknown`, and the reason says so:
 
-    session  `--session ID` if given; else the newest top-level `session` row (no
+    session  `--session ID` if given; else the newest top-level `session_v2` row (no
              `parent_id`: a subagent's session shares its parent's directory) whose
              `directory` is this cwd, by `time_updated`. OpenCode puts no session id
              in a tool shell's environment, so two sessions open in one directory can
              measure the wrong one: the reason names the session read; re-run with
              `--session` when it is not yours.
-    now      the LAST assistant message's `tokens.input + tokens.cache.read +
-             tokens.cache.write`. The `session` table's token columns are running
-             totals, not context. A message whose sum is 0 is skipped: an errored or
-             unfinished call records none.
-    window   `limit.context` for that message's `providerID`/`modelID` in
-             `$XDG_CACHE_HOME/opencode/models.json` (default `~/.cache/opencode/`), the
-             models cache OpenCode writes itself; a model it does not list is verdict
-             `unknown`. `--window N` wins.
-    compact  an assistant message with `summary: true` resets the stage-cost
-             baseline, so no cost spans one. Its own tokens are the summarising call's,
-             the context before compaction, so it is a marker, never `now` or a baseline.
-    boundary a `part` row of the session with `type: "tool"`, `tool: "bash"` and
+    now      the LAST `session_message` of type `assistant` with token usage:
+             `tokens.input + tokens.cache.read + tokens.cache.write`. The session row's
+             token columns are running totals, not context. A message whose sum is 0 is
+             skipped: an errored or unfinished call records none.
+    window   `limit.context` for that message's `model.providerID`/`model.id`, from the
+             first source that has it, in the order OpenCode applies them: `--window N`;
+             `provider.<id>.models.<id>.limit.context` in the session folder's
+             `opencode.json`, then in `$XDG_CONFIG_HOME/opencode/opencode.json` (default
+             `~/.config/opencode/`); the store's model catalog (the `kv` row
+             `models-dev:v7:catalog`, whose `base` is base64 of gzipped JSON: a list of
+             providers, each `{info: {id}, models: [{id, limit}]}`), which is where
+             OpenCode 2.5.1 keeps it; then the version 1 models cache
+             `$XDG_CACHE_HOME/opencode/models.json` (default `~/.cache/opencode/`). A
+             model none of them lists is verdict `unknown`. A config file that is not
+             plain JSON (`opencode.jsonc`, comments) is not read.
+    compact  a message of type `compaction` with status `completed` resets the
+             stage-cost baseline, so no cost spans one. Its own tokens are the
+             summarising call's, so it is a marker, never `now` or a baseline.
+    boundary a `session_part` of the session with `type: "tool"`, `name: "shell"` and
              `state.status: "completed"`, whose `state.input.command` runs a `git
              commit` with `Stage N green` in its SUBJECT; its cost is taken at the
              context of the message that issued it. A part still running, or one in
@@ -56,6 +65,8 @@ An `unknown` verdict never stops a run: exit 0. Exit 2 only on bad CLI usage.
 Stdlib only.
 """
 import argparse
+import base64
+import gzip
 import json
 import os
 import re
@@ -182,11 +193,11 @@ def _json(text):
 def stage_committed(part):
     """Return the stage number a `part` row's executed command commits as green, or None.
 
-    Only a `bash` tool part in state `completed` counts: the command RAN and exited.
+    Only a `shell` tool part in state `completed` counts: the command RAN and exited.
     A part still `pending`/`running` has not run yet; one in `error` made no commit to
     count.
     """
-    if part.get("type") != "tool" or part.get("tool") != "bash":
+    if part.get("type") != "tool" or part.get("name") != "shell":
         return None
     state = part.get("state")
     if not isinstance(state, dict) or state.get("status") != "completed":
@@ -214,15 +225,24 @@ def _usage(msg):
         return 0
 
 
+V2_TABLES = ("session_v2", "session_message", "session_part")
+
+
 def _connect(db):
-    """A read-only connection to the store, or None when it cannot be opened."""
+    """(connection, None), or (None, why) when the store cannot be read as version 2."""
     try:
         uri = "file:" + urllib.parse.quote(os.path.abspath(db)) + "?mode=ro"
         con = sqlite3.connect(uri, uri=True)
-        con.execute("select 1 from session limit 1")
-        return con
+        have = {r[0] for r in con.execute("select name from sqlite_master where type = 'table'")}
     except sqlite3.Error:
-        return None
+        return None, f"store {db} cannot be opened read-only"
+    missing = [t for t in V2_TABLES if t not in have]
+    if missing:
+        con.close()
+        old = " (it holds OpenCode version 1's session table: this reader needs version 2)" \
+            if "session" in have else ""
+        return None, f"store {db} has no {', '.join(missing)} table{old}"
+    return con, None
 
 
 def default_db(env, home):
@@ -238,7 +258,7 @@ def default_models(env, home):
 def locate_session(con, session, cwd):
     """Return (session id or None, reason when None)."""
     if session:
-        row = con.execute("select id from session where id = ?", (session,)).fetchone()
+        row = con.execute("select id from session_v2 where id = ?", (session,)).fetchone()
         return (row[0], None) if row else (None, f"no session {session} in the store")
 
     def real(path):
@@ -248,7 +268,7 @@ def locate_session(con, session, cwd):
             return path
 
     here = real(cwd)
-    rows = con.execute("select id, directory from session where parent_id is null "
+    rows = con.execute("select id, directory from session_v2 where parent_id is null "
                        "order by time_updated desc, id desc").fetchall()
     for sid, directory in rows:
         if isinstance(directory, str) and real(directory) == here:
@@ -263,9 +283,9 @@ def measure(con, sid):
     stage_costs (list), compactions (int).
 
     A stage's cost is the context at its `Stage N green` command minus the baseline:
-    the previous green command, or the first counted message of the session. A
-    `summary: true` message resets the baseline to the first counted message after it,
-    so no delta ever spans a compaction.
+    the previous green command, or the first counted message of the session. A completed
+    compaction resets the baseline to the first counted message after it, so no delta
+    ever spans a compaction.
     """
     now = model = provider = None
     rows = compactions = 0
@@ -273,28 +293,32 @@ def measure(con, sid):
     after_compaction = False
     stage_costs = []
     try:
-        msgs = con.execute("select id, data from message where session_id = ? "
-                           "order by time_created, id", (sid,)).fetchall()
+        msgs = con.execute("select id, type, data from session_message where session_id = ? "
+                           "order by seq, time_created, id", (sid,)).fetchall()
         parts = {}
-        for mid, data in con.execute("select message_id, data from part where session_id = ? "
-                                     "order by time_created, id", (sid,)):
+        for mid, data in con.execute("select message_id, data from session_part where session_id = ? "
+                                     "order by message_id, ordinal", (sid,)):
             parts.setdefault(mid, []).append(data)
     except sqlite3.Error:
         return None
-    for mid, data in msgs:
+    for mid, kind, data in msgs:
         msg = _json(data)
-        if msg is None or msg.get("role") != "assistant":
+        if msg is None:
             continue
-        if msg.get("summary") is True:
-            compactions += 1
-            baseline, after_compaction = None, True
+        if kind == "compaction":
+            if msg.get("status") == "completed":
+                compactions += 1
+                baseline, after_compaction = None, True
+            continue
+        if kind != "assistant":
             continue
         ctx = _usage(msg)
         if ctx > 0:
             now, rows = ctx, rows + 1
-            if isinstance(msg.get("modelID"), str):
-                model = msg["modelID"]
-                provider = msg.get("providerID") if isinstance(msg.get("providerID"), str) else None
+            ref = msg.get("model") if isinstance(msg.get("model"), dict) else {}
+            if isinstance(ref.get("id"), str):
+                model = ref["id"]
+                provider = ref.get("providerID") if isinstance(ref.get("providerID"), str) else None
             if baseline is None:
                 baseline = ctx
         for pdata in parts.get(mid, ()):
@@ -306,6 +330,79 @@ def measure(con, sid):
                 baseline, after_compaction = now, False
     return {"now": now, "model": model, "provider": provider, "rows": rows,
             "stage_costs": stage_costs, "compactions": compactions}
+
+
+CATALOG_KEY = "models-dev:v7:catalog"
+
+
+def _positive(v):
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        return None
+    return v if v > 0 else None
+
+
+def config_window(path, provider, model):
+    """`provider.<provider>.models.<model>.limit.context` in an opencode.json, or None."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return _positive(data["provider"][provider]["models"][model]["limit"]["context"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def catalog_window(con, provider, model):
+    """`limit.context` for provider/model in the store's model catalog, or None."""
+    try:
+        row = con.execute("select value from kv where key = ?", (CATALOG_KEY,)).fetchone()
+        if not row:
+            return None
+        base = json.loads(gzip.decompress(base64.b64decode(json.loads(row[0])["base"])))
+        for entry in base:
+            if (entry.get("info") or {}).get("id") != provider:
+                continue
+            for m in entry.get("models") or []:
+                if m.get("id") == model:
+                    return _positive((m.get("limit") or {}).get("context"))
+    except (sqlite3.Error, ValueError, KeyError, TypeError, AttributeError, OSError, EOFError):
+        return None
+    return None
+
+
+def session_dir(con, sid):
+    try:
+        row = con.execute("select directory from session_v2 where id = ?", (sid,)).fetchone()
+    except sqlite3.Error:
+        return None
+    return row[0] if row and isinstance(row[0], str) else None
+
+
+def state_plan(cwd):
+    """The plan the run state names, for --plan's default: the nearest directory at or
+    above cwd holding .claude/plan-progress.json (plan-progress.py's rule); a relative
+    path is taken from that directory. None when there is none or it names no plan."""
+    try:
+        start = os.path.realpath(cwd)
+    except (OSError, ValueError):
+        return None
+    d = start
+    while True:
+        path = os.path.join(d, ".claude", "plan-progress.json")
+        if os.path.isfile(path):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    plan = json.load(fh).get("plan")
+            except (OSError, ValueError, AttributeError):
+                return None
+            if not isinstance(plan, str) or not plan:
+                return None
+            return plan if os.path.isabs(plan) else os.path.join(d, plan)
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
 
 
 def model_window(path, provider, model):
@@ -414,10 +511,11 @@ def build(args, env, cwd, home):
     if not os.path.isfile(db):
         res["_unknown"] = f"no OpenCode store at {db}"
         return res
-    con = _connect(db)
+    con, why = _connect(db)
     if con is None:
-        res["_unknown"] = f"store {db} cannot be opened read-only"
+        res["_unknown"] = why
         return res
+    folder = cat = None
     try:
         sid, why = locate_session(con, args.session, cwd)
         res["session"] = sid
@@ -425,6 +523,9 @@ def build(args, env, cwd, home):
             res["_unknown"] = why
             return res
         m = measure(con, sid)
+        if m is not None and m["now"] is not None:
+            folder = session_dir(con, sid)
+            cat = catalog_window(con, m["provider"], m["model"])
     except sqlite3.Error as e:
         res["_unknown"] = f"store {db} cannot be read: {e}"
         return res
@@ -442,27 +543,39 @@ def build(args, env, cwd, home):
     if m["stage_costs"]:
         res["last_stage_cost"] = m["stage_costs"][-1]["cost"]
     models = args.models or default_models(env, home)
+    configs = [os.path.join(folder, "opencode.json")] if folder else []
+    configs.append(os.path.join(env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"),
+                                "opencode", "opencode.json"))
+    window, source = None, None
     if args.window:
         window, source = args.window, f"session {sid}, --window"
-    else:
+    for path in configs:
+        if window is None:
+            window = config_window(path, m["provider"], m["model"])
+            source = f"session {sid}, {res['model']} limit.context in {path}"
+    if window is None and cat is not None:
+        window, source = cat, f"session {sid}, {res['model']} limit.context in {db} catalog"
+    if window is None:
         window = model_window(models, m["provider"], m["model"])
         source = f"session {sid}, {res['model']} limit.context in {models}"
     res["window_source"] = source
     if window is None:
-        res["_unknown"] = (f"session {sid}: {res['model']} has no limit.context in {models} "
+        res["_unknown"] = (f"session {sid}: {res['model']} has no limit.context in "
+                           f"{' or '.join(configs)}, the store's catalog or {models}, "
                            f"and no --window was given; now={m['now']}")
         return res
     res["window"] = window
     res["pct"] = round(m["now"] / window * 100, 1)
     if res["last_stage_cost"] is not None:
         res["projected_pct"] = round(res["pct"] + res["last_stage_cost"] / window * 100, 1)
-    if args.plan:
+    plan = args.plan or state_plan(cwd)
+    if plan:
         done = [c["stage"] for c in m["stage_costs"]]
         nxt = args.next_stage or (done[-1] + 1 if done else None)
         if nxt is None:
             res["disjoint"], res["_disjoint_why"] = "unknown", "no stage committed green yet"
         else:
-            res["disjoint"], res["_disjoint_why"] = disjointness(args.plan, nxt, done)
+            res["disjoint"], res["_disjoint_why"] = disjointness(plan, nxt, done)
     return res
 
 
@@ -513,7 +626,8 @@ def main(argv=None):
     ap.add_argument("--models", help="models.json path (default: the XDG cache dir's)")
     ap.add_argument("--window", type=positive_int, help="context window in tokens (wins)")
     ap.add_argument("--format", choices=("text", "json"), default="text")
-    ap.add_argument("--plan", help="plan file, to judge the next stage's disjointness")
+    ap.add_argument("--plan", help="plan file, to judge the next stage's disjointness "
+                    "(default: the plan the run state names)")
     ap.add_argument("--next-stage", type=positive_int,
                     help="stage about to open (default: last stage green here + 1)")
     ap.add_argument("--sub-plan-boundary", action="store_true",

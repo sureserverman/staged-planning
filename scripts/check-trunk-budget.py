@@ -92,7 +92,10 @@ def discover_trunks(root):
                        if d not in (".git", "node_modules", "__pycache__")
                        # Generated copies of core/ + hosts/ (`_layout.GENERATED`):
                        # their trunks are budgeted at their source.
-                       and not (dirpath == root and d in GENERATED)]
+                       and not (dirpath == root and d in GENERATED)
+                       # A plan-run worktree (<repo>/.claude/worktrees/<topic>) is a
+                       # second copy of the tree, budgeted in its own checkout.
+                       and not (d == "worktrees" and os.path.basename(dirpath) == ".claude")]
         if "SKILL.md" not in filenames:
             continue
         rel = os.path.relpath(os.path.join(dirpath, "SKILL.md"), root)

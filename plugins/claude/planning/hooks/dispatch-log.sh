@@ -23,8 +23,9 @@
 # read as a decision, and a dispatch must never fail because logging did.
 #
 # IT STEPS ASIDE UNDER CURSOR. cursor-agent runs a Claude Code plugin's hooks too, and
-# its payload carries a top-level `cursor_version` key. The Cursor build of this plugin
-# logs its own dispatches, so a payload with that key is left alone: exit 0, no line.
+# its payload carries a top-level `cursor_version` key. This plugin no longer ships a
+# Cursor build (it ended at 3.1.1), so no Cursor hook logs either: a payload with that key
+# is still left alone (exit 0, no line), since this one reads Claude Code's payload.
 #
 # ANY WORKTREE. .claude/plan-progress.json is git-ignored, so each worktree has its own.
 # With no run in flight in $CLAUDE_PROJECT_DIR (no state, or a finished run), the line goes

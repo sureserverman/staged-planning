@@ -480,6 +480,23 @@ def verdict(result):
     return "continue", (f"rule context: {nums}, projected {proj}% <= {HANDOFF_PCT:g}%{tail}")
 
 
+def state_plan(cwd):
+    """The plan the run state names, for --plan's default: the state file is found as
+    sidecar_root(require_state=True) finds it; a relative path is taken from its root.
+    None when there is no state, it cannot be read, or it names no plan."""
+    root = sidecar_root(cwd, require_state=True)
+    if root is None:
+        return None
+    try:
+        with open(os.path.join(root, ".claude", "plan-progress.json"), encoding="utf-8") as fh:
+            plan = json.load(fh).get("plan")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(plan, str) or not plan:
+        return None
+    return plan if os.path.isabs(plan) else os.path.join(root, plan)
+
+
 def other_root(args, env, cwd):
     """(root, why) for a sub-plan boundary: where the next sub-plan runs when that is another
     repository a reader can carry it to, and why that could not be decided, if so. A helper
@@ -544,13 +561,14 @@ def build(args, env, cwd, home):
     res["pct"] = round(m["now"] / window * 100, 1)
     if res["last_stage_cost"] is not None:
         res["projected_pct"] = round(res["pct"] + res["last_stage_cost"] / window * 100, 1)
-    if args.plan:
+    plan = args.plan or state_plan(cwd)
+    if plan:
         done = [c["stage"] for c in m["stage_costs"]]
         nxt = args.next_stage or (done[-1] + 1 if done else None)
         if nxt is None:
             res["disjoint"], res["_disjoint_why"] = "unknown", "no stage committed green yet"
         else:
-            res["disjoint"], res["_disjoint_why"] = disjointness(args.plan, nxt, done)
+            res["disjoint"], res["_disjoint_why"] = disjointness(plan, nxt, done)
     return res
 
 
@@ -597,7 +615,8 @@ def main(argv=None):
     ap.add_argument("--transcript", help="rollout JSONL path (overrides the thread id)")
     ap.add_argument("--window", type=positive_int, help="context window in tokens (wins)")
     ap.add_argument("--format", choices=("text", "json"), default="text")
-    ap.add_argument("--plan", help="plan file, to judge the next stage's disjointness")
+    ap.add_argument("--plan", help="plan file, to judge the next stage's disjointness "
+                    "(default: the plan the run state names)")
     ap.add_argument("--next-stage", type=positive_int,
                     help="stage about to open (default: last stage green here + 1)")
     ap.add_argument("--sub-plan-boundary", action="store_true",

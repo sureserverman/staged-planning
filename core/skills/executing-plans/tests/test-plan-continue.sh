@@ -92,10 +92,11 @@ check "enabled + promise"              block "$(payload "$TRANSCRIPT")" PLAN_CON
 bigpl="$(payload "$TRANSCRIPT" | python3 -c 'import json,sys; d=json.load(sys.stdin); d["pad"]="y"*200000; print(json.dumps(d))')"
 check "a 200 KB payload still reaches the checker" block "$bigpl" PLAN_CONTINUE=1
 
-# Catches: this hook answering under Cursor. cursor-agent runs a Claude Code plugin's Stop
-# hook too, with its own payload (a cursor_version key); the Cursor plugin's own stop hook
-# answers there, so this one must exit 0 and print nothing. The payload is one it would
-# otherwise block: a promise, a plan in flight, opted in.
+# Catches: this hook answering a payload that carries a cursor_version key, which another
+# host's agent sends when it runs a Claude Code plugin's Stop hook. No build of this plugin
+# answers there any more, and this hook reads Claude Code's payload only, so it must exit 0
+# and print nothing. The payload is one it would otherwise block: a promise, a plan in
+# flight, opted in.
 cpl="$(payload "$TRANSCRIPT" cur1 | python3 -c 'import json,sys; d=json.load(sys.stdin); d["cursor_version"]="2026.10.22"; d["status"]="completed"; print(json.dumps(d))')"
 out="$(printf '%s' "$cpl" | env PLAN_CONTINUE=1 bash "$HOOK" 2>/dev/null)"; rc=$?
 if [[ $rc -eq 0 && -z "$out" ]]; then

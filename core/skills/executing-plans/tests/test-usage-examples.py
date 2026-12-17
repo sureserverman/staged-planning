@@ -38,7 +38,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 BUILDS = [REPO / "plugins/claude/planning", REPO / "plugins/codex/planning",
-          REPO / "plugins/cursor/planning", REPO / "packages/opencode"]
+          REPO / "plugins/grok/planning", REPO / "packages/opencode"]
 SKILLS = ("executing-plans", "planning-projects")
 
 WRAPPER = r'''

@@ -22,7 +22,7 @@ If any precondition fails, stop and report which one — do not relax them on yo
 **These five preconditions are the whole check.** Satisfying them means the dispatch you
 chose goes ahead — not a pause to confirm with the user first. The only legitimate halt is
 a precondition that genuinely fails. A dispatch that is mechanically unavailable or
-disallowed in this session (a denied `task` permission) sends the task inline under
+disallowed in this session (a denied `subagent` permission) sends the task inline under
 `Executor: inline (dispatch failed)`, the reason in its commit body (`../SKILL.md` § Step
 3.2). "I wasn't sure whether to fan out" is not a halt.
 
@@ -191,10 +191,10 @@ next round, and an empty S goes to the stage gate.
 ## Host notes (OpenCode)
 
 - **Dispatch** uses OpenCode subagents: an explicit task-tool call naming the agent. The
-  `task` permission must be allowed for the calling agent.
+  `subagent` permission must be allowed for the calling agent.
 - **No table-routed inline outcome.** Every routing-table row names an agent this session
   can dispatch; a `Dispatch: YES` task the executor keeps runs inline as `Executor: inline`.
-- **When `task` is denied for this session**, a task dispatch is *unavailable*: run the task
+- **When `subagent` is denied for this session**, a task dispatch is *unavailable*: run the task
   inline under `Executor: inline (dispatch failed)`, the commit body naming the permission.
   A mandated review cannot run without it, and that stops the run (`../SKILL.md` § Stop
   conditions).

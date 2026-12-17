@@ -1,15 +1,15 @@
 README.md:
-  base_sha256: 67b0112271a97835d18f76de2a6a361147e191860c9c1840e98a80afe2f01862
+  base_sha256: ce5eda9d7c15a01e723a94c9d0cd1670ccea0afba6011b12425c31099a9a6b6b
 hooks/dispatch-log.sh:
-  base_sha256: 84d74a452f78bf8c8c8b1528e3019852942acef9b373318ab2a26c2791d1fc5f
+  base_sha256: 9d0056efc4ac1263b6b7e69a0f11a0898552d85e4b27fd57b249b1d49ffea578
   host_fact: Codex sets no project-folder variable in a hook's environment and its spawn call carries no description or agent type a tool-use hook could log, so the fork takes the project from the payload's cwd, reading the payload once from stdin, and logs SubagentStart and SubagentStop only.
   depends_on:
-    hooks/plan_continue_classify.py: da899becc6b710ca5ea2c67d1e366710ae5cf4c66afd33f4e70b3485e4a9f949
+    hooks/plan_continue_classify.py: 88bdf42c9f2a8f163a30820463a53cbb3cea2ec9a21f8be5f6e80b26af3c9d09
 hooks/plan-continue.sh:
-  base_sha256: 43113fb2ba0eaa385c941e242696bf64b86118fce0d408bb774c0a35d8aa6fe2
+  base_sha256: faad5a7de1e4b551406aa7c5afc3301787220cdaaeb3f3a6a79fe0f7c8bd422c
   host_fact: A final message ends a Codex turn and nothing resumes it (there is no task notification), so the Stop fork, opt-in per session with CODEX_PLAN_CONTINUE=1, continues every final stop of a plan in flight that the state does not record as a stop, reading Codex's last_assistant_message.
   depends_on:
-    hooks/plan_continue_classify.py: da899becc6b710ca5ea2c67d1e366710ae5cf4c66afd33f4e70b3485e4a9f949
+    hooks/plan_continue_classify.py: 88bdf42c9f2a8f163a30820463a53cbb3cea2ec9a21f8be5f6e80b26af3c9d09
 skills/applying-design-handoff/SKILL.md:
   base_sha256: 2bd8792276c2b5a6307fdea17f87ba39d523fcda5ab391d4f2b126a0b9ab3310
 skills/applying-design-handoff/references/handoff-pack-format.md:
@@ -40,7 +40,7 @@ skills/executing-plans/references/plan-continue-hook.md:
 skills/executing-plans/references/progress-state-file.md:
   base_sha256: c5d9425f4dd5768ad56e6921a01259a375d7927a14ee9208f839032a44e06094
 skills/executing-plans/references/session-handoff.md:
-  base_sha256: 578c28a5924ad735856c8fe92d43f1d8afb2c3331e9f2176ebdd9962abdfde86
+  base_sha256: 24b1b3f113652f4ddba39887638db262137e03881e0d84c02a66dba82aeacd9b
 skills/executing-plans/references/stack-routing.md:
   base_sha256: 388352abe5176adfca594472192dfdc0705f1d9cdefe8d133a961c80bc6f3f43
 skills/executing-plans/references/stage-gate.md:
@@ -48,13 +48,13 @@ skills/executing-plans/references/stage-gate.md:
 skills/executing-plans/references/task-execution.md:
   base_sha256: cbeba6641e5c595049c1bb967d31a353519b8baa22a381a419191747cf38277e
 skills/executing-plans/scripts/context-usage.py:
-  base_sha256: 44288941bdf4bd059017666dc38c1e9d8a21bcd8951917fa9af5a39e0c08662f
+  base_sha256: bd09ef97dfbf71e9cfe3729531ceb644c58d9083e1e3dbd36048e59cd0ebf703
   host_fact: Codex records each turn's token use and the context window in its session rollout under $CODEX_HOME/sessions, not in a Claude Code transcript, so the fork reads the rollout.
   depends_on:
-    hooks/plan_continue_classify.py: da899becc6b710ca5ea2c67d1e366710ae5cf4c66afd33f4e70b3485e4a9f949
+    hooks/plan_continue_classify.py: 88bdf42c9f2a8f163a30820463a53cbb3cea2ec9a21f8be5f6e80b26af3c9d09
     skills/executing-plans/scripts/handoff-envelope.py: acdbd45f8b9e4963cc5e9acee121a488788ba31b4f936cdcb58b1390d608a326
 skills/executing-plans/scripts/review-ledger-check.py:
-  base_sha256: 3a5947275713d5075fde8da85563a0e2ad15450eb3a7921540dc51a2de18d937
+  base_sha256: 06c300bff5e52cbe13eb70d305f2fa5850783bbbfede207f980fcc5f866a2136
   host_fact: Codex hooks see a spawned agent only at SubagentStart and SubagentStop, with its role and id but no description, so gate mode matches each claimed review against a start row of the claimed role.
   depends_on:
     lib/staleness.py: fb4e58f7e56fd36e0b1c63d097cd7837bd938263da6db6e1d5268a43a83a486c

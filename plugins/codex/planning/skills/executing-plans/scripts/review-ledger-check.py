@@ -166,8 +166,10 @@ CODE_SPAN = re.compile(r"`([^`]+)`")
 # A skip verb in the head lets the reason follow the dash ("Tier-2 skipped — docs-only diff").
 SKIPPED = re.compile(r"\b(?:auto-)?skipped\b", re.I)
 # A line that states a verdict reports a review; it is never a scope line.
+# PASS and FAIL count only in capitals: "pass" is also the skills' noun for a review round
+# ("Tier-2 pass", "the whole-diff pass"), and a scope line naming one is not a verdict.
 VERDICT = re.compile(r"\bAPPROVE\b|\bLGTM\b|\bREQUEST CHANGES\b|\bBLOCK\b|"
-                     r"\b\d+\s+Critical\b|\bclean\b|\bPASS\b|\bFAIL\b", re.I)
+                     r"\b\d+\s+Critical\b|\bclean\b|(?-i:\bPASS\b|\bFAIL\b)", re.I)
 # `Gate evaluator:`, `Goal-evaluator:` and `evaluator skipped` are the same line: a label the
 # prefix misses is a line no check reads.
 LEDGER_PREFIX = re.compile(r"^(?:(review)\s*:|(?:(?:gate|goal)[- ]+)?(evaluator)(?:\s*:|\s+(?=skipped\b)))",

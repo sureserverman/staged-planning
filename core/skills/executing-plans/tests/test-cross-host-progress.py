@@ -4,7 +4,7 @@
 Every build ships core's plan-state.py and plan-progress.py (the Codex and OpenCode forks
 went in 3.0.0), and each writes the run to `.claude/plan-progress.json` in the project.
 So a run started in one agent shows in any other opened on the same project. This test
-holds that across the four built copies, not the source: a host layer that forks either
+holds that across every built copy, not the source: a host layer that forks either
 script again, or moves the state file, fails here.
 
 Each case works in a scratch repo whose plan has two tasks, one done; the bar must read
@@ -24,7 +24,8 @@ HERE = Path(__file__).resolve()
 REPO = next((d for d in HERE.parents if (d / "core").is_dir() and (d / "hosts").is_dir()
              and (d / "build" / "build.py").is_file()), None)
 BUILDS = {"claude": "plugins/claude/planning", "codex": "plugins/codex/planning",
-          "cursor": "plugins/cursor/planning", "opencode": "packages/opencode"}
+          "grok": "plugins/grok/planning",
+          "opencode": "packages/opencode"}
 SCRIPTS = "skills/executing-plans/scripts"
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 PLAN = """# Project Plan: Cross-host

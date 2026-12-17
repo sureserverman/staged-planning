@@ -7,16 +7,15 @@ Each host has its own harness under hosts/<host>/qualify/; this script picks one
     .agents/plugins/marketplace.json, compare the host's skill and hook discovery with
     the build's output, install the agent roles, then disable, remove and unregister. No
     model turn runs, and no hook is trusted.
-  - cursor: copies plugins/cursor/planning into the scratch HOME's
-    .cursor/plugins/local/planning, then three headless model turns: the skills and agents
-    the session lists against the build's, the backlog skill by name, and one subagent
-    launch that must log one dispatch line per tool_use_id. It needs the Cursor login
-    (--credentials, default the invoking user's ~/.config/cursor/auth.json).
-  - opencode: copies packages/opencode into the scratch HOME and loads it by local path
-    from opencode.json; compares OpenCode's own skill, agent and command listings (no
+  - grok: installs plugins/grok/planning with `grok plugin install <dir> --trust` into the
+    scratch HOME's .grok (GROK_HOME) and compares `grok inspect --json`'s skills, commands,
+    agents and hooks with the build's. No model turn runs and no login is copied.
+  - opencode: copies packages/opencode into the scratch HOME and names its directory in
+    opencode.json's `plugins`; compares the lists a private OpenCode server gives (no
     model) with the build's, then runs the backlog skill by name with --model. It needs
-    the OpenCode login (--credentials, default the invoking user's
-    ~/.local/share/opencode/auth.json) and --model.
+    the OpenCode store holding the login (--credentials, default the invoking user's
+    ~/.local/share/opencode/opencode.db) and --model; only that model's provider's login
+    is copied.
 
 --isolated makes a scratch HOME (and, on Codex, CODEX_HOME) under the system temp dir, runs
 there, and deletes it on a normal exit, an error, Ctrl-C, TERM or HUP (not on SIGKILL).
@@ -24,9 +23,13 @@ there, and deletes it on a normal exit, an error, Ctrl-C, TERM or HUP (not on SI
     and CODEX_HOME and only PATH, the locale, TERM and TMPDIR from this environment, and
     fingerprints the invoking user's Codex home (config.toml, agents/, plugins/) before and
     after; a change fails the run.
-  - Cursor and OpenCode: the model turns need the login, so qualify.py copies the login file
-    into the scratch HOME for the run and removes it when the run ends (a SIGKILL leaves it,
-    and --keep keeps the dir without it). Every host call gets HOME, TERM=dumb and only PATH,
+  - Grok: the scratch dir holds no credentials. Every grok call gets HOME and GROK_HOME
+    there, TERM=dumb and only PATH, the locale and TMPDIR from this environment, and the
+    invoking user's Grok config.toml and installed-plugins/ are fingerprinted before and
+    after; a change fails the run.
+  - OpenCode: the model turn needs the login, so qualify.py copies the provider's rows
+    into the scratch store for the run and removes it when the run ends (a SIGKILL leaves it, and --keep keeps the dir
+    without it). Every host call gets HOME, TERM=dumb and only PATH,
     the locale and TMPDIR from this environment, and the invoking user's host config is
     fingerprinted before and after.
 The plugin installs from this checkout's working tree, not its last commit. Without --isolated
@@ -35,14 +38,14 @@ profile.
 
   --host codex --isolated [--plugin-id ID] [--extra-marketplace DIR --extra-plugin ID]...
                           [--evidence DIR] [--keep]
-  --host cursor --isolated [--extra-marketplace DIR --extra-plugin NAME]... [--credentials F]
-                           [--model ID] [--evidence DIR] [--keep]
-  --host opencode --isolated --model ID [--extra-marketplace DIR --extra-plugin NAME]...
-                             [--credentials F] [--evidence DIR] [--keep]
+  --host grok --isolated [--extra-marketplace DIR --extra-plugin NAME]... [--evidence DIR] [--keep]
+  --host opencode --isolated --model PROVIDER/ID [--extra-marketplace DIR --extra-plugin NAME]...
+                             [--credentials STORE] [--evidence DIR] [--keep]
 
 --extra-marketplace/--extra-plugin add a second plugin from another checkout, by argument.
-On Cursor and OpenCode the DIR is that plugin's built output and NAME its install name.
---evidence writes DIR/results.json (and, on Cursor and OpenCode, the transcripts); it records
+On Grok and OpenCode the DIR is that plugin's built output and NAME its install
+name; on Grok NAME is the DIR's folder name, which Grok installs it under.
+--evidence writes DIR/results.json (and, on Grok, the inspect list; on OpenCode, the transcripts); it records
 scratch and checkout paths as they are, so qualify.py refuses a DIR inside this repo or inside
 the git checkout that holds any plugin. --keep leaves the scratch dir in place and prints its path.
 
@@ -59,8 +62,9 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-QUALIFY = {h: REPO / "hosts" / h / "qualify" / "qualify.py" for h in ("codex", "cursor", "opencode")}
-BUILT = {"cursor": (REPO / "plugins/cursor/planning", "planning"),
+QUALIFY = {h: REPO / "hosts" / h / "qualify" / "qualify.py"
+           for h in ("codex", "grok", "opencode")}
+BUILT = {"grok": (REPO / "plugins/grok/planning", "planning"),
          "opencode": (REPO / "packages/opencode", "opencode-staged-planning")}
 
 
@@ -83,8 +87,8 @@ def main(argv=None):
     ap.add_argument("--codex", default="codex", help=argparse.SUPPRESS)
     ap.add_argument("--bin", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    if args.host not in ("claude", "codex", "cursor", "opencode"):
-        ap.error("--host must be claude, codex, cursor or opencode")
+    if args.host not in ("claude", "codex", "grok", "opencode"):
+        ap.error("--host must be claude, codex, grok or opencode")
     if args.host not in QUALIFY:
         print(f"host-install-check: --host {args.host}: no install harness for this host yet",
               file=sys.stderr)
@@ -95,6 +99,8 @@ def main(argv=None):
         return 2
     if len(args.extra_marketplace) != len(args.extra_plugin):
         ap.error("each --extra-marketplace needs one --extra-plugin")
+    if args.host == "grok" and (args.credentials or args.model):
+        ap.error("--host grok runs no model and copies no login: drop --credentials and --model")
 
     def stop(signum, _frame):
         raise SystemExit(128 + signum)

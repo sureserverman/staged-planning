@@ -92,7 +92,8 @@ def resolve_command():
     $GROK_HOME/installed-plugins/<name>-<hash>, a path with no version in it; another
     install lands beside it rather than replacing it. So the command picks, each time
     the row is drawn, the copy whose plugin.json carries the highest version, sorted
-    field by field (no `sort -V`, which macOS's sort lacks). Run from a Claude plugin
+    field by field (no `sort -V`, which macOS's sort lacks). The Grok build keeps its
+    manifest in .grok-plugin/, a Claude build in .claude-plugin/; the first found counts. Run from a Claude plugin
     cache, it reuses statusline-install.py's render-time resolution; from a checkout, the
     literal path.
     """
@@ -103,7 +104,7 @@ def resolve_command():
             "d=%s; s=%s; "
             'p=$(for f in "$d"/*/"$s"; do [ -f "$f" ] || continue; r=${f%%/"$s"}; '
             "v=$(sed -n 's/.*\"version\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' "
-            '"$r/.claude-plugin/plugin.json" 2>/dev/null | head -1); '
+            '"$r/.grok-plugin/plugin.json" "$r/.claude-plugin/plugin.json" 2>/dev/null | head -1); '
             'printf "%%s\\t%%s\\n" "${v:-0}" "$f"; '
             "done | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 | cut -f2-); "
             '[ -n "$p" ] && exec bash "$p"'
@@ -115,6 +116,45 @@ def resolve_command():
         spec.loader.exec_module(mod)
         return mod.resolve_command(str(CHAIN))[0]
     return f"bash {shlex.quote(str(CHAIN))}"
+
+
+def one_line_command(text):
+    """`text` with a multi-line command of ours in the row's table put on one line.
+
+    `grok plugin install` rewrites config.toml, and a command holding a newline (the row
+    3.x wrote, and any row run from a Claude plugin cache) comes back as a multi-line
+    string. Only our own is joined: read_row refuses another one. Needs tomllib.
+    """
+    lines = text.splitlines(keepends=True)
+    start = next((i for i, l in enumerate(lines) if HEADER_RE.match(l)), None)
+    if tomllib is None or start is None:
+        return text
+    try:
+        row = (tomllib.loads(text).get("ui") or {}).get("status_line") or {}
+    except tomllib.TOMLDecodeError:
+        return text
+    if not is_ours(row):
+        return text
+    for i in range(start + 1, len(lines)):
+        if TABLE_RE.match(lines[i]):
+            break
+        if not KEY_RE["command"].match(lines[i]):
+            continue
+        rest = lines[i].split("=", 1)[1].strip()
+        quote = rest[:3]
+        if quote not in ('"""', "'''"):
+            break
+        last = i if quote in rest[3:] else next(
+            (j for j in range(i + 1, len(lines)) if quote in lines[j]), None)
+        if last is None:
+            break
+        new = "".join(lines[:i] + [f"command = {toml_str(row['command'])}\n"] + lines[last + 1:])
+        try:  # an escaped quote inside the string would end it early: then leave it alone
+            same = tomllib.loads(new) == tomllib.loads(text)
+        except tomllib.TOMLDecodeError:
+            same = False
+        return new if same else text
+    return text
 
 
 def read_row(text):
@@ -190,7 +230,7 @@ def write_atomic(path, text):
 def cmd_status():
     path = config_path()
     text = path.read_text(encoding="utf-8") if path.exists() else ""
-    _s, _e, row = read_row(text)
+    _s, _e, row = read_row(one_line_command(text))
     kind = row.get("type", "disabled") if row else "absent"
     print(f"config: {path}")
     print(f"row: {kind}" + (f" -> {row.get('command')}" if row.get("command") else ""))
@@ -204,7 +244,8 @@ def cmd_status():
 def cmd_install(force):
     path = config_path()
     existed = path.exists()
-    text = path.read_text(encoding="utf-8") if existed else ""
+    original = path.read_text(encoding="utf-8") if existed else ""
+    text = one_line_command(original)
     start, end, row = read_row(text)
     kind = str(row.get("type", "disabled")).lower() if row else "absent"
     command = resolve_command()
@@ -253,7 +294,7 @@ def cmd_install(force):
     else:
         lines = set_keys(lines, start, end, values)
     new = "".join(lines)
-    if new == text:
+    if new == original:
         print(f"Grok status row already wired; nothing to do.\n  {values['command']}")
         return 0
     if not ours:
@@ -280,7 +321,7 @@ def cmd_install(force):
 
 def cmd_remove():
     path = config_path()
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    text = one_line_command(path.read_text(encoding="utf-8") if path.exists() else "")
     start, end, row = read_row(text)
     if not is_ours(row):
         print("The Grok status row is not wired to the plan bar; nothing to do.")

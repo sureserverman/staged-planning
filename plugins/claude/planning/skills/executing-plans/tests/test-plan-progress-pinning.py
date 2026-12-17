@@ -189,7 +189,9 @@ class Pinning(unittest.TestCase):
         return sorted(g['name'] for g in doc['groups'])
 
     def test_fresh_run_in_linked_worktree_is_pinned_from_main(self):
-        plan = self.plan('2026-11-12-live-plan.md', 'x  ')
+        # Nothing ticked: the run's task 1.1 is open, so the label is the run's own
+        # (a ticked one would be relabelled with the plan's next open task).
+        plan = self.plan('2026-11-12-live-plan.md', '   ')
         wt = self.worktree('run')
         self.owned_run(wt, plan)
         pinned = self.pinned(self.model())

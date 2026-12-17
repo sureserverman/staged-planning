@@ -29,6 +29,8 @@
 # its own server rather than reaching the user's background service). Each tool's login
 # file is copied in, mode 600, and shredded on exit. tmux runs on a private socket. The
 # Codex app-server daemon this starts under the throwaway CODEX_HOME is stopped on exit.
+# OpenCode 2 keeps its login in its store: the throwaway HOME's store is created first,
+# then only the model's provider's `credential` rows are copied into it.
 # No file under the real home is written. Grok and OpenCode get one short prompt each
 # (a model call); Codex gets none.
 #
@@ -82,6 +84,30 @@ trap cleanup EXIT INT TERM
 copy_login() {
   [ -r "$1" ] || return 1
   mkdir -p "$(dirname "$2")" && install -m 600 "$1" "$2" && LOGINS+=("$2")
+}
+# copy_oc_login <owner store> <throwaway HOME> <provider>: OpenCode 2 creates the
+# throwaway store, then that provider's credential rows, and no others, are copied in.
+copy_oc_login() {
+  local db="$2/.local/share/opencode/opencode.db"
+  [ -r "$1" ] || return 1
+  ( cd "$2" && umask 077 && env -i PATH="$PATH" HOME="$2" opencode session list --standalone ) >/dev/null 2>&1 \
+    && [ -f "$db" ] || return 1
+  LOGINS+=("$db" "$db-wal" "$db-shm")
+  python3 -I - "$1" "$db" "$3" <<'PY'
+import os, sqlite3, sys, urllib.parse
+src, dst, provider = sys.argv[1:4]
+s = sqlite3.connect("file:" + urllib.parse.quote(os.path.abspath(src)) + "?mode=ro", uri=True)
+cols = [r[1] for r in s.execute("pragma table_info(credential)")]
+rows = s.execute("select * from credential where integration_id = ?", (provider,)).fetchall() if cols else []
+d = sqlite3.connect(dst)
+have = {r[1] for r in d.execute("pragma table_info(credential)")}
+for r in rows:
+    keep = [(c, v) for c, v in zip(cols, r) if c in have]
+    d.execute("insert or replace into credential (%s) values (%s)" % (
+        ", ".join(c for c, _ in keep), ", ".join("?" * len(keep))), [v for _, v in keep])
+d.commit()
+sys.exit(0 if rows else 1)
+PY
 }
 pane() { $TM capture-pane -p -t "$1" 2>/dev/null | sed '/^[[:space:]]*$/d'; }
 # wait_for <session> <fixed string> <seconds>
@@ -275,11 +301,11 @@ probe_opencode() {
   command -v opencode >/dev/null || { VERDICTS+=("opencode: $1 — opencode is not installed"); return; }
   local OH="$SCR/oc-home" model="$OC_MODEL" pkg spec slot on=""
   mkdir -p "$OH/.config/opencode"
-  copy_login "$HOME/.local/share/opencode/auth.json" "$OH/.local/share/opencode/auth.json" \
-    || { VERDICTS+=("opencode: $1 — no readable ~/.local/share/opencode/auth.json"); return; }
   [ -n "$model" ] || model=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("model",""))' \
     "$HOME/.config/opencode/opencode.json" 2>/dev/null)
   if [ -n "$model" ]; then
+    copy_oc_login "$HOME/.local/share/opencode/opencode.db" "$OH" "${model%%/*}" \
+      || { VERDICTS+=("opencode: $1 — no login for ${model%%/*} in ~/.local/share/opencode/opencode.db"); return; }
     printf '{"$schema": "https://opencode.ai/config.json", "model": "%s"}\n' "$model" > "$OH/.config/opencode/opencode.json"
   fi
   if [ "$BUILT" = 1 ]; then
@@ -355,6 +381,6 @@ if [ "$BUILT" = 1 ]; then NO="bar not shown"; else NO="does not draw"; fi
 probe_grok "$NO"
 probe_codex "$NO"
 probe_opencode "$NO"
-echo "login copies made: ${#LOGINS[@]} (each shredded when the script exits)"
+echo "login files written: ${#LOGINS[@]} (each shredded when the script exits)"
 printf '%s\n' "${VERDICTS[@]}"
 exit 0

@@ -139,7 +139,7 @@ def part1_catalog_names_every_stop():
     check("1 every catalog row is classed ask-while-planning or stays-a-stop",
           classes <= {"ask while planning", "stays a stop"}, f"{classes}")
     found = trunks("executing-plans")
-    check("1 every executing-plans trunk is found", len(found) >= (4 if ROOT else 1), f"{found}")
+    check("1 every executing-plans trunk is found", len(found) >= (3 if ROOT else 1), f"{found}")
     for path in found:
         text = read(path)
         for name in ("## Safety rails", "## Stop conditions"):
@@ -185,7 +185,7 @@ def part3_checklists_carry_the_item():
 
 def part4_planning_asks_the_round():
     found = trunks("planning-projects")
-    check("4 every planning-projects trunk is found", len(found) >= (2 if ROOT else 1), f"{found}")
+    check("4 every planning-projects trunk is found", len(found) >= 1, f"{found}")
     for path in found:
         text = read(path)
         phase = section(text, "## Phase -1 — Clarification")
@@ -303,7 +303,7 @@ def part5_execution_reads_the_answers():
         check(f"5 {rel(path)} § Phase Close-out keeps the merge confirmation",
               "**Do not merge without explicit confirmation**" in closing, closing[:160])
     outs = copies("executing-plans", "references/close-out.md")
-    check("5 every close-out.md copy is found", len(outs) >= (4 if ROOT else 1), f"{outs}")
+    check("5 every close-out.md copy is found", len(outs) >= (3 if ROOT else 1), f"{outs}")
     for path in outs:
         m = re.search(r"(?ms)^10\. (.*?)(?=^\d+\. |^\S|\Z)", read(path))
         step = m.group(1) if m else ""
@@ -329,14 +329,14 @@ def part5_execution_reads_the_answers():
               "A finished run cannot be held" in last and "`init`" in last
               and "in another repository" in last, last[-240:])
     masters = copies("executing-plans", "references/master-plans.md")
-    check("5 every master-plans.md copy is found", len(masters) >= (3 if ROOT else 1), f"{masters}")
+    check("5 every master-plans.md copy is found", len(masters) >= (2 if ROOT else 1), f"{masters}")
     for path in masters:
         m = re.search(r"(?ms)^5\. \*\*Master close-out\.\*\*(.*?)(?=^\d+\. |^#|\Z)", read(path))
         flat = " ".join((m.group(1) if m else "").split())
         check(f"5 {rel(path)} step 5: the master close-out deletes the sub-plan branches",
               "deletes the sub-plan branches" in flat, flat[:200])
     gates = copies("executing-plans", "references/stage-gate.md")
-    check("5 every stage-gate.md copy is found", len(gates) >= (4 if ROOT else 1), f"{gates}")
+    check("5 every stage-gate.md copy is found", len(gates) >= (3 if ROOT else 1), f"{gates}")
     for path in gates:
         body = section_starting(read(path), "## ACTION NEEDED")
         first = body.strip().split("\n\n")[0] if body.strip() else ""
@@ -575,7 +575,7 @@ def built(skill, rel_path):
     beside this suite (a built copy run on its own)."""
     if ROOT is None:
         return copies(skill, rel_path)
-    builds = ["plugins/claude/planning", "plugins/codex/planning", "plugins/cursor/planning", "packages/opencode"]
+    builds = ["plugins/claude/planning", "plugins/codex/planning", "plugins/grok/planning", "packages/opencode"]
     return [os.path.join(ROOT, b, "skills", skill, rel_path) for b in builds]
 
 

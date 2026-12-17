@@ -153,7 +153,7 @@ turn on *"shall I fan these out?"* or *"should I dispatch the reviewer?"* — th
 given when the plan was handed to you.
 
 **Why this needs saying at all.** A session usually carries a standing caution of roughly the
-form *"do not call the task tool unless the user requested it"*. That caution is
+form *"do not call the subagent tool unless the user requested it"*. That caution is
 **conditional, not absolute**, and a plan whose execution model names dispatch points is the
 condition being met: **approving the plan WAS the request.**
 
@@ -342,7 +342,7 @@ Decision tree: `references/preflight-checks.md`.
    table's fallback — so no task routes to nothing. Write the agent's name without a
    leading `@`. Routing reads it, and `--dispatch-check` counts against it.
 
-   **On OpenCode a dispatch is gated by the calling agent's `task` permission.** Judge a
+   **On OpenCode a dispatch is gated by the calling agent's `subagent` permission.** Judge a
    dispatch by the text it returned, never by an exit status: under `opencode run` a refused
    permission can print a preamble and still exit 0.
 
@@ -531,7 +531,7 @@ write them.** The reasons behind all three: `references/task-execution.md`.
    **Keep the trailer to one physical line** — an unindented wrap ends the trailer block, so
    the trailer vanishes from every `%(trailers:…)` query with no error at all. Put the reason
    in the body; keep the trailer bare. **Name the actual agent that ran the work** — the
-   name the task tool was given, without a leading `@` (`Executor: dispatched —
+   name the subagent tool was given, without a leading `@` (`Executor: dispatched —
    code-reviewer`) — not the routing table's suggestion, and say so when a dispatch failed and finished inline.
    **A trailer that misstates who ran the task is worse than none** — it converts a visible
    gap into a false record. A routed agent that cannot commit does not become an inline task:
@@ -868,15 +868,15 @@ What each is for, on what condition it fires, and the **Review opt-out** rules:
 
 What OpenCode does where this skill dispatches, asks, tracks or stops.
 
-- **Dispatch** is the `task` tool with the agent's name; the calling
-  agent needs the `task` permission. Dispatch the whole ready set before waiting on any
+- **Dispatch** is the `subagent` tool with the agent's name; the calling
+  agent needs the `subagent` permission. Dispatch the whole ready set before waiting on any
   result. This package's agents — `code-reviewer`, `architecture-researcher`,
   `design-handoff-reproducer`, `claim-verifier` — are registered by file name, and OpenCode's
   built-in `general` agent is the fallback and the goal-evaluator role's agent.
 - **No table-routed inline route.** Every routing-table row names an agent this session can
   dispatch, so a `Dispatch: YES` task the executor dispatches always names one, and the
   gate's dispatch line keeps its two terms.
-- **When `task` is denied for this session**, a `Dispatch: YES` task runs inline under
+- **When `subagent` is denied for this session**, a `Dispatch: YES` task runs inline under
   `Executor: inline (dispatch failed)`, never reported as dispatched. A review or the gate
   evaluator that cannot be dispatched still stops the run: say which permission to grant
   (§ Stop conditions).
@@ -897,10 +897,10 @@ What OpenCode does where this skill dispatches, asks, tracks or stops.
   interactive session; `opencode run` denies it, so there ask in prose, options numbered, in
   the one `ACTION NEEDED:` block, and end the turn.
 - **Hooks.** The package's TypeScript adapters drive the core shell hooks: the proof guard
-  checks each `bash` call before it runs, and the dispatch logger writes
+  checks each `shell` call before it runs, and the dispatch logger writes
   `.claude/dispatch-log.jsonl` from task-tool and child-session events, so both modes of
   `review-ledger-check.py` run here. Its dispatch rows name the agent under `agent_name`.
-- **Context.** `context-usage.py` reads OpenCode's session store and models cache, not a
+- **Context.** `context-usage.py` reads OpenCode's session store and its config, not a
   transcript (`references/session-handoff.md`).
 - **Skills are invoked by name.** OpenCode's natural-language auto-trigger is unreliable, so
   load a skill this one routes to by its name (`backlog`, `decisions`, …).

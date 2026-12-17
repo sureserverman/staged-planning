@@ -3,17 +3,21 @@
 (no network, no model).
 
   run      a synthetic package plus a skills-only plugin dir pass every case, in the
-           recorded install shape (a `plugin` entry for the package, `skills.paths` for the dir)
+           recorded install shape (the package's directory in `plugins`, `skills.paths` for
+           the dir); only the model's provider's login reaches the scratch store, and the
+           store is gone after the run
   mutants  each misbehaviour of the fake fails the case named for it, and the run: a skill
            left out, the agents left out, a stray command, an answer with no skill load,
            and a write into the owner's OpenCode config
   inputs   exit 2 for: a scratch home that is the owner's, a dir with no skills/, a package
-           whose main module is missing, evidence inside a plugin dir, and no --model at
+           whose `.` export is missing, evidence inside a plugin dir, a store with no login
+           for the model's provider, a file that is no OpenCode 2 store, and no --model at
            the dispatcher
   check    host-install-check.py --host opencode runs the fake in a scratch home it deletes
 """
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -41,7 +45,7 @@ def write(path, text):
 
 
 def package(root, skills, agents=(), commands=(), main="./src/index.ts"):
-    write(root / "package.json", json.dumps({"name": root.name, "main": main}) + "\n")
+    write(root / "package.json", json.dumps({"name": root.name, "exports": {".": main}}) + "\n")
     write(root / "src/index.ts", "export default {};\n")
     for s in skills:
         write(root / f"skills/{s}/SKILL.md", f"---\nname: {s}\n---\n")
@@ -52,18 +56,33 @@ def package(root, skills, agents=(), commands=(), main="./src/index.ts"):
     return root
 
 
+def store(path, providers):
+    """An OpenCode 2 store whose credential table holds one login per provider."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
+    con.execute("create table credential (id text primary key, integration_id text, label text not null, "
+                "value text not null, connector_id text, method_id text, active integer, "
+                "time_created integer not null, time_updated integer not null)")
+    for i, p in enumerate(providers):
+        con.execute("insert into credential values (?, ?, 'API key', ?, null, null, null, 1, 1)",
+                    (f"cred_{i}", p, json.dumps({"type": "api", "key": f"fake-{p}-key"})))
+    con.commit()
+    con.close()
+    return path
+
+
 def fake_bin(root, mode, owner, linger=""):
     path = root / f"bin-{mode}{linger}/opencode"
-    write(path, f"#!/bin/sh\nFAKE_MODE={mode} FAKE_OWNER={owner} FAKE_LINGER={linger} exec {sys.executable} {FAKE} \"$@\"\n")
+    write(path, f"#!/bin/sh\nFAKE_MODE={mode} FAKE_OWNER={owner} FAKE_LINGER={linger} "
+                f"FAKE_SEEN={root / 'seen.json'} exec {sys.executable} {FAKE} \"$@\"\n")
     path.chmod(0o755)
     return path
 
 
-def qualify(work, tag, plugins, mode="ok", extra=(), home=None):
+def qualify(work, tag, plugins, mode="ok", extra=(), home=None, cred=None):
     owner = work / "owner"
     owner.mkdir(exist_ok=True)
-    cred = work / "auth.json"
-    write(cred, '{"token": "fake"}\n')
+    cred = cred or work / "logins.db"
     args = [sys.executable, str(QUALIFY), "--run", "--home", str(home or work / f"h-{tag}"),
             "--workdir", str(work / f"w-{tag}"), "--owner-home", str(owner), "--model", "stub/m",
             "--credentials", str(cred), "--bin", str(fake_bin(work, mode, owner))]
@@ -76,8 +95,7 @@ def LINGER_RUN(work, tag):
     """One qualify run whose fake host leaves a background child behind."""
     owner = work / "owner"
     owner.mkdir(exist_ok=True)
-    cred = work / "auth.json"
-    write(cred, '{"token": "fake"}\n')
+    cred = work / "logins.db"
     args = [sys.executable, str(QUALIFY), "--run", "--home", str(work / "h-linger"),
             "--workdir", str(work / "w-linger"), "--owner-home", str(owner),
             "--credentials", str(cred), "--bin", str(fake_bin(work, "ok", owner, tag))]
@@ -144,6 +162,7 @@ def no_proc_cases(work):
 def main():
     with tempfile.TemporaryDirectory() as t:
         work = Path(t)
+        store(work / "logins.db", ["stub", "other"])
         pkg = package(work / "pkg", ["backlog", "brainstorming"], ["code-reviewer"], ["backlog"])
         pdir = work / "pdir"
         write(pdir / "skills/extra-x/SKILL.md", "---\nname: extra-x\n---\n")
@@ -155,16 +174,23 @@ def main():
         print("run")
         got = qualify(work, "ok", pl)
         check(got.returncode == 0, f"a package and a plugin dir pass every case (rc={got.returncode})\n{got.stdout}{got.stderr}")
-        conf = json.loads((work / "h-ok/.config/opencode/opencode.json").read_text())
+        cfg = work / "h-ok/.config/opencode/opencode.json"
+        conf = json.loads(cfg.read_text()) if cfg.is_file() else {}
         root = str(work / "h-ok/.local/share/opencode-plugins")
-        check(not (work / "h-ok/.local/share/opencode/auth.json").exists(),
-              "the login copy is gone from the scratch home after the run")
+        check(not list((work / "h-ok/.local/share/opencode").glob("opencode.db*")),
+              "the scratch store, which held the login, is gone after the run")
+        seen = json.loads((work / "seen.json").read_text()) if (work / "seen.json").is_file() else None
+        check(seen == ["stub"], f"only the model's provider's login reached the scratch store ({seen})")
+        mode = (work / "seen.json.mode").read_text().strip() if (work / "seen.json.mode").is_file() else None
+        check(mode == "0o600", f"the scratch store holding the login is mode 600 while the host runs ({mode})")
+        hmode = oct((work / "h-ok").stat().st_mode & 0o777)
+        check(hmode == "0o700", f"the scratch HOME is mode 700 ({hmode})")
         bare_pkg = package(work / "barepkg", ["backlog"])
         got = qualify(work, "barepkg", [(bare_pkg, "barepkg")])
         fails = [l for l in got.stdout.splitlines() if l.startswith(("FAIL agent-discovery", "FAIL command-discovery"))]
         check(got.returncode == 1 and len(fails) == 2 and all("nothing to compare" in l for l in fails),
               f"a package with no agents or commands fails both, nothing to compare (rc={got.returncode}) {fails}")
-        check(conf.get("plugin") == [root + "/pkg/src/index.ts"]
+        check(conf.get("plugins") == [root + "/pkg"] and "plugin" not in conf
               and conf.get("skills", {}).get("paths") == [root + "/pdir/skills"],
               f"opencode.json is in the recorded install shape: {conf}")
 
@@ -200,7 +226,14 @@ def main():
         check(got.returncode == 2, f"a dir with no skills/ exits 2 (rc={got.returncode})")
         nomain = package(work / "nomain", ["a"], main="./src/missing.ts")
         got = qualify(work, "nomain", [(nomain, "nomain")])
-        check(got.returncode == 2, f"a package whose main module is missing exits 2 (rc={got.returncode})")
+        check(got.returncode == 2, f"a package whose `.` export is missing exits 2 (rc={got.returncode})")
+        got = qualify(work, "nologin", pl, cred=store(work / "nologin.db", ["other"]))
+        check(got.returncode == 2 and "stub" in got.stderr,
+              f"a store with no login for the model's provider exits 2, naming it (rc={got.returncode})")
+        v1 = work / "v1.db"
+        sqlite3.connect(v1).execute("create table session (id text)").connection.commit()
+        got = qualify(work, "v1store", pl, cred=v1)
+        check(got.returncode == 2, f"a store with no credential table exits 2 (rc={got.returncode})")
         got = qualify(work, "ev", pl, extra=["--evidence", str(pkg / "evidence")])
         check(got.returncode == 2, f"evidence inside a plugin dir exits 2 (rc={got.returncode})")
         repo = work / "checkout"
@@ -218,7 +251,7 @@ def main():
         tmp.mkdir()
         env = dict(os.environ, TMPDIR=str(tmp))
         got = subprocess.run([sys.executable, str(CHECK), "--host", "opencode", "--isolated",
-                              "--model", "stub/m", "--credentials", str(work / "auth.json"),
+                              "--model", "stub/m", "--credentials", str(work / "logins.db"),
                               "--bin", str(fake_bin(work, "ok", work / "owner"))],
                              capture_output=True, text=True, env=env, timeout=300)
         check(got.returncode == 0, f"host-install-check --host opencode passes the real build against the fake "

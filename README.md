@@ -40,36 +40,29 @@ Codex asks you to review a plugin's hooks before they run: open `/hooks` in Code
 the planning ones. A Codex plugin cannot ship agent roles; `plugins/codex/planning/README.md`
 gives the command that copies them into your Codex home.
 
-### Cursor
-
-Cursor has no install command for a local plugin. From a clone of this repository, sync
-the build into Cursor's local plugins folder (`--delete` drops files a newer build no longer ships), then reload the
-window (or start a new `cursor-agent` session):
+### Grok
 
 ```bash
-rsync -a --delete plugins/cursor/planning/ ~/.cursor/plugins/local/planning/
+grok plugin marketplace add sureserverman/staged-planning
+grok plugin install planning --trust
 ```
 
-Then run the `hooks` skill (`/hooks`) in each project you plan in: it checks that the hooks
-are wired and installs the proof-record git hook. While a plan is in flight the commit
-gate denies git in a repo without that hook. Every hook runs from the plugin's own
-`hooks/hooks.json`. Invoke skills by their bare names
-(`/executing-plans`, `/backlog`); the progress bar's skill is `/plan-statusline`, because
-Cursor ships a built-in `statusline`. The Cursor marketplace does not list the plugin.
+Grok holds a plugin's hooks back in a project folder you have not trusted: run
+`/hooks-trust` once in each project you plan in, or start Grok there with `--trust`.
+`/planning:statusline install` puts the bar in Grok's status row. Invoke skills by their
+bare names (`/executing-plans`, `/backlog`). Agents run on the session's model.
+`plugins/grok/planning/README.md` covers the rest.
 
 ### OpenCode
 
-Load `packages/opencode` from a clone of this repository by its path, in the `plugin`
-array of your `opencode.json`:
+Name the `packages/opencode` folder of a clone in the `plugins` array of `opencode.json`:
 
 ```json
-{ "plugin": ["/absolute/path/to/staged-planning/packages/opencode/src/index.ts"] }
+{ "plugins": ["/absolute/path/to/staged-planning/packages/opencode"] }
 ```
 
-The package is `opencode-staged-planning`; once it is on npm, `{ "plugin":
-["opencode-staged-planning"] }` loads it by name.
-
-The package registers its skills, agents and commands itself. OpenCode does not trigger
+That one entry loads the skills, agents, commands and the TUI's progress bar. It needs
+OpenCode 2; on OpenCode 1, stay on 3.1.1 (commit `d94b800`). OpenCode does not trigger
 a skill reliably from prose, so name the one you want ("use the planning-projects
 skill"). If your records live outside the repo, `opencode run` refuses to write there,
 and still exits 0, until `opencode.json` allows that folder:
@@ -89,7 +82,7 @@ off to each other; `core/README.md` describes each one in full.
 - `core/` — the host-neutral skills, agents, hooks and scripts;
 - `hosts/<host>/` — what one host adds or overrides;
 - `build/build.py` — builds one host's package from those two: `plugins/<host>/planning/`
-  for Claude Code, Codex and Cursor, `packages/opencode/` for OpenCode. The output is
+  for Claude Code, Codex and Grok, `packages/opencode/` for OpenCode. The output is
   committed, and `build.py --host <host> --check` fails if it is stale;
 - `scripts/host-install-check.py --host <host> --isolated` — installs a build into a
   throwaway home and checks what the host loaded;

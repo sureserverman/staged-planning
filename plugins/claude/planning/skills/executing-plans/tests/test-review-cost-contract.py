@@ -8,7 +8,7 @@ author or executor reads, using the shared negation screening
 (test-gate-remediation-contract.py's affirms_claim). What it pins:
 
   1. `Review: required` is granted by the risk list's paths, never by a word. task-fields.md
-     § `Review:` and review-scope.md (core and the Cursor override) say it goes only on a
+     § `Review:` and review-scope.md (core and any host override) say it goes only on a
      task whose `Scope:` names a risk-listed path; no sentence in either grants it for the
      words identity, permission or protocol unless that sentence is negated.
   2. A re-review after a Critical fix covers the fix diff only, and Tier-1's Important
@@ -19,10 +19,7 @@ author or executor reads, using the shared negation screening
   3. After a repair, no record is re-proved for drift. § If the gate fails in
      stage-gate.md, every copy, says proof drift the repair causes is reported by the
      record audit as advisory, and no copy still orders a re-proof of drifted records
-     (2.2.0: drift is reported, never blocking). Cursor's copy is the one exception, and
-     it is pinned as one: there the stage's records ride the `Stage N green` commit, whose
-     gate refuses a record that does not match the tree it ships, so a repair made after
-     the records exist re-dispatches `claim-verifier` for the marked tasks it touched.
+     (2.2.0: drift is reported, never blocking).
   4. Below `high`, the gate evaluator is skipped when a recorded command decides the goal.
      stage-gate.md, every copy, holds § Skipped when a recorded command decides the goal:
      the rule, the report line (`evaluator: skipped — goal command`) and demo.md's
@@ -31,8 +28,8 @@ author or executor reads, using the shared negation screening
      call" sentence and demo stand-in paragraph (four pointers outside the subsection);
      SKILL.md's evaluator paragraph and its gate-report reasons bullet (four reasons);
      review-scope.md's two tables (their standard rows); light-plans.md item 4;
-     plan-document-template.md's evaluator comment; README.md's standard row (core and the
-     Cursor override). Every copy of each. A new statement elsewhere is not found by this
+     plan-document-template.md's evaluator comment; README.md's standard row (core). Every
+     copy of each. A new statement elsewhere is not found by this
      suite.
   5. One demo per plan (2.2.0). In every review-scope.md copy, both tables' `standard` and
      `high` rows put the gate evaluator "at the plan's last gate", the `light` and `none`
@@ -207,11 +204,6 @@ def main():
         check(f"{label}: no copy still orders a re-proof of drifted records",
               re.search(REPROVE_DRIFTED, read(path), re.I) is None,
               "a 're-prove the drifted …' order is still in the file")
-        if "/hosts/cursor/" in path:
-            check(f"{label}: Cursor re-dispatches the verifier for the marked tasks a repair touched",
-                  bool(fails) and affirms_claim(fails, ws(r"dispatch `claim-verifier` again for the "
-                                                          r"marked tasks")),
-                  "the Cursor exception is not stated in § If the gate fails")
 
     # --- 4. the gate evaluator is skipped when a recorded command decides the goal -------
     for label, path in copies(STAGEGATE):
@@ -239,11 +231,7 @@ def main():
               and "Skipped when a recorded command decides the goal" in bullet.group(0),
               "the bullet does not name four reasons with the skip pointer")
     for label, path in (copies("skills/planning-projects/references/plan-document-template.md")
-                        + [("core/README.md", os.path.join(REPO, "core", "README.md"))]
-                        + [(lbl, pth) for lbl, pth in
-                           [("hosts/cursor/overrides/README.md",
-                             os.path.join(REPO, "hosts", "cursor", "overrides", "README.md"))]
-                           if os.path.isfile(pth)]):
+                        + [("core/README.md", os.path.join(REPO, "core", "README.md"))]):
         check(f"{label}: its evaluator statement carries the skip exception",
               re.search(SKIP_EXCEPTION, read(path)) is not None,
               "no 'unless a recorded goal command decides it'")

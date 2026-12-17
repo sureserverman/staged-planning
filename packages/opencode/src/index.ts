@@ -1,53 +1,73 @@
 /**
- * opencode-staged-planning — the package's one OpenCode plugin entry.
+ * opencode-staged-planning — the package's one OpenCode 2 plugin entry.
  *
- * Load it by its local path in the config's `plugin` array, or by the package name.
- * It does two things.
+ * Load it by listing the package's folder in the config's `plugins` array. The default
+ * export is a plain definition {id, setup}, with no import from @opencode/plugin, so the
+ * package loads with no dependencies installed. setup() does three things.
  *
- * 1. REGISTERS the package's skills, agents and commands from its `config` hook, the
- *    route hosts/opencode/host.yaml `install_shape` records:
- *      skills    <package>/skills is added to the config's skills paths
- *                (`skills: [...]` or `skills: {paths: [...]}`, whichever the config holds);
- *      agents    each agents/<name>.md becomes cfg.agent[<name>]: its frontmatter is the
- *                agent's config, its body the agent's prompt, with `<planning-plugin>`
- *                written as the package's folder (commands get the same);
- *      commands  each commands/<name>.md becomes cfg.command[<name>]: its frontmatter is
- *                the command's config, its body the command's template.
- *      reads     `permission.external_directory` gains `<package>/**: allow`. The skills and
- *                agents read files across the package (hooks/, references/, lib/), and
- *                OpenCode otherwise allows only each skill's own folder outside the
- *                workspace: `opencode run` auto-rejects the rest. The rule is merged into
- *                what the user set and names only the package's folder (see allowPackage).
- *    A name the user's own config already defines is left alone: the user's copy wins.
- *    The hook never throws, because a throw there could stop OpenCode starting. A file it
- *    cannot read is reported on stderr by name and not registered; the package's suite
- *    checks that every shipped file registers.
+ * 1. REGISTERS the package's skills, agents and commands through the context's transforms:
+ *      skills    each skills/<name>/SKILL.md is added by ctx.skill.transform, id and name
+ *                <name>, its frontmatter description, its body as the content;
+ *      agents    each agents/<name>.md is created by ctx.agent.transform: description,
+ *                mode, hidden, color and steps from its frontmatter, its body as the
+ *                system prompt, and its `permissions` (one line of JSON: a list of
+ *                {action, resource, effect}) appended after the rules the agent starts
+ *                with. A `model` or `effort` in the file is never set: an agent runs on
+ *                the session's model;
+ *      commands  each commands/<name>.md is added by ctx.command.transform. Run, it prompts
+ *                the session with its body, `$ARGUMENTS` and `$1`..`$9` written in from the
+ *                argument line.
+ *    `<planning-plugin>` in a body is written as the package's own folder.
+ *    A skill, agent or command that already exists is the user's: it is kept, and one
+ *    stderr line names the file that was skipped. OpenCode applies the user's own config
+ *    and files after every plugin transform, so most of those replace ours later; when a
+ *    list changes the plugin compares it with what it registered and names each file of
+ *    its own that was replaced, once. A file the reader refuses is named on
+ *    stderr and not registered; the package's suite checks that every shipped file
+ *    registers.
  *
- * 2. GUARDS AND LOGS through the two adapters: proof-guard.ts (a `bash` call the commit
- *    gate denies throws, which blocks it) and dispatch-log.ts (a `task` dispatch, start and
- *    stop are logged, and the logger never throws).
+ * 2. ALLOWS THE PACKAGE FOLDER AS AN EXTERNAL DIRECTORY. Skills and agents read files
+ *    across it (hooks/, references/, lib/), and OpenCode asks before a tool reaches outside
+ *    the workspace. A permission `evaluate` hook turns an `external_directory` decision
+ *    whose every resource lies inside the package folder into `allow`; the `read` and
+ *    `edit` rules still decide what may be done there. OpenCode does not call the hook
+ *    for a configured deny (its permission hook rules), and the hook leaves a deny alone
+ *    besides, so a user's deny still wins.
  *
- * This module exports exactly one function, because OpenCode calls every function a plugin
- * module exports as a plugin.
+ * 3. GUARDS AND LOGS through the two adapters: proof-guard.ts (a `shell` command the
+ *    commit gate refuses is denied, with its reason) and dispatch-log.ts (a subagent's
+ *    dispatch, start and stop are logged, and the logger never throws). The returned
+ *    cleanup stops the log's event listener.
+ *
+ * setup() never throws: a failure in one step is reported on stderr and the others run.
  *
  * Frontmatter is read by a small YAML subset, enough for the files this package ships:
- * `key: value` lines, nested maps by indentation, quoted keys and values, and `>`/`|`
- * block scalars. A list, a flow collection, an anchor, an alias, a tag or a tab indent is
- * refused rather than guessed at.
+ * `key: value` lines, nested maps by indentation, quoted keys and values, `>`/`|` block
+ * scalars, and a list or map written as one line of JSON. A block list, an anchor, an
+ * alias, a tag or a tab indent is refused rather than guessed at.
  *
  * Erasable TypeScript only, as proof-guard.ts.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { isAbsolute, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDispatchLog } from "./dispatch-log.ts";
 import { createProofGuard } from "./proof-guard.ts";
 
-type Ctx = { directory?: string; worktree?: string };
 type YamlMap = Record<string, unknown>;
+type Rule = { action: string; resource: string; effect: string };
 
-// The package's folder, with no trailing separator.
-const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url)).replace(/\/+$/, "");
+// The package's folder, with no trailing separator, symlinks resolved: OpenCode names an
+// external directory by its canonical path.
+function packageRoot(): string {
+  const raw = fileURLToPath(new URL("../", import.meta.url)).replace(/\/+$/, "");
+  try {
+    return realpathSync(raw);
+  } catch {
+    return raw;
+  }
+}
+const PACKAGE_ROOT = packageRoot();
 const LABEL = "opencode-staged-planning";
 
 // ---- the YAML subset ---------------------------------------------------------------
@@ -79,7 +99,14 @@ function scalar(raw: string, n: number): unknown {
   if (/^["']/.test(s)) fail(n, "unterminated quoted value");
   const cut = s.search(/\s#/);
   const v = cut >= 0 ? s.slice(0, cut).trimEnd() : s;
-  if (/^[[\]{}&*!%@`|>]/.test(v) || /^-(\s|$)/.test(v)) {
+  if (/^[[{]/.test(v)) {
+    try {
+      return JSON.parse(v);
+    } catch {
+      fail(n, `a list or map value must be one line of JSON: ${JSON.stringify(v)}`);
+    }
+  }
+  if (/^[\]}&*!%@`|>]/.test(v) || /^-(\s|$)/.test(v)) {
     fail(n, `unsupported value ${JSON.stringify(v)} (a list, flow collection, anchor, alias or tag)`);
   }
   if (v === "true") return true;
@@ -158,6 +185,14 @@ function parseYaml(src: string, firstLine: number): YamlMap {
       } else {
         const bs = rest.match(/^([|>])([-+]?)\s*(?:#.*)?$/);
         out[key] = bs ? blockScalar(bs[1], bs[2], indent) : scalar(rest, at);
+        // A plain value continues on more-indented lines, folded with single spaces.
+        if (!bs && typeof out[key] === "string" && !/^["'[{]/.test(rest)) {
+          while (i < lines.length && !blank(lines[i]) && indentOf(lines[i]) > indent) {
+            if (/^ *\t/.test(lines[i])) fail(firstLine + i, "tab indentation");
+            out[key] = `${out[key]} ${lines[i].trim()}`;
+            i++;
+          }
+        }
       }
     }
     return out;
@@ -177,14 +212,6 @@ function readMarkdown(text: string): { data: YamlMap; body: string } {
 
 // ---- registration ------------------------------------------------------------------
 
-function entries(dir: string): Array<{ name: string; file: string }> {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isFile() && d.name.endsWith(".md"))
-    .map((d) => ({ name: d.name.slice(0, -3), file: join(dir, d.name) }))
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-}
-
 function report(what: string, why: unknown): void {
   try {
     console.error(`${LABEL}: not registered: ${what}: ${why instanceof Error ? why.message : String(why)}`);
@@ -193,140 +220,276 @@ function report(what: string, why: unknown): void {
   }
 }
 
-// An agent runs apart from the package's files, and a headless read outside the folders the
-// config allows is refused: for an agent that refusal ends it. So `<planning-plugin>` in an
-// agent's prompt or a command's template is written as the package's own folder, the one
-// folder allowPackage lets reads enter.
-const PLACEHOLDER = "<planning-plugin>";
-
-function registerKind(cfg: any, key: "agent" | "command", dir: string, field: "prompt" | "template",
-                      root: string): void {
-  const list = entries(dir);
-  if (!list.length) return;
-  if (cfg[key] === undefined || cfg[key] === null) cfg[key] = {};
-  if (typeof cfg[key] !== "object" || Array.isArray(cfg[key])) {
-    report(`${key} entries`, `the config's ${key} is not a map`);
-    return;
+function kept(what: string, name: string, told?: Set<string>): void {
+  if (told) {
+    if (told.has(what)) return;
+    told.add(what);
   }
+  try {
+    console.error(`${LABEL}: skipped ${what}: ${name} already exists, and that one is kept`);
+  } catch {
+    // stderr gone
+  }
+}
+
+function mdFiles(dir: string): Array<{ name: string; file: string }> {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((d) => d.isFile() && d.name.endsWith(".md"))
+    .map((d) => ({ name: d.name.slice(0, -3), file: join(dir, d.name) }))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+function skillDirs(dir: string): Array<{ name: string; file: string }> {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && existsSync(join(dir, d.name, "SKILL.md")))
+    .map((d) => ({ name: d.name, file: join(dir, d.name, "SKILL.md") }))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+const PLACEHOLDER = "<planning-plugin>";
+const withRoot = (body: string, root: string) => body.split(PLACEHOLDER).join(root);
+// A description as written; a bare number or boolean in the frontmatter is kept as its text.
+const descOf = (v: unknown): string | undefined =>
+  typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : undefined;
+
+type Read = { name: string; rel: string; data: YamlMap; body: string };
+
+/** Each file read and checked; one the reader refuses is reported and left out. */
+function readAll(list: Array<{ name: string; file: string }>, rel: (n: string) => string,
+                 check: (r: Read) => void): Read[] {
+  const out: Read[] = [];
   for (const { name, file } of list) {
     try {
       const { data, body } = readMarkdown(readFileSync(file, "utf8"));
-      if (!body) throw new Error(`empty ${field}`);
-      if (Object.prototype.hasOwnProperty.call(cfg[key], name)) continue;
-      cfg[key][name] = { ...data, [field]: body.split(PLACEHOLDER).join(root) };
+      if (!body) throw new Error("empty body");
+      const r = { name, rel: rel(name), data, body };
+      check(r);
+      out.push(r);
     } catch (e) {
-      report(`${key === "agent" ? "agents" : "commands"}/${name}.md`, e);
+      report(rel(name), e);
     }
   }
+  return out;
 }
 
-function registerSkills(cfg: any, dir: string): void {
-  if (!existsSync(dir)) return;
-  const s = cfg.skills;
-  if (s === undefined || s === null) {
-    cfg.skills = { paths: [dir] };
-  } else if (Array.isArray(s)) {
-    if (!s.includes(dir)) s.push(dir);
-  } else if (typeof s === "object") {
-    if (s.paths === undefined || s.paths === null) s.paths = [];
-    if (!Array.isArray(s.paths)) return report("skills", "the config's skills.paths is not a list");
-    if (!s.paths.includes(dir)) s.paths.push(dir);
-  } else {
-    report("skills", "the config's skills is neither a list nor a map");
-  }
+const EFFECTS = new Set(["allow", "ask", "deny"]);
+
+function rules(v: unknown): Rule[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw new Error("permissions is not a list");
+  return v.map((r, i) => {
+    const ok = r && typeof r === "object" && typeof r.action === "string" && typeof r.resource === "string"
+      && EFFECTS.has(r.effect) && Object.keys(r).length === 3;
+    if (!ok) throw new Error(`permissions[${i}] is not {action, resource, effect}`);
+    return { action: r.action, resource: r.resource, effect: r.effect };
+  });
 }
 
-const ACTIONS = new Set(["allow", "ask", "deny"]);
-const isMap = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
+const AGENT_KEYS = new Set(["description", "mode", "hidden", "color", "steps", "permissions"]);
+// Never set: an agent runs on the session's model.
+const AGENT_IGNORED = new Set(["model", "effort"]);
 
-/**
- * Adds `<root>/**: allow` to permission.external_directory, merged into what the user set.
- * OpenCode applies the last rule that matches, so the order of the rules is kept:
- *   - no permission, or no external_directory: the one rule is added;
- *   - a blanket deny wins: `"deny"` for the whole config or for external_directory, or a
- *     `*: deny` rule in either map, and nothing is added. One stderr line says the package
- *     folder is not allowed, so skills that read package files will be refused;
- *   - a whole-config or whole-key `"ask"` is kept as the `*` rule, and the package's rule
- *     follows it; `"allow"` already allows the folder, so nothing changes;
- *   - a map: a rule the user wrote for this exact pattern wins, untouched. Otherwise the
- *     package's rule goes before the user's first rule inside the package folder, so a
- *     narrower rule of the user's there still decides, else at the end.
- * It never adds a rule for any path but the package's folder.
- */
-function deniedByUser(root: string): void {
-  report("permission", `the config denies external_directory, so ${root} is not allowed: `
-    + "skills that read package files (hooks/, references/, lib/) will be refused");
+function checkAgent(r: Read): void {
+  for (const k of Object.keys(r.data)) {
+    if (!AGENT_KEYS.has(k) && !AGENT_IGNORED.has(k)) throw new Error(`unknown frontmatter key ${k}`);
+  }
+  rules(r.data.permissions);
 }
 
-function allowPackage(cfg: any, root: string): void {
-  const pattern = `${root}/**`;
-  const p = cfg.permission;
-  if (p === undefined || p === null) {
-    cfg.permission = { external_directory: { [pattern]: "allow" } };
-    return;
-  }
-  if (typeof p === "string") {
-    if (!ACTIONS.has(p)) return report("permission", "the config's permission is not an action");
-    if (p === "deny") return deniedByUser(root);
-    if (p !== "allow") cfg.permission = { "*": p, external_directory: { [pattern]: "allow" } };
-    return;
-  }
-  if (!isMap(p)) return report("permission", "the config's permission is neither an action nor a map");
-  const ed = p.external_directory;
-  if (ed === undefined || ed === null) {
-    if (p["*"] === "deny") return deniedByUser(root);
-    p.external_directory = { [pattern]: "allow" };
-    return;
-  }
-  if (typeof ed === "string") {
-    if (!ACTIONS.has(ed)) return report("permission", "permission.external_directory is not an action");
-    if (ed === "deny") return deniedByUser(root);
-    if (ed !== "allow") p.external_directory = { "*": ed, [pattern]: "allow" };
-    return;
-  }
-  if (!isMap(ed)) return report("permission", "permission.external_directory is neither an action nor a map");
-  if (Object.prototype.hasOwnProperty.call(ed, pattern)) return;
-  if (ed["*"] === "deny") return deniedByUser(root);
-  const rules = Object.entries(ed);
-  const at = rules.findIndex(([k]) => k.startsWith(`${root}/`));
-  rules.splice(at < 0 ? rules.length : at, 0, [pattern, "allow"]);
-  p.external_directory = Object.fromEntries(rules);
+function argv(text: string): string[] {
+  return text.trim() ? text.trim().split(/\s+/) : [];
 }
 
-function register(cfg: any, root: string): void {
-  if (!cfg || typeof cfg !== "object") return;
-  for (const step of [
-    () => allowPackage(cfg, root),
-    () => registerSkills(cfg, join(root, "skills")),
-    () => registerKind(cfg, "agent", join(root, "agents"), "prompt", root),
-    () => registerKind(cfg, "command", join(root, "commands"), "template", root),
-  ]) {
+function fill(template: string, text: string): string {
+  const args = argv(text);
+  // One pass, so argument text that itself holds `$1` is never rewritten.
+  return template.replace(/\$ARGUMENTS|\$([1-9])/g, (_m, d?: string) => (d ? args[Number(d) - 1] ?? "" : text));
+}
+
+function names(listed: unknown): Set<string> {
+  const arr = Array.isArray(listed) ? listed : Array.isArray((listed as any)?.data) ? (listed as any).data : [];
+  return new Set(arr.map((c: any) => c?.name).filter((n: unknown) => typeof n === "string"));
+}
+
+// What one setup() registered of each kind: name -> the value a replacing copy would not
+// share (a skill's path, an agent's system prompt, a command's description), and the
+// files already named on stderr. Per setup: OpenCode may load the plugin once per location.
+type Ours = Map<string, { rel: string; mark: string }>;
+type State = { ours: Record<"skill" | "agent" | "command", Ours>; told: Set<string> };
+const newState = (): State => ({ ours: { skill: new Map(), agent: new Map(), command: new Map() }, told: new Set() });
+
+async function registerSkills(ctx: any, root: string, st: State): Promise<void> {
+  const list = readAll(skillDirs(join(root, "skills")), (n) => `skills/${n}`, () => {});
+  if (!list.length) return;
+  await ctx.skill.transform((editor: any) => {
+    for (const s of list) {
+      if (editor.get(s.name)) { kept(`skills/${s.name}`, `a skill named ${s.name}`, st.told); continue; }
+      st.ours.skill.set(s.name, { rel: `skills/${s.name}`, mark: join(root, "skills", s.name, "SKILL.md") });
+      editor.add({
+        id: s.name,
+        name: s.name,
+        ...(descOf(s.data.description) !== undefined ? { description: descOf(s.data.description) } : {}),
+        path: join(root, "skills", s.name, "SKILL.md"),
+        content: withRoot(s.body, root),
+      });
+    }
+  });
+}
+
+async function registerAgents(ctx: any, root: string, st: State): Promise<void> {
+  const list = readAll(mdFiles(join(root, "agents")), (n) => `agents/${n}.md`, checkAgent);
+  if (!list.length) return;
+  await ctx.agent.transform((editor: any) => {
+    for (const a of list) {
+      if (editor.get(a.name)) { kept(a.rel, `an agent named ${a.name}`, st.told); continue; }
+      st.ours.agent.set(a.name, { rel: a.rel, mark: withRoot(a.body, root) });
+      editor.update(a.name, (agent: any) => {
+        for (const k of ["mode", "hidden", "color", "steps"]) {
+          if (a.data[k] !== undefined && a.data[k] !== null) agent[k] = a.data[k];
+        }
+        if (descOf(a.data.description) !== undefined) agent.description = descOf(a.data.description);
+        agent.system = withRoot(a.body, root);
+        agent.permissions = [...(Array.isArray(agent.permissions) ? agent.permissions : []), ...rules(a.data.permissions)];
+        delete agent.model;
+      });
+    }
+  });
+}
+
+async function registerCommands(ctx: any, root: string, st: State): Promise<void> {
+  const list = readAll(mdFiles(join(root, "commands")), (n) => `commands/${n}.md`, () => {});
+  if (!list.length) return;
+  let existing = new Set<string>();
+  try {
+    existing = names(await ctx.command.list());
+  } catch {
+    // unknown: register every command
+  }
+  const fresh = list.filter((c) => {
+    if (!existing.has(c.name)) return true;
+    kept(c.rel, `a command named ${c.name}`, st.told);
+    return false;
+  });
+  if (!fresh.length) return;
+  await ctx.command.transform((editor: any) => {
+    for (const c of fresh) {
+      const template = withRoot(c.body, root);
+      st.ours.command.set(c.name, { rel: c.rel, mark: descOf(c.data.description) ?? "" });
+      editor.add({
+        name: c.name,
+        ...(descOf(c.data.description) !== undefined ? { description: descOf(c.data.description) } : {}),
+        execute: async ({ sessionID, prompt, delivery }: any) => {
+          await ctx.session.prompt({ ...prompt, sessionID, delivery, text: fill(template, String(prompt?.text ?? "")) });
+        },
+      });
+    }
+  });
+}
+
+// OpenCode applies the user's own agents, skills and commands (config and files) on every
+// rebuild, after every plugin transform, so the editor above never sees them and theirs
+// replaces ours. When a list changes, each of ours whose listed copy is no longer the one
+// registered is named on stderr, once. A command is told apart by its description only (the
+// list carries no more): a user command with the very same description, or one replacing a
+// command of ours that has none, is not named.
+const MARK: Record<string, (x: any) => string> = {
+  skill: (x) => String(x?.path ?? ""),
+  agent: (x) => String(x?.system ?? ""),
+  command: (x) => String(x?.description ?? ""),
+};
+const KIND_WORD: Record<string, string> = { skill: "a skill", agent: "an agent", command: "a command" };
+
+function watchReplaced(ctx: any, st: State): () => void {
+  const check = async (kind: "skill" | "agent" | "command"): Promise<void> => {
     try {
-      step();
-    } catch (e) {
-      report("package", e);
+      if (!st.ours[kind].size) return;
+      const listed = await ctx[kind].list();
+      const arr: any[] = Array.isArray(listed) ? listed : Array.isArray(listed?.data) ? listed.data : [];
+      for (const item of arr) {
+        const name = item?.id ?? item?.name;
+        const ours = st.ours[kind].get(name);
+        if (!ours || (kind === "command" && !ours.mark) || MARK[kind](item) === ours.mark) continue;
+        kept(ours.rel, `${KIND_WORD[kind]} named ${name}`, st.told);
+      }
+    } catch {
+      // a list that cannot be read reports nothing
     }
+  };
+  const controller = new AbortController();
+  try {
+    const stream = ctx.event.subscribe({ types: ["agent.updated", "skill.updated", "command.updated"],
+                                         signal: controller.signal });
+    void (async () => {
+      try {
+        for await (const ev of stream) await check(String(ev?.type ?? "").split(".")[0] as any);
+      } catch {
+        // the stream ended
+      }
+    })();
+  } catch {
+    // no event stream: the delayed check below still runs
   }
+  const timer = setTimeout(() => {
+    void check("agent").then(() => check("skill")).then(() => check("command"));
+  }, 3000);
+  (timer as any).unref?.();
+  return () => {
+    controller.abort();
+    clearTimeout(timer);
+  };
+}
+
+const inside = (resource: unknown, root: string): boolean => {
+  if (typeof resource !== "string" || !isAbsolute(resource)) return false;
+  const dir = normalize(resource.replace(/\/\*+$/, ""));
+  return dir === root || dir.startsWith(`${root}/`);
+};
+
+async function allowPackageReads(ctx: any, root: string): Promise<void> {
+  await ctx.permission.hook("evaluate", (event: any) => {
+    try {
+      if (event?.action !== "external_directory" || event.effect === "deny") return;
+      const res = event.resources;
+      if (Array.isArray(res) && res.length && res.every((r: unknown) => inside(r, root))) event.effect = "allow";
+    } catch {
+      // decides nothing
+    }
+  });
 }
 
 // ---- the plugin --------------------------------------------------------------------
 
-export const StagedPlanning = async (ctx: Ctx) => {
-  const guard = await createProofGuard()(ctx);
-  const log = await createDispatchLog()(ctx);
-  return {
-    config: async (cfg: any): Promise<void> => {
+export default {
+  id: "staged-planning",
+  async setup(ctx: any): Promise<() => void> {
+    const cleanups: Array<() => void> = [];
+    const st = newState();
+    for (const [what, step] of [
+      ["skills", registerSkills],
+      ["agents", registerAgents],
+      ["commands", registerCommands],
+      ["permission", allowPackageReads],
+      ["proof-guard", (c: any) => createProofGuard()(c)],
+      ["dispatch-log", (c: any) => createDispatchLog()(c)],
+      ["replaced copies", async (c: any, _r: string, s: State) => watchReplaced(c, s)],
+    ] as Array<[string, (ctx: any, root: string, st: State) => Promise<unknown>]>) {
       try {
-        register(cfg, PACKAGE_ROOT);
+        const done = await step(ctx, PACKAGE_ROOT, st);
+        if (typeof done === "function") cleanups.push(done as () => void);
       } catch (e) {
-        report("package", e);
+        report(what, e);
       }
-    },
-    event: log.event,
-    "tool.execute.before": async (input: { tool?: string }, output: { args?: any }): Promise<void> => {
-      await log["tool.execute.before"](input, output);
-      await guard["tool.execute.before"](input, output);
-    },
-    "tool.execute.after": log["tool.execute.after"],
-  };
+    }
+    return () => {
+      for (const c of cleanups) {
+        try {
+          c();
+        } catch {
+          // unloading: nothing to report to
+        }
+      }
+    };
+  },
 };

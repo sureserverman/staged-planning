@@ -110,7 +110,7 @@ boundary, not after every task.
 **Waiting is different and is fine.** If the next task cannot start because a dispatched
 reviewer, an evaluator or a background suite has not reported, say what you are waiting on
 and end the turn — on a host that re-invokes you when it lands. **On OpenCode nothing
-re-invokes the session:** a `task` call returns only when its subagent finishes, so a
+re-invokes the session:** a `subagent` call returns only when its subagent finishes, so a
 dispatched reviewer or evaluator is waited on inside the turn, and a background shell job is
 waited on with `wait <pid>` or its sentinel file before the turn ends. End a turn on a wait
 only when the wait is the user's. Naming the thing you are waiting for is what separates a
@@ -142,9 +142,9 @@ A background subagent's own commands keep running after the subagent returns, so
 hand is not proof the work behind it stopped.
 
 **On OpenCode, what "stop" means.** There is no task-stop tool and no harness notification.
-A `task` call returns when its subagent finishes, so a dispatched agent is waited on by its
+A `subagent` call returns when its subagent finishes, so a dispatched agent is waited on by its
 own call's return, and the dispatch log pairs its `start` and `stop` by the child session's
-id. An aborted `task` returns nothing: its `start` stays unpaired, and a shell command its
+id. An aborted `subagent` call returns nothing: its `start` stays unpaired, and a shell command its
 subagent started can outlive the abort in a process group of its own — stop that group with
 `kill`. A background shell job is stopped with `kill <pid>`, from the pid noted when it was
 launched, and waited on with `wait <pid>` or its sentinel file; one still running is named
@@ -253,13 +253,13 @@ is deliberately stricter than git — one physical line, never a folded continua
 is silent. Put the reason in the body; keep the trailer bare.
 
 **A routed agent that cannot commit does not become an inline task.** On OpenCode an
-agent's `permission:` map can deny it edits or shell commands, so such an agent does the
+agent's `permissions` list can deny it edits or shell commands, so such an agent does the
 work it may and reports, this session runs the `Test:` and writes the commit, and **the trailer
 still names the agent** — it records who did the work, not who typed `git commit`
 (`stack-routing.md` § *Not every routed agent can
 commit*).
 
-Name the actual agent that ran the work — the name the task tool was given, written
+Name the actual agent that ran the work — the name the subagent tool was given, written
 without a leading `@` (`Executor: dispatched — code-reviewer`) — not the routing table's
 suggestion, and
 say so when a dispatch failed and finished inline: who ran each task is the record this

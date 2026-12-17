@@ -7,24 +7,24 @@ backlog and decisions. This is the OpenCode build of the planning plugin, one np
 
 ## Installation
 
-Clone the repository and add this package's entry file to the `plugin` array of your
-`opencode.json`, by its absolute path:
+This package needs OpenCode 2. Clone the repository and name this package's folder in the
+`plugins` array of your `opencode.json`, by its absolute path:
 ```json
-{ "plugin": ["/absolute/path/to/staged-planning/packages/opencode/src/index.ts"] }
+{ "plugins": ["/absolute/path/to/staged-planning/packages/opencode"] }
 ```
 
-The package is not on npm yet. Once it is, `{ "plugin": ["opencode-staged-planning"] }` will
-load it by name instead.
+That is the whole install: the one entry loads the skills, agents, commands and the
+progress bar. On OpenCode 1, stay on staged-planning 3.1.1 (commit `d94b800`).
 
-That is the whole install. The plugin registers its own skills, agents and commands from
-its `config` hook: it adds its `skills/` folder to the config's skill paths, each
-`agents/<name>.md` as an agent and each `commands/<name>.md` as a command. A name your own
-config already defines is left alone, so your copy wins. Nothing is copied into
-`~/.config/opencode`, `~/.claude/skills` or `~/.agents/skills`.
+The plugin registers its own skills, agents and commands when it loads: each
+`skills/<name>/SKILL.md`, each `agents/<name>.md` and each `commands/<name>.md`. OpenCode
+applies your own config and files after the plugin, so a name you already define keeps
+your copy, and the plugin names the file of its own that was replaced, once, on stderr.
+Nothing is copied into `~/.config/opencode`, `~/.claude/skills` or `~/.agents/skills`.
 
-OpenCode also lists skills from `~/.claude/skills` and `~/.agents/skills`. With one skill
-name in those two and `~/.config/opencode/skills`, only the `~/.config/opencode/skills`
-copy was listed and served (measured); the others were hidden without a warning. Which of
+OpenCode also lists skills from `~/.claude/skills` and `~/.agents/skills`. On OpenCode 1,
+with one skill name in those two and `~/.config/opencode/skills`, only the latter copy
+was listed and served; the others were hidden without a warning (not re-measured on 2). Which of
 this package's copy and a same-named copy in those roots OpenCode serves is not measured,
 so keep no skill of the same name there.
 
@@ -50,10 +50,10 @@ OpenCode's matching of a request to a skill description is unreliable, so name t
 Commands: `/backlog`, `/decisions` and `/project-maturity` take the operation as their
 first argument and hand off to the skill of the same name.
 
-Agents, dispatched through the task tool by name: `code-reviewer`,
+Agents, dispatched through the subagent tool by name: `code-reviewer`,
 `architecture-researcher` and `claim-verifier` (all three deny edits), and
 `design-handoff-reproducer`. A role with no agent of its own, such as the gate's goal
-evaluator, runs on OpenCode's built-in `general` agent. The calling agent needs the `task`
+evaluator, runs on OpenCode's built-in `general` agent. The calling agent needs the `subagent`
 permission; when it is denied, a plan run stops and says so rather than running the work
 inline.
 
@@ -67,10 +67,10 @@ on after a stop, start a session and name `executing-plans` again.
 
 ## Hooks
 
-Two adapters run inside the plugin on OpenCode's tool events:
-- **proof-guard** (`bash` calls). While a plan is in flight it blocks a command that would
-  switch off the proof-record commit gate.
-- **dispatch-log** (`task` calls). Logs each dispatch, with its agent and description, and
+Two adapters run inside the plugin on OpenCode's permission, tool and session events:
+- **proof-guard** (`shell` calls). While a plan is in flight it denies a command that would
+  switch off the proof-record commit gate, and the agent sees the reason.
+- **dispatch-log** (`subagent` calls). Logs each dispatch, with its agent and description, and
   each subagent start and stop, so `review-ledger-check.py` can check a gate's claimed
   reviews against the agents that actually ran. It never blocks a call.
 
@@ -104,9 +104,10 @@ repo, allow it in `opencode.json`:
 }
 ```
 The package's own folder is outside the repo too. The plugin allows reads there itself:
-its config hook adds an `external_directory` allow for the package folder only. It adds
-nothing when your config denies `external_directory` outright, and says so on stderr; then
-allow the package folder yourself, or the skills cannot read their references or scripts.
+its permission hook turns an `external_directory` request inside the package folder into
+an allow, and nothing outside it. A deny in your config still wins, as OpenCode does not
+ask the hook about a configured deny; then allow the package folder yourself, or the
+skills cannot read their references or scripts.
 
 A refused write does not fail the run: `opencode run` prints the refusal and still exits 0.
 So never take a run's exit code as proof that its records were written. Check that each
@@ -114,11 +115,10 @@ record landed where the records home says, and treat a missing one as a failed r
 
 ## What differs from the Claude Code build
 
-The progress bar draws under the prompt once the package is listed in `plugins` in
-`~/.config/opencode/cli.json`. There is no band or plan pane, and no automatic continuation
+The progress bar draws under the prompt from the package's `plugins` entry. There is no band or plan pane, and no automatic continuation
 at Stop. A design handoff is read from a local export only: OpenCode has no design tool.
 The supervised session handoff is not carried. Context use is measured from OpenCode's own
-session store and models cache. The repository's `docs/host-matrix.md` lists every
+session store, against the window its config or model catalog gives. The repository's `docs/host-matrix.md` lists every
 feature's status on each host.
 
 ## License

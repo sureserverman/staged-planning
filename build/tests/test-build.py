@@ -229,6 +229,29 @@ def codex_marketplace_entry_must_name_the_output(repo):
            1, "no marketplace entry")
 
 
+def grok_marketplace_entry_must_name_the_output(repo):
+    # Grok's index writes a local source as {"type": "local", "path"} or a plain string.
+    os.makedirs(os.path.join(repo, "hosts/grok"))
+    with open(os.path.join(repo, "hosts/grok/host.yaml"), "w") as fh:
+        fh.write("host: grok\nout: plugins/grok/planning\n")
+    os.makedirs(os.path.join(repo, ".grok-plugin"))
+
+    def entry(source):
+        with open(os.path.join(repo, ".grok-plugin/marketplace.json"), "w") as fh:
+            json.dump({"name": "m", "plugins": [{"name": "p", "source": source}]}, fh)
+    entry({"type": "local", "path": "./plugins/grok/elsewhere"})
+    r = sh(repo, sys.executable, "build/build.py", "--host", "grok", ok=False)
+    expect(r, 1, "no marketplace entry whose source is ./plugins/grok/planning")
+    assert not os.path.exists(os.path.join(repo, "plugins/grok")), "written anyway"
+    entry({"type": "local", "path": "./plugins/grok/planning"})
+    expect(sh(repo, sys.executable, "build/build.py", "--host", "grok", ok=False), 0)
+    entry("./plugins/grok/planning")
+    expect(sh(repo, sys.executable, "build/build.py", "--host", "grok", "--check", ok=False), 0)
+    entry("./plugins/grok/elsewhere")
+    expect(sh(repo, sys.executable, "build/build.py", "--host", "grok", "--check", ok=False),
+           1, "no marketplace entry")
+
+
 def check_refuses_a_second_version_source(repo):
     _versioned(repo)
     expect(build(repo), 0)

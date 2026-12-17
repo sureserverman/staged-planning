@@ -24,7 +24,8 @@ every ref update in the repo or going quiet; `--status` reports it and re-runnin
 `--install` re-points it.
 
 WHAT IT WILL NOT DO. It refuses to replace a `reference-transaction` hook that is
-not its own (chain it by hand instead), and `--remove` deletes only its own shim.
+not its own (chain it by hand instead), and `--remove` deletes only its own shim. One
+the Cursor build's `hooks-install.py` wrote (before 4.0.0) counts as its own.
 "Installed" means ours, executable (git skips a hook without its exec bit) AND
 byte-identical to what this script writes (an edited shim proves nothing).
 """
@@ -111,7 +112,10 @@ def within(path, base):
         return False
 
 
-SHIM_LINE2 = f"# {SHIM_MARK} — installed by proof-hooks-install.py"
+# The second name is the Cursor build's installer, gone with that build in 4.0.0: a repo it
+# opted in holds a shim that points at a plugin copy that is no longer there.
+SHIM_LINE2 = tuple(f"# {SHIM_MARK} — installed by {name}"
+                   for name in ("proof-hooks-install.py", "hooks-install.py"))
 
 
 def shim_is_ours(hook):

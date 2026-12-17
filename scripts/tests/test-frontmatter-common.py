@@ -44,7 +44,7 @@ def unit_cases():
           "frontmatter_block -> None when absent")
     check(common.is_excluded("p/skills/x/tests/SKILL.md") is True,
           "tests/ path excluded")
-    check(common.is_excluded("hosts/cursor/add/skills/hooks/SKILL.md") is True,
+    check(common.is_excluded("hosts/grok/add/commands/statusline.md") is True,
           "a non-Claude host layer is not a component of the Claude marketplace")
     check(common.is_excluded("hosts/opencode/add/commands/backlog.md") is True,
           "...on any non-Claude host")

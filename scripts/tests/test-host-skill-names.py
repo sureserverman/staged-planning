@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""No Cursor or OpenCode output names a skill the Claude way, `/planning:<skill>`.
+"""No OpenCode output names a skill the Claude way, `/planning:<skill>`.
 
-Both hosts invoke skills by their bare names (each host.yaml's names ruling). The build
+OpenCode invokes skills by their bare names (its host.yaml's names ruling). Grok takes the
+qualified `/planning:<name>` as well as the bare one, so its build is not read here. The build
 rewrote `/planning:` in core text while core text held one; once none did, the rule changed
 no file and the build refuses a rule that changes nothing, so it was dropped. This check is
 what stays: a `/planning:` that new core text brings in fails here instead of shipping.
@@ -11,7 +12,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-OUTPUTS = [REPO / "plugins" / "cursor" / "planning", REPO / "packages" / "opencode"]
+OUTPUTS = [REPO / "packages" / "opencode"]
 SKIP_DIRS = {"node_modules", "test", "tests"}
 
 hits, seen = [], 0
@@ -34,4 +35,4 @@ if hits:
     print("FAIL: Claude-style /planning:<skill> names in a bare-name host's output:")
     print("\n".join(f"  {h}" for h in hits))
     sys.exit(1)
-print(f"OK — {seen} files in the Cursor and OpenCode outputs name no /planning: skill")
+print(f"OK — {seen} files in the OpenCode output name no /planning: skill")

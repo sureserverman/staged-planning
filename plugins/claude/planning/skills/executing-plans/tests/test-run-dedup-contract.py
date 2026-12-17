@@ -241,7 +241,7 @@ def main():
               len(lines) == 1 and "master's last sub-plan" in lines[0], f"{lines}")
     # Hosts with no handoff envelope have no `accept` to wait for.
     for label, path in copies(MASTERPLANS):
-        if "/cursor/" in label or "/opencode/" in label:
+        if "/opencode/" in label:
             s5 = flat(item(read(path), 5, r"\*\*Master close-out", to_eof=True))
             check(f"{label}: step 5 names no envelope accept on a host that ships none",
                   "handoff has been accepted" not in s5 and "has resumed" in s5, s5[:200])

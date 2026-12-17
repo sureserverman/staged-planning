@@ -305,6 +305,18 @@ with tempfile.TemporaryDirectory() as t:
                       "--report", "-", stdin=line + "\n")
         check(f"at a {kind} gate `{line[:45]}` exits {want}", rc == want, f"rc={rc} {out}")
 
+    # "pass" as a noun ("Tier-2 pass", "the whole-diff pass") is the skills' own word for a
+    # review round, not a verdict: a scope line naming it is still a scope line. A verdict
+    # is written PASS (caps), and a scope line stating one is still refused (ADVISORY, exit 4
+    # at tier none, as any unnamed line).
+    for line, want in (("review: not run — tier none", 0),
+                       ("review: Tier-2 pass not run — tier none", 0),
+                       ("review: the whole-diff pass not run — tier none", 0),
+                       ("review: not run — tier none — PASS", 4)):
+        rc, out = run("--plan", gate_plan("none"), "--stage", 2, "--repo", repo,
+                      "--report", "-", stdin=line + "\n")
+        check(f"`{line}` exits {want}", rc == want, f"rc={rc} {out}")
+
     # review-scope.md: conformance lines carry `(judgment)` but the executor reads them, so a
     # gate whose only `(judgment)` lines are those is, for the evaluator, a gate carrying none.
     conformance = goal + ("\n- [x] **(judgment)** No change contradicts a decision in force "

@@ -83,11 +83,84 @@ export async function loadIndex(root) {
   return import(pathToFileURL(join(root, "src", "index.ts")).href);
 }
 
-/** The one plugin function a module exports; throws when there is not exactly one. */
+/** The module's default plugin definition, {id, setup}; throws when it has another shape. */
 export function pluginOf(mod) {
-  const fns = Object.values(mod).filter((v) => typeof v === "function");
-  if (fns.length !== 1) throw new Error(`the module exports ${fns.length} functions, not 1`);
-  return fns[0];
+  const def = mod.default;
+  if (!def || typeof def !== "object" || typeof def.id !== "string" || typeof def.setup !== "function") {
+    throw new Error("the module's default export is not an OpenCode 2 definition {id, setup}");
+  }
+  return def;
+}
+
+/**
+ * A recording stand-in for the OpenCode 2 plugin context. Each transform runs at once
+ * against an editor over `rec`; each hook is kept under rec.hooks["<domain>.<name>"];
+ * rec.emit(event) delivers an event to every live subscription whose `types` take it;
+ * the session's prompts land in rec.prompts.
+ * `agents`, `skills` and `commands` seed what already exists before the plugin loads.
+ */
+export function recordingCtx({ directory = "/", project = directory, agents = {}, skills = {}, commands = [] } = {}) {
+  const subs = new Set();
+  const rec = { agents: structuredClone(agents), skills: structuredClone(skills), commands: {},
+                hooks: {}, prompts: [], emit: (e) => { for (const s of subs) s(e); } };
+  for (const name of commands) rec.commands[name] = { name, description: "the user's own" };
+  const reg = () => ({ dispose: async () => {} });
+  const keyed = (store, make) => ({
+    list: () => Object.values(store),
+    get: (id) => store[id],
+    update: (id, fn) => { if (!store[id]) store[id] = make(id); fn(store[id]); },
+    remove: (id) => { delete store[id]; },
+  });
+  const hook = (domain) => async (name, fn) => {
+    (rec.hooks[`${domain}.${name}`] ??= []).push(fn);
+    return reg();
+  };
+  const ctx = {
+    location: { directory, project: { id: "prj", directory: project, canonical: project } },
+    skill: { list: async () => ({ data: Object.values(rec.skills) }), transform: async (cb) => {
+      const ed = keyed(rec.skills, (id) => ({ id, name: id, path: "", content: "" }));
+      cb({ ...ed, add: (s) => { rec.skills[s.id] = s; } });
+      return reg();
+    } },
+    agent: { list: async () => ({ data: Object.values(rec.agents) }), transform: async (cb) => {
+      cb({ ...keyed(rec.agents, (id) => ({ id, name: id, mode: "all", hidden: false, permissions: [] })),
+           default: () => {} });
+      return reg();
+    } },
+    command: {
+      list: async () => ({ data: Object.values(rec.commands).map(({ name, description }) => ({ name, description })) }),
+      transform: async (cb) => { cb({ add: (d) => { rec.commands[d.name] = d; } }); return reg(); },
+    },
+    permission: { hook: hook("permission") },
+    tool: { hook: hook("tool") },
+    event: { subscribe: ({ types, signal } = {}) => {
+      const queue = [];
+      let wake = () => {};
+      const push = (e) => { if (!types || types.includes(e?.type)) { queue.push(e); wake(); } };
+      subs.add(push);
+      return (async function* () {
+        try {
+          while (!signal?.aborted) {
+            if (queue.length) { yield queue.shift(); continue; }
+            await new Promise((r) => { wake = r; signal?.addEventListener("abort", r, { once: true }); });
+          }
+        } finally {
+          subs.delete(push);
+        }
+      })();
+    } },
+    session: { prompt: async (p) => { rec.prompts.push(p); return {}; } },
+  };
+  return { ctx, rec };
+}
+
+/** Runs every hook registered under `key` on `event`, in order; resolves to "ok" or "threw: …". */
+export async function fire(rec, key, event) {
+  for (const fn of rec.hooks[key] ?? []) {
+    const r = await call(fn, event);
+    if (r !== "ok") return r;
+  }
+  return "ok";
 }
 
 /** A git repo; `plan` puts a plan in flight, `optIn` installs the commit-gate shim. */
@@ -116,27 +189,32 @@ export async function call(fn, ...args) {
   }
 }
 
-// Payloads in the shapes @opencode-ai/plugin 1.19.3 types its hooks with.
-export const bashCall = (command, workdir) => [
-  { tool: "bash", sessionID: "ses_parent", callID: "call_bash" },
-  { args: workdir === undefined ? { command, description: "run it" }
-                                : { command, description: "run it", workdir } },
-];
-export const taskCall = (subagent_type = "code-reviewer", description = "Stage 1 Tier-2 review") => [
-  { tool: "task", sessionID: "ses_parent", callID: "call_task" },
-  { args: { description, prompt: "review the stage", subagent_type } },
-];
-export const childCreated = (id = "ses_child", extra = {}) => ({
-  event: {
-    type: "session.created",
-    properties: { info: { id, projectID: "prj", directory: "/", parentID: "ses_parent", title: "child",
-                          version: "1.19.3", time: { created: 1, updated: 1 }, ...extra } },
-  },
+// Payloads in the shapes OpenCode 2.5.1 hands a plugin.
+export const subagentCall = (agent = "code-reviewer", description = "Stage 1 Tier-2 review", id = "call_sub") => ({
+  tool: "subagent", sessionID: "ses_parent", agent: "build", messageID: "msg_1", id, codemode: false,
+  input: { agent, description, prompt: "review the stage" },
 });
-export const taskDone = (sessionId = "ses_child") => [
-  { tool: "task", sessionID: "ses_parent", callID: "call_task", args: {} },
-  { title: "done", output: "ok", metadata: { sessionId } },
-];
+export const shellCall = (command = "echo hi", id = "call_sh") => ({
+  tool: "shell", sessionID: "ses_parent", agent: "build", messageID: "msg_1", id, codemode: false,
+  input: { command, description: "run it" },
+});
+export const childCreated = (sessionID = "ses_child", extra = {}) => ({
+  id: "evt_1", created: 1, type: "session.created",
+  data: { sessionID, projectID: "prj", parentID: "ses_parent", slug: "child", agent: "code-reviewer",
+          version: "2.5.1", ...extra },
+});
+export const childEnded = (sessionID = "ses_child", how = "succeeded") => ({
+  id: "evt_2", created: 2, type: `session.execution.${how}`, data: { sessionID },
+});
+
+/** Waits until `fn()` is truthy, polling; throws after `ms`. */
+export async function until(fn, ms = 5000) {
+  const t0 = Date.now();
+  while (!fn()) {
+    if (Date.now() - t0 > ms) throw new Error("timed out waiting");
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
 
 /** The log's lines, parsed; [] when there is no log. */
 export function logLines(repo) {

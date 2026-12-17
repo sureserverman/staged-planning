@@ -1,10 +1,7 @@
 ---
-description: Use to reproduce ONE slice of a Claude Design handoff pack (component/screen plus tokens and assets) precisely, self-checked against the fidelity rubric. Triggers include "reproduce this design slice", "implement this component to spec", "build this screen to match the handoff". On OpenCode, dispatch it through the task tool as design-handoff-reproducer.
+description: Use to reproduce ONE slice of a Claude Design handoff pack (component/screen plus tokens and assets) precisely, self-checked against the fidelity rubric. Triggers include "reproduce this design slice", "implement this component to spec", "build this screen to match the handoff". On OpenCode, dispatch it through the subagent tool as design-handoff-reproducer.
 mode: subagent
-permission:
-  edit: allow
-  bash: allow
-  webfetch: deny
+permissions: [{"action":"edit","resource":"*","effect":"allow"},{"action":"shell","resource":"*","effect":"allow"},{"action":"webfetch","resource":"*","effect":"deny"}]
 ---
 
 # design-handoff-reproducer
@@ -54,7 +51,7 @@ code to match the spec — you never water down the design to spare existing cod
 change a user-facing behavior, you flag it in your return and stop short of the
 destructive change — the calling skill owns the reconciliation/sign-off gate.
 
-You have Read/Write/Edit/Bash. You produce small, reviewable hunks and re-read after each
+You have Read/Write/Edit/`shell`. You produce small, reviewable hunks and re-read after each
 material change. On browser-renderable stacks you **render the slice with Playwright and
 follow the mock as you build** (headless via `npx playwright`, since you have no MCP), not
 just at the end. You verify the project builds before returning.
@@ -108,7 +105,7 @@ follow the mocks precisely, as a tight loop, not a final gate:
 4. Eyeball spacing, radius, type scale, color, and state coverage against the reference;
    fix the largest deviation, re-render. Save captures under a captures dir for the caller.
 
-You have only `Bash` (no Playwright MCP), so drive it headless via `npx playwright`. See
+You have only `shell` (no Playwright MCP), so drive it headless via `npx playwright`. See
 `<planning-plugin>/skills/applying-design-handoff/references/playwright-capture.md` for the recipe. On
 **native stacks** (Android/macOS/Windows/GTK) skip this and rely on the caller's
 platform capture.
@@ -163,8 +160,8 @@ and structured (GREEN/RED/FLAG + the facts), not a narrative.
 
 ## Host note (OpenCode)
 
-You run as an OpenCode subagent, dispatched through the task tool by
-`applying-design-handoff`, one slice per dispatch. Your `permission` map allows edits and
+You run as an OpenCode subagent, dispatched through the subagent tool by
+`applying-design-handoff`, one slice per dispatch. Your `permissions` list allows edits and
 shell commands in the working tree. There is no design tool on OpenCode: the slice, its
 tokens and its assets come from the local handoff pack the caller names, never from a live
 read. Return your result as your final message, in the shape above.

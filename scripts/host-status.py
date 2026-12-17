@@ -1,24 +1,30 @@
 #!/usr/bin/env python3
 """Which plugin ids each host loads, checked against what must and must not be there.
 
-    host-status.py --host <claude|codex|cursor|opencode> | --all
+    host-status.py --host <claude|codex|grok|opencode> | --all
                    --expect <id> [--expect <id>]... [--forbid <id>,<id>...]
 
 An id is `<plugin>@<marketplace>`. Each host is read where it keeps its plugins, with its
-home taken from the environment (HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, XDG_CONFIG_HOME), so
+home taken from the environment (HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, GROK_HOME,
+XDG_CONFIG_HOME), so
 the same code reads a throwaway home and a real one:
 
   claude    `claude plugin list --json`, the enabled entries
   codex     `codex plugin list`, the rows installed and enabled
-  cursor    each `~/.cursor/plugins/local/*/`, by the id its `agent-plugin.json` declares
-  opencode  each `opencode.json` `plugin` entry and `skills.paths` entry, by the
+  grok      `grok inspect --json`, the enabled, trusted plugins (Grok's own installs, and what it
+            loads from other agents' folders under HOME), each by the id its
+            `agent-plugin.json` declares, else by the marketplace `grok plugin list --json`
+            gives it
+  opencode  each `opencode.json` `plugins` entry (OpenCode 2: a package directory, or an
+            npm name), each version 1 `plugin` entry and each `skills.paths` entry, by the
             `agent-plugin.json` of the package it names
 
-Claude Code and Codex record the marketplace a plugin came from. Cursor and OpenCode do
-not, and a name plus a repository URL cannot recover it (a marketplace may be published
-from a repository of another name), so a package for them declares its own id. A copy that
-declares none is `<name>@local`: on Cursor the plugin.json name, on OpenCode a loose copy in
-the config's `skills/` of a skill a declared package ships.
+Claude Code and Codex record the marketplace a plugin came from, and Grok does for a
+marketplace install. OpenCode and a local Grok install do not, and a name plus a
+repository URL cannot recover it (a marketplace may be published from a repository of
+another name), so a package for them declares its own id. A copy that declares none is
+`<name>@local`: on Grok a local install's name, on OpenCode a loose copy in the config's
+`skills/` of a skill a declared package ships.
 
 An `--expect` id fails when it is missing, and when a second copy of the same plugin name
 loads beside it: two copies of one plugin is the state a cutover must not leave. A
@@ -34,7 +40,7 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-HOSTS = ("claude", "codex", "cursor", "opencode")
+HOSTS = ("claude", "codex", "grok", "opencode")
 IDENT = "agent-plugin.json"
 
 
@@ -46,10 +52,10 @@ def _home():
     return Path(os.environ.get("HOME") or Path.home())
 
 
-def _cli(argv):
+def _cli(argv, cwd=None):
     try:
         r = subprocess.run(argv, capture_output=True, text=True, timeout=60,
-                           stdin=subprocess.DEVNULL)
+                           stdin=subprocess.DEVNULL, cwd=cwd)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Unreadable(f"`{' '.join(argv)}` cannot run: {e}")
     if r.returncode != 0:
@@ -88,21 +94,33 @@ def codex():
     return out
 
 
-def cursor():
+def grok():
+    # Run from HOME, so no project's own .grok/plugins joins the list.
+    home = _home()
+    cwd = str(home) if home.is_dir() else None
+    try:
+        d = json.loads(_cli(["grok", "inspect", "--json"], cwd=cwd))
+    except ValueError as e:
+        raise Unreadable(f"`grok inspect --json` is not JSON: {e}")
+    if not isinstance(d, dict) or not isinstance(d.get("plugins", []), list):
+        raise Unreadable("`grok inspect --json` did not print an object with a plugins list")
+    # An enabled plugin that is not trusted loads nothing (Grok's guide, 09-plugins.md).
+    on = [p for p in d.get("plugins") or [] if isinstance(p, dict) and p.get("enabled") is True
+          and p.get("trusted") is not False and isinstance(p.get("name"), str)]
+    market = {}
+    if any(_declared(p.get("path") or "") is None for p in on):
+        try:
+            rows = json.loads(_cli(["grok", "plugin", "list", "--json"], cwd=cwd))
+        except ValueError as e:
+            raise Unreadable(f"`grok plugin list --json` is not JSON: {e}")
+        if not isinstance(rows, list):
+            raise Unreadable("`grok plugin list --json` did not print a list")
+        market = {r.get("path"): r.get("marketplace") for r in rows if isinstance(r, dict)}
     out = []
-    local = _home() / ".cursor" / "plugins" / "local"
-    for d in sorted(local.iterdir()) if local.is_dir() else []:
-        manifest = d / ".cursor-plugin" / "plugin.json"
-        if not manifest.is_file():
-            continue
-        ident = _declared(d)
-        if ident is None:
-            try:
-                name = json.loads(manifest.read_text(encoding="utf-8")).get("name")
-            except (OSError, ValueError) as e:
-                raise Unreadable(f"{manifest}: {e}")
-            ident = f"{name or d.name}@local"
-        out.append(ident)
+    for p in on:
+        m = market.get(p.get("path"))
+        out.append(_declared(p.get("path") or "")
+                   or f"{p['name']}@{m if isinstance(m, str) and m else 'local'}")
     return out
 
 
@@ -127,6 +145,13 @@ def opencode():
     if not isinstance(cfg, dict):
         raise Unreadable(f"{cfg_file}: not a JSON object")
     roots = []
+    for entry in cfg.get("plugins") or []:
+        if isinstance(entry, str) and entry.startswith("file://"):
+            roots.append(_package_root(unquote(urlparse(entry).path)))
+        elif isinstance(entry, str) and entry.startswith(("/", "~")):
+            roots.append(_package_root(Path(os.path.expanduser(entry))))
+        elif isinstance(entry, str) and not entry.startswith(("http:", "https:")):
+            roots.append(_package_root(base / "node_modules" / entry))
     for entry in cfg.get("plugin") or []:
         if isinstance(entry, str) and entry.startswith("file://"):
             roots.append(_package_root(unquote(urlparse(entry).path)))
@@ -152,7 +177,8 @@ def opencode():
     return out
 
 
-READERS = {"claude": claude, "codex": codex, "cursor": cursor, "opencode": opencode}
+READERS = {"claude": claude, "codex": codex, "grok": grok,
+           "opencode": opencode}
 
 
 def main(argv=None):

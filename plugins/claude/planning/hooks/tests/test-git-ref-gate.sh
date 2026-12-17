@@ -468,6 +468,17 @@ if [ -x "$SHIM" ] && python3 "$INSTALL" --status --repo "$REPO" >/dev/null 2>&1;
     ok "--install restores an altered shim"
 else bad "re-install must restore the shim"; fi
 
+# Catches: a repo the retired Cursor build opted in left with a dead gate. Its installer
+# signed the shim "installed by hooks-install.py"; that build is gone since 4.0.0.
+sed -i -e '2s/proof-hooks-install\.py/hooks-install.py/' -e "s#'[^']*git-ref-gate\.sh'#'$T/gone/git-ref-gate.sh'#g" "$SHIM"
+if grep -q 'by hooks-install.py' "$SHIM" && grep -q "$T/gone/" "$SHIM"; then :; else bad "fixture: the Cursor build's shim"; fi
+python3 "$INSTALL" --status --repo "$REPO" >"$T/s.out" 2>&1; rc=$?
+if [ $rc -eq 1 ] && grep -q 're-run --install' "$T/s.out"; then ok "--status says to re-install over the Cursor build's shim"
+else bad "--status must say to re-install over the Cursor build's shim (rc=$rc)" "$(cat "$T/s.out")"; fi
+python3 "$INSTALL" --install --repo "$REPO" >"$T/s.out" 2>&1
+if python3 "$INSTALL" --status --repo "$REPO" >/dev/null 2>&1; then ok "--install takes over the Cursor build's shim"
+else bad "--install must take over the Cursor build's shim" "$(cat "$T/s.out")"; fi
+
 # Catches: a foreign hook overwritten — the one outcome worse than doing nothing.
 F="$T/foreign"; mkrepo "$F"; mkdir -p "$F/.git/hooks"
 printf '#!/bin/sh\n# somebody else\nexit 0\n' > "$F/.git/hooks/reference-transaction"

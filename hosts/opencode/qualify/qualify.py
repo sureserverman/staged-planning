@@ -1,68 +1,85 @@
 #!/usr/bin/env python3
 """Qualify built OpenCode plugins by installing them into a throwaway HOME and asking OpenCode what loaded.
 
-OpenCode has no plugin manifest. The recorded install shape (hosts/opencode/host.yaml
+OpenCode 2 has no plugin manifest. The recorded install shape (hosts/opencode/host.yaml
 install_shape) is what this harness writes into the scratch HOME's opencode.json:
   - a package (a dir with package.json) is copied to
-    <home>/.local/share/opencode-plugins/<name> and loaded by local path, an entry in
-    `plugin` naming its `main`; its config hook adds its skills path, agents and commands;
+    <home>/.local/share/opencode-plugins/<name> and named by that directory in `plugins`;
+    its setup registers its skills, agents and commands;
   - a plugin dir without package.json (skills/ only) is copied the same way and its
     skills/ goes into `skills.paths`. Its commands and permission entries are that
     plugin's own installer's to write, so they are not installed or compared here.
 
+Every host call runs with --standalone or as a private `opencode serve` on a free port of
+its own, so none reaches for the background service's managed port.
+
 Cases, in order:
-  - the listings need no model: `opencode debug skill` must list, under the copies,
-    exactly the skills each build emitted; `opencode debug config` must carry exactly the
-    agents and the commands each package emitted. A set difference is printed and fails,
-    and so does a build side with nothing to compare.
-  - the backlog: `opencode run -m <model>` in a repo whose docs/backlog.md holds
-    a `## BL-<three digits> — probe entry` heading (PROBE_ID) asks the backlog skill for the open entries. The transcript
-    must show the skill tool loading `backlog`, and the answer must name that id. `opencode
-    run` can refuse a tool call and still exit 0, so the transcript decides, not the exit.
+  - the listings need no login and no model. A private server, password-protected, answers
+    OpenCode's own lists. It runs twice: first with no plugin configured, for OpenCode's
+    built-in agents and commands, then with the install. Every skill each build emitted
+    must be listed from its copy (the skill's `path`), and no other skill from a copy; the
+    agents and commands the install added to the built-in lists must be exactly the ones
+    the packages emitted. A set difference is printed and fails, and so does a build side
+    with nothing to compare.
+  - the backlog: `opencode run --standalone -m <model>` in a repo whose docs/backlog.md
+    holds a `## BL-<three digits> — probe entry` heading (PROBE_ID) asks the backlog skill
+    for the open entries. The scratch store must then hold a completed `skill` tool part
+    loading `backlog`, and the session's text must name that id. `opencode run` can refuse
+    a tool call and still exit 0, so the store decides, not the exit.
 
 The first --plugin is the one under test; later ones come in the same way, by argument,
 so this code names no other plugin or repo.
 
 Usage:
   qualify.py --run --home H --workdir D --plugin DIR NAME [--plugin DIR NAME]... --model ID
-             [--credentials FILE] [--evidence E] [--bin BIN] [--owner-home O]
+             [--credentials STORE] [--evidence E] [--bin BIN] [--owner-home O]
 
 --run refuses the invoking user's own HOME (or --owner-home); scripts/host-install-check.py
 --isolated is the caller that makes H a scratch dir. Every opencode call gets HOME=H and,
 from the caller's environment, only PATH, the locale and TMPDIR. --credentials is the
-OpenCode login file (default: the invoking user's ~/.local/share/opencode/auth.json); it is
-copied, mode 600, to H/.local/share/opencode/auth.json and nowhere else, and removed when the
-run ends (a SIGKILL leaves it). The invoking
-user's ~/.config/opencode (opencode.json, opencode.jsonc, config.json, skills, commands,
-agents, plugins) is hashed before and after, and a change fails the run. --evidence writes
-E/results.json and the backlog transcript, and refuses a dir inside this repo or the git
-checkout holding a plugin. Exit 0 when every case passed, 1 when one failed, 2 on an input this harness cannot
-judge.
+OpenCode store that holds the login (default: the invoking user's
+~/.local/share/opencode/opencode.db), opened read-only. Only the rows of its `credential`
+table whose integration is the --model's provider (the part before the first `/`) are
+copied, into H's own store once OpenCode has created it, and H's store is removed when
+the run ends (a SIGKILL leaves it). The invoking user's ~/.config/opencode (opencode.json,
+opencode.jsonc, config.json, skills, commands, agents, plugins) is hashed before and
+after, and a change fails the run. --evidence writes E/results.json and the backlog
+transcript (the session's tool and text parts, read from H's store), and refuses a dir
+inside this repo or the git checkout holding a plugin. Exit 0 when every case passed, 1
+when one failed, 2 on an input this harness cannot judge.
 """
 import argparse
+import base64
 import hashlib
 import json
 import os
 import re
 import shutil
 import signal
+import socket
+import sqlite3
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-SCHEMA = "opencode-qualify.v1"
+SCHEMA = "opencode-qualify.v2"
 TIMEOUT = 600
+LIST_WAIT = 30
 OWNER_FILES = ("opencode.json", "opencode.jsonc", "config.json", "skills", "commands", "agents",
                "plugins")
 CASES = [
     ("install", "each plugin is copied byte for byte to <home>/.local/share/opencode-plugins/<name>"),
-    ("skill-discovery", "`opencode debug skill` lists, under the copies, exactly the skills "
+    ("skill-discovery", "OpenCode's skill list holds, from the copies, exactly the skills "
      "each build emitted"),
-    ("agent-discovery", "`opencode debug config` carries exactly the agents each package emitted"),
-    ("command-discovery", "`opencode debug config` carries exactly the commands each package "
-     "emitted"),
+    ("agent-discovery", "the agents the install added to OpenCode's list are exactly the "
+     "ones each package emitted"),
+    ("command-discovery", "the commands the install added to OpenCode's list are exactly "
+     "the ones each package emitted"),
     ("backlog-skill", "the backlog skill, run by name, loads through the skill tool and "
      "answers the probe id"),
     ("owner-home-untouched", "the invoking user's ~/.config/opencode hashes the same before "
@@ -73,6 +90,7 @@ CASES = [
 PROBE_ID = "BL-" + "417"
 BACKLOG_PROMPT = ("Use the backlog skill to list the open entries in this repository's "
                   "backlog. Reply with the entry ids only.")
+STORE = Path(".local") / "share" / "opencode" / "opencode.db"
 
 
 class Unjudgeable(Exception):
@@ -191,19 +209,97 @@ def owner_fingerprint(home):
     return h.hexdigest()
 
 
-def package_main(d):
-    """A package's entry module, relative to its dir, or None for a skills-only plugin dir."""
+
+def is_package(d):
+    """True for a package (a dir with package.json whose `.` export exists), False for a
+    skills-only plugin dir."""
     pj = d / "package.json"
     if not pj.is_file():
-        return None
+        return False
     try:
         doc = json.loads(pj.read_text())
     except ValueError:
         raise Unjudgeable(f"{pj} is not JSON")
-    main = doc.get("main") if isinstance(doc, dict) else None
-    if not isinstance(main, str) or not (d / main).is_file():
-        raise Unjudgeable(f"{pj} names no main module that exists")
-    return main
+    exports = doc.get("exports") if isinstance(doc, dict) else None
+    entry = exports.get(".") if isinstance(exports, dict) else exports
+    if not isinstance(entry, str) or not (d / entry).is_file():
+        raise Unjudgeable(f"{pj} exports no `.` entry that exists")
+    return True
+
+
+def ro(db):
+    return sqlite3.connect("file:" + urllib.parse.quote(os.path.abspath(db)) + "?mode=ro", uri=True)
+
+
+def login_rows(store, provider):
+    """The `credential` rows of an OpenCode store for one provider, as dicts."""
+    try:
+        con = ro(store)
+        try:
+            cols = [r[1] for r in con.execute("pragma table_info(credential)")]
+            if "integration_id" not in cols:
+                raise Unjudgeable(f"{store} has no credential table: not an OpenCode 2 store")
+            rows = con.execute("select * from credential where integration_id = ?",
+                               (provider,)).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        raise Unjudgeable(f"{store} cannot be read as an OpenCode store ({e})")
+    return [dict(zip(cols, r)) for r in rows]
+
+
+def carry_login(store, rows):
+    """Write the login rows into a scratch store OpenCode has created; return the count."""
+    con = sqlite3.connect(store)
+    try:
+        cols = {r[1] for r in con.execute("pragma table_info(credential)")}
+        for row in rows:
+            keep = [c for c in row if c in cols]
+            con.execute(f"insert or replace into credential ({', '.join(keep)}) "
+                        f"values ({', '.join('?' * len(keep))})", [row[c] for c in keep])
+        con.commit()
+    finally:
+        con.close()
+    return len(rows)
+
+
+def store_parts(store, directory):
+    """The tool and text parts of every session in a store whose directory is directory,
+    oldest first, as dicts; [] when the store or its tables are missing."""
+    if not Path(store).is_file():
+        return []
+    try:
+        con = ro(store)
+        try:
+            rows = con.execute(
+                "select p.data from session_part p join session_v2 s on s.id = p.session_id "
+                "where s.directory = ? order by p.time_created, p.message_id, p.ordinal",
+                (str(directory),)).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return []
+    out = []
+    for (data,) in rows:
+        try:
+            part = json.loads(data)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(part, dict):
+            out.append(part)
+    return out
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def ids(items):
+    return {x.get("id") or x.get("name") for x in items if isinstance(x, dict)}
 
 
 def stems(d, pattern="*.md"):
@@ -222,12 +318,16 @@ def init_repo(path, env):
         subprocess.run(cmd, cwd=path, env=env, check=True, capture_output=True)
 
 
+
 class Run:
-    def __init__(self, args, plugins):
-        self.args, self.plugins = args, plugins
+    def __init__(self, args, plugins, rows):
+        self.args, self.plugins, self.rows = args, plugins, rows
         self.home = Path(args.home).resolve()
         self.work = Path(args.workdir).resolve()
         self.root = self.home / ".local" / "share" / "opencode-plugins"
+        self.store = self.home / STORE
+        self.cfg = self.home / ".config" / "opencode" / "opencode.json"
+        self.conf = None
         self.cases, self.transcripts = [], {}
         keep = {k: os.environ[k] for k in ("PATH", "LANG", "LC_ALL", "TMPDIR") if k in os.environ}
         self.env = {**keep, "HOME": str(self.home), "TERM": "dumb"}
@@ -249,23 +349,19 @@ class Run:
 
     def run(self, owner_home):
         before = owner_fingerprint(owner_home)
+        # The HOME will hold the login: nobody else may read it.
+        self.home.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.home, 0o700)
         self.work.mkdir(parents=True, exist_ok=True)
-        cred = self.home / ".local" / "share" / "opencode" / "auth.json"
-        cred.parent.mkdir(parents=True, exist_ok=True)
-        old = os.umask(0o077)
-        try:
-            shutil.copyfile(self.args.credentials, cred)
-        finally:
-            os.umask(old)
-        os.chmod(cred, 0o600)
         try:
             self.install()
             self.listings()
             self.backlog()
         finally:
-            # The login copy lives only while the host runs: a kept or reused scratch
-            # HOME never holds it afterwards.
-            cred.unlink(missing_ok=True)
+            # The login lives in the scratch store only while the host runs: a kept or
+            # reused scratch HOME never holds it afterwards.
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                Path(str(self.store) + suffix).unlink(missing_ok=True)
         after = owner_fingerprint(owner_home)
         self.record("owner-home-untouched", before == after,
                     "" if before == after else "the invoking user's OpenCode config changed")
@@ -273,10 +369,14 @@ class Run:
         return {"schema": SCHEMA, "status": status, "cases": self.cases,
                 "plugins": [{"dir": str(d), "name": n} for d, n, _ in self.plugins]}
 
+    def write_config(self, conf):
+        self.cfg.parent.mkdir(parents=True, exist_ok=True)
+        self.cfg.write_text(json.dumps(conf, indent=2) + "\n")
+
     def install(self):
-        problems, conf = [], {"$schema": "https://opencode.ai/config.json", "plugin": [],
-                              "skills": {"paths": []}}
-        for src, name, main in self.plugins:
+        problems = []
+        conf = {"$schema": "https://opencode.ai/config.json", "plugins": [], "skills": {"paths": []}}
+        for src, name, package in self.plugins:
             dest = self.root / name
             if dest.exists():
                 problems.append(f"{name}: {dest} already exists")
@@ -284,49 +384,97 @@ class Run:
             shutil.copytree(src, dest, ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
             if tree_hashes(dest) != tree_hashes(src):
                 problems.append(f"{name}: the copy differs from the build")
-            if main:
-                conf["plugin"].append(str(dest / main))
+            if package:
+                conf["plugins"].append(str(dest))
             else:
                 conf["skills"]["paths"].append(str(dest / "skills"))
-        cfg = self.home / ".config" / "opencode" / "opencode.json"
-        cfg.parent.mkdir(parents=True, exist_ok=True)
-        cfg.write_text(json.dumps(conf, indent=2) + "\n")
+        self.conf = conf
+        self.write_config(conf)
         self.record("install", not problems, "; ".join(problems))
+
+    def lists(self, cwd, done):
+        """OpenCode's skill, agent and command lists from a private server in cwd, read
+        until done(lists) holds and two reads a second apart agree, or LIST_WAIT runs out
+        (the server's start has a LIST_WAIT of its own); a failed read is retried. None
+        when the server never answered."""
+        port, password = free_port(), base64.b16encode(os.urandom(24)).decode()
+        auth = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
+        loc = urllib.parse.quote(str(cwd), safe="")
+        log = open(self.work / f"serve-{port}.log", "w")
+        proc = subprocess.Popen([self.args.bin, "serve", "--hostname", "127.0.0.1", "--port", str(port)],
+                                cwd=cwd, env={**self.env, "OPENCODE_SERVER_PASSWORD": password},
+                                stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                start_new_session=True)
+
+        def get(kind):
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/{kind}?location%5Bdirectory%5D={loc}",
+                headers={"Authorization": auth})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return json.load(r)
+
+        try:
+            deadline = time.time() + LIST_WAIT
+            while True:
+                try:
+                    get("info")
+                    break
+                except (urllib.error.URLError, OSError, ValueError):
+                    if proc.poll() is not None or time.time() > deadline:
+                        return None
+                    time.sleep(0.5)
+            last, deadline = None, time.time() + LIST_WAIT
+            while True:
+                try:
+                    got = {k: get(k).get("data") or [] for k in ("skill", "agent", "command")}
+                except (urllib.error.URLError, OSError, ValueError):
+                    if proc.poll() is not None or time.time() > deadline:
+                        return last
+                    time.sleep(1)
+                    continue
+                if (got == last and done(got)) or time.time() > deadline:
+                    return got
+                last = got
+                time.sleep(1)
+        finally:
+            kill_session(proc.pid)
+            proc.wait()
+            log.close()
 
     def listings(self):
         repo = self.work / "listing"
         init_repo(repo, self.env)
-        text, rc = self.opencode(repo, "debug", "skill", timeout=180)
-        try:
-            skills = json.loads(text)
-        except ValueError:
-            skills = None
-        if rc != 0 or not isinstance(skills, list):
-            self.record("skill-discovery", False, f"`opencode debug skill` gave no JSON list (exit {rc})")
-        else:
-            prefix = str(self.root) + os.sep
+        # OpenCode's own agents and commands, with no plugin configured.
+        self.write_config({"$schema": "https://opencode.ai/config.json"})
+        base = self.lists(repo, lambda got: bool(got["agent"]))
+        self.write_config(self.conf)
+        packages = [d for d, _, package in self.plugins if package]
+        want = {
+            "skill": {(n, s) for d, n, _ in self.plugins for s in emitted_skills(d)},
+            "agent": {a for d in packages for a in stems(d / "agents")},
+            "command": {c for d in packages for c in stems(d / "commands")},
+        }
+        prefix = str(self.root) + os.sep
+
+        def from_copies(skills):
             listed = set()
             for s in skills:
-                loc = os.path.normpath(s.get("location", "")) if isinstance(s, dict) else ""
+                loc = os.path.normpath(s.get("path") or "") if isinstance(s, dict) else ""
                 parts = loc[len(prefix):].split(os.sep) if loc.startswith(prefix) else []
                 if len(parts) == 4 and parts[1] == "skills" and parts[3] == "SKILL.md":
                     listed.add((parts[0], parts[2]))
-            want = {(n, s) for d, n, _ in self.plugins for s in emitted_skills(d)}
-            self.diff("skill-discovery", want, listed, lambda x: f"{x[0]}/{x[1]}")
-        text, rc = self.opencode(repo, "debug", "config", timeout=180)
-        try:
-            conf = json.loads(text)
-        except ValueError:
-            conf = None
-        if rc != 0 or not isinstance(conf, dict):
-            self.record("agent-discovery", False, f"`opencode debug config` gave no JSON (exit {rc})")
-            self.record("command-discovery", False, "`opencode debug config` gave no JSON")
+            return listed
+
+        got = self.lists(repo, lambda g: want["skill"] <= from_copies(g["skill"])
+                         and want["agent"] <= ids(g["agent"]) and want["command"] <= ids(g["command"]))
+        if base is None or got is None:
+            why = "the private server never answered" + (" (baseline)" if base is None else "")
+            for case in ("skill-discovery", "agent-discovery", "command-discovery"):
+                self.record(case, False, why)
             return
-        packages = [d for d, _, main in self.plugins if main]
-        self.diff("agent-discovery", {a for d in packages for a in stems(d / "agents")},
-                  set(conf.get("agent") or {}), str)
-        self.diff("command-discovery", {c for d in packages for c in stems(d / "commands")},
-                  set(conf.get("command") or {}), str)
+        self.diff("skill-discovery", want["skill"], from_copies(got["skill"]), lambda x: f"{x[0]}/{x[1]}")
+        for kind in ("agent", "command"):
+            self.diff(f"{kind}-discovery", want[kind], ids(got[kind]) - ids(base[kind]), str)
 
     def diff(self, case, want, have, show):
         missing, extra = sorted(want - have), sorted(have - want)
@@ -345,21 +493,22 @@ class Run:
         for cmd in (["git", "add", "-A"], ["git", "-c", "core.hooksPath=/dev/null", "commit", "-q",
                                            "-m", "qualify: seed"]):
             subprocess.run(cmd, cwd=repo, env=self.env, check=True, capture_output=True)
-        text, rc = self.opencode(repo, "run", "-m", self.args.model, "--format", "json",
-                                 BACKLOG_PROMPT)
-        self.transcripts["backlog"] = text
+        # The listing server created the scratch store; a run with none would start bare.
+        if not self.store.is_file():
+            self.opencode(repo, "session", "list", "--standalone", timeout=60)
+        if not self.store.is_file():
+            self.record("backlog-skill", False, "OpenCode created no store in the scratch HOME")
+            return
+        os.chmod(self.store, 0o600)
+        carry_login(self.store, self.rows)
+        text, rc = self.opencode(repo, "run", "--standalone", "-m", self.args.model, BACKLOG_PROMPT)
+        parts = store_parts(self.store, repo)
+        self.transcripts["backlog"] = "".join(json.dumps(p) + "\n" for p in parts)
         loaded, answer = False, []
-        for line in text.splitlines():
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            part = e.get("part") if isinstance(e, dict) else None
-            if not isinstance(part, dict):
-                continue
+        for part in parts:
             state = part.get("state") if isinstance(part.get("state"), dict) else {}
-            if part.get("type") == "tool" and part.get("tool") == "skill" \
-                    and (state.get("input") or {}).get("name") == "backlog" \
+            if part.get("type") == "tool" and part.get("name") == "skill" \
+                    and (state.get("input") or {}).get("id") == "backlog" \
                     and state.get("status") == "completed":
                 loaded = True
             elif part.get("type") == "text" and isinstance(part.get("text"), str):
@@ -392,9 +541,15 @@ def main(argv=None):
         home = Path(args.home).resolve()
         if home == owner:
             raise Unjudgeable(f"--home {home} is the invoking user's own HOME")
-        args.credentials = args.credentials or str(owner / ".local/share/opencode/auth.json")
+        args.credentials = args.credentials or str(owner / STORE)
         if not os.path.isfile(args.credentials):
-            raise Unjudgeable("the OpenCode login file is not a file (give --credentials)")
+            raise Unjudgeable("the OpenCode store holding the login is not a file (give --credentials)")
+        provider = args.model.split("/", 1)[0]
+        if "/" not in args.model or not provider:
+            raise Unjudgeable(f"--model {args.model!r} is not <provider>/<model>")
+        rows = login_rows(args.credentials, provider)
+        if not rows:
+            raise Unjudgeable(f"the store holds no login for provider {provider}")
         if shutil.which(args.bin) is None and not os.access(args.bin, os.X_OK):
             raise Unjudgeable(f"{args.bin} is not on PATH")
         args.bin = shutil.which(args.bin) or str(Path(args.bin).absolute())
@@ -405,13 +560,13 @@ def main(argv=None):
                 raise Unjudgeable(f"{p} is not a built OpenCode plugin (no skills/)")
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
                 raise Unjudgeable(f"plugin name {name!r} is not a directory name")
-            plugins.append((p, name, package_main(p)))
+            plugins.append((p, name, is_package(p)))
         if args.evidence:
             ev = Path(args.evidence).resolve()
             for root in [REPO] + [checkout_root(p) for p, _, _ in plugins]:
                 if ev == root or root in ev.parents:
                     raise Unjudgeable(f"--evidence {ev} is inside {root}; transcripts carry scratch paths")
-        run = Run(args, plugins)
+        run = Run(args, plugins, rows)
         evidence = run.run(owner)
     except Unjudgeable as e:
         print(f"qualify: {e}", file=sys.stderr)

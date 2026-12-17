@@ -49,7 +49,7 @@ affirms_claim = _helper.affirms_claim
 BUILT_PP = {
     "claude": os.path.join(REPO, "plugins", "claude", "planning", "skills", "planning-projects"),
     "codex": os.path.join(REPO, "plugins", "codex", "planning", "skills", "planning-projects"),
-    "cursor": os.path.join(REPO, "plugins", "cursor", "planning", "skills", "planning-projects"),
+    "grok": os.path.join(REPO, "plugins", "grok", "planning", "skills", "planning-projects"),
     "opencode": os.path.join(REPO, "packages", "opencode", "skills", "planning-projects"),
 }
 

@@ -14,9 +14,10 @@ transcript file: it records every model call's token accounting in its own sessi
 (the SQLite `opencode.db` under OpenCode's data directory, opened read-only). The script
 reports the exact context in use — the last assistant message's `input + cache read + cache
 write` tokens, not a guess; a message that recorded no usage (an errored or unfinished call)
-is skipped — against the context limit OpenCode's models cache (`models.json` under its cache
-directory) lists for that message's provider and model, plus the context each `Stage N green`
-commit in this session cost:
+is skipped — against the context limit for that message's provider and model, plus the
+context each `Stage N green` commit in this session cost. The limit is the first OpenCode
+applies: a `limit.context` set in the project's or the user's `opencode.json`, else the model
+catalog in that same store (version 1's `models.json` cache is read last):
 
 ```
 python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py \
@@ -29,17 +30,18 @@ puts no session id in the shell environment, so two sessions open in one directo
 measure the wrong one; the script names the session it read in `reason:`, and a reader who
 sees the wrong one re-runs it with `--session`.
 
-**The window.** `--window N` wins. Otherwise the models cache decides, and a model it does not
-list is `unknown`. There is no live-window sidecar on OpenCode: only the Claude Code planning
+**The window.** `--window N` wins. Otherwise the first of these that lists the model decides:
+the project's `opencode.json`, the user's, the store's model catalog, then version 1's
+`models.json` cache. A model none of them lists is `unknown`. There is no live-window sidecar on OpenCode: only the Claude Code planning
 mod writes one.
 
 **When.** Once per stage gate and once per sub-plan gate, **after** the gate commit, **in a
-separate `bash` tool call**. A call still running is not a completed part of the session, so
+separate `shell` tool call**. A call still running is not a completed part of the session, so
 a `context-usage.py` chained onto the `Stage N green` commit does not see that commit and
 reports the previous stage's cost. At a master plan's sub-plan close-out, add
 `--sub-plan-boundary`.
 
-**What it reads for per-stage cost.** A stage boundary is a completed `bash` tool call whose
+**What it reads for per-stage cost.** A stage boundary is a completed `shell` tool call whose
 command ran a real `git commit` whose *subject* is `Stage N green` — a call still running, or
 one that errored, is not one. A compaction (an assistant message marked as a summary) resets
 the baseline, so no cost spans one. `last_stage_cost` is the most recent stage's cost.
@@ -61,7 +63,8 @@ does not ship.
 3. **Dead weight**: handoff when the next stage's `Scope:` / `Test:` paths are `disjoint`
    from every stage finished in this session **and** the context is above 25%. Nothing the
    session holds helps the next stage, so it pays for context it does not use. A stage with
-   no `Scope:` field makes `disjoint` `unknown`, and `unknown` is never a stop.
+   no `Scope:` field makes `disjoint` `unknown`, and `unknown` is never a stop. The plan is
+   `--plan`, else the one the run state names, so the bare call after a gate commit checks it.
 4. **Dated external wait**: a gate check that cannot run before a named future date (a
    release, a store review, a device delivery) is written `- [~]` with the date, and the run
    hands off naming it. This rule's `reason:` is the dated check, quoted; paste the
@@ -83,7 +86,7 @@ rule has the same failure shape, so the same discipline applies here.
   commit — never mid-stage and never mid-task.
 - **A stop without the script's `reason:` line is not a legal stop.** "Context feels large"
   is the eyeball call this rule replaces. On OpenCode this rule is the only enforcement:
-  the measurement reads OpenCode's own store and models cache, and no Stop hook runs that
+  the measurement reads OpenCode's own store and config, and no Stop hook runs that
   could catch a `RESUME HERE` block lacking a `reason:` line (`plan-continue-hook.md`).
 
 ## On `continue`

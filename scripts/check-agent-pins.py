@@ -26,9 +26,13 @@ What it checks, and why each one:
                   pin as though it were malformed.
 
   HOST-PIN        a `model:` or `effort:` in an agent of a host whose agent files take
-                  neither field (Cursor: name, description, readonly; OpenCode: the
-                  session's model, by agent file). There the rule is the inverse: no
+                  neither field (OpenCode: the session's model, by agent file;
+                  Grok: an unpinned agent runs on its
+                  parent's model, grok-probe.sh). There the rule is the inverse: no
                   pin, because a pin is either ignored or names a model the host lacks.
+                  The built Grok and OpenCode agents are read as well as the sources:
+                  Grok's agents are core's with the pins taken away by a host.yaml
+                  rewrite, so only the build shows a pin the rewrite missed.
 
 Read-only. Exit 0 when every agent is pinned within policy, 1 otherwise.
 """
@@ -65,7 +69,10 @@ def agent_files(root):
                        if d not in (".git", "node_modules", "tests", "fixtures",
                                     "test-fixtures", "__pycache__")
                        # Generated copies: their agents are swept at the source.
-                       and not (dirpath == root and d in GENERATED)]
+                       and not (dirpath == root and d in GENERATED)
+                       # A plan-run worktree (<repo>/.claude/worktrees/<topic>) is a
+                       # second copy of the tree, swept in its own checkout.
+                       and not (d == "worktrees" and os.path.basename(dirpath) == ".claude")]
         if os.path.basename(dirpath) != "agents":
             continue
         for name in sorted(filenames):
@@ -83,7 +90,9 @@ def frontmatter(text):
 
 
 # Hosts whose agent files take no model or effort field.
-UNPINNED_HOSTS = ("cursor", "opencode")
+UNPINNED_HOSTS = ("grok", "opencode")
+# Where each of them ships its built agents (read with the HOST-PIN rule only).
+BUILT_AGENTS = {"grok": "plugins/grok/planning/agents", "opencode": "packages/opencode/agents"}
 
 
 def check_file(root, rel):
@@ -123,19 +132,50 @@ def check_file(root, rel):
     return problems
 
 
+def built_agent_files(root):
+    """{rel: host} for each built agent of an unpinned host, where its build exists."""
+    out = {}
+    for host, rel_dir in sorted(BUILT_AGENTS.items()):
+        d = os.path.join(root, rel_dir)
+        if os.path.isdir(d):
+            for name in sorted(os.listdir(d)):
+                if name.endswith(".md") and name != "README.md":
+                    out[os.path.join(rel_dir, name)] = host
+    return out
+
+
+def check_built(root, rel, host):
+    with open(os.path.join(root, rel), encoding="utf-8") as fh:
+        fm = frontmatter(fh.read())
+    if MODEL_RE.search(fm) or EFFORT_RE.search(fm):
+        return [f"{rel}: HOST-PIN — the built {host} agent carries a `model:` or `effort:`; "
+                "the host layer that takes the pin away missed it"]
+    return []
+
+
+def sweep(root):
+    """(source agents, built agents, problems)."""
+    files = agent_files(root)
+    built = built_agent_files(root)
+    problems = []
+    for rel in files:
+        problems += check_file(root, rel)
+    for rel, host in built.items():
+        problems += check_built(root, rel, host)
+    return files, sorted(built), problems
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="check-agent-pins")
     ap.add_argument("--root", default=REPO_ROOT)
     args = ap.parse_args(argv)
 
-    files = agent_files(args.root)
-    problems = []
-    for rel in files:
-        problems += check_file(args.root, rel)
+    files, built, problems = sweep(args.root)
 
     # honest-gates: name the population swept, so a run that found no agents at all
     # cannot read as a pass over all of them.
-    print(f"{len(files)} agent(s) swept; {len(problems)} problem(s).")
+    print(f"{len(files)} agent(s) swept, and {len(built)} built Grok/OpenCode agent(s); "
+          f"{len(problems)} problem(s).")
     for p in problems:
         print(f"  {p}")
     return 1 if problems else 0

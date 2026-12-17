@@ -334,7 +334,7 @@ def live_proof_break(repo):
     """Why a commit in `repo` must wait for prove-claim.py, or None: an interrupted run's
     journal is still there (its break may be in the tree), or a run holds its lock now
     (the lock is held for the whole run, so a break may be applied). Shared by the
-    Claude guard (proof-guard.sh) and the Cursor gate (commit-gate.sh).
+    Claude guard (proof-guard.sh) and the git ref hook (git-ref-gate.sh).
 
     Only prove-claim takes that lock or writes that journal, so a repo that never ran it
     never matches. FAILS OPEN: git failing or printing nothing, the lock missing, or a

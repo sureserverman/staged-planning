@@ -254,8 +254,8 @@ the tree directly is `executing-plans`' job, gated by the plan.
 ## Host notes (OpenCode)
 
 - **Researcher dispatch**: dispatch one `architecture-researcher` agent per candidate
-  through the task tool (or an `@architecture-researcher` mention); the calling agent
-  needs the `task` permission. Dispatch every candidate before waiting on any.
+  through the subagent tool (or an `@architecture-researcher` mention); the calling agent
+  needs the `subagent` permission. Dispatch every candidate before waiting on any.
 - **No such agent in OpenCode's agent list?** That is a broken install of this package:
   say so. If the user still wants the architecture, research each candidate in this
   session, one after another, to the same output shape the agent returns, and say so in

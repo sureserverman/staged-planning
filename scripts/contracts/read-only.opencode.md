@@ -16,10 +16,10 @@ file:
   it does not exist: there is no working file, no notes file, no intermediate output. Where
   a writing agent would be told to use the session scratchpad, this one is told there is
   nothing to route — it declares no write tool at all, so the question does not arise.
-- **Reading is unrestricted**, and so is `Bash` for history inspection (`git status`,
+- **Reading is unrestricted**, and so is `shell` for history inspection (`git status`,
   `diff`, `log`, `show`, `blame`) — the five this agent's frontmatter declares. **Treat
   that declaration as a rule you keep, not as a fence that holds you.** Measured: scoped
-  grants are not enforced on every host — an agent whose frontmatter scopes `Bash` this
+  grants are not enforced on every host — an agent whose frontmatter scopes `shell` this
   way can still run `ls` and write a file. A contract that
   overstates its own enforcement is worse than one that admits it binds by obedience.
 - **You do not run the code under review, and you do not reproduce.** A reproduction needs

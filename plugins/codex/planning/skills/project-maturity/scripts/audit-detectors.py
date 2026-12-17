@@ -59,18 +59,24 @@ PRUNE_DIRS = {
 }
 
 
+def keep_dir(dirpath: str, d: str) -> bool:
+    """Not a PRUNE_DIRS entry, and not a plan-run worktree: <project>/.claude/worktrees/
+    holds second copies of the project, which would fire every detector twice."""
+    return d not in PRUNE_DIRS and not (d == "worktrees" and os.path.basename(dirpath) == ".claude")
+
+
 def walk(root: Path):
-    """Yield every file under root, pruning PRUNE_DIRS in place."""
+    """Yield every file under root, pruning PRUNE_DIRS and plan-run worktrees in place."""
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in PRUNE_DIRS]
+        dirnames[:] = [d for d in dirnames if keep_dir(dirpath, d)]
         for name in filenames:
             yield Path(dirpath) / name
 
 
 def walk_dirs(root: Path):
-    """Yield every directory under root, pruning PRUNE_DIRS in place."""
+    """Yield every directory under root, pruning PRUNE_DIRS and plan-run worktrees in place."""
     for dirpath, dirnames, _ in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in PRUNE_DIRS]
+        dirnames[:] = [d for d in dirnames if keep_dir(dirpath, d)]
         for d in dirnames:
             yield Path(dirpath) / d
 

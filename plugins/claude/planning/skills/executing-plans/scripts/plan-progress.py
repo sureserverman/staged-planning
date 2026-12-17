@@ -1089,6 +1089,51 @@ def blocker_note(state):
     return state.get('note') or state.get('task_desc') or ''
 
 
+def label_state(state, text):
+    """`state` as the bar labels it: the task the label names, from the plan when the
+    run state names none.
+
+    Measured live on OpenCode 2.5.1 (2026-12-15): a model ticked every task on time
+    but called `transition` for some tasks only, so the state's task stayed empty
+    (phase `preflight`) or on a task the plan had already ticked, and the label froze.
+    Then the label names the plan's first open task, with its title. A state naming
+    an open task, a task the plan lacks (status_lag's `not in plan`), a prose `task`,
+    or a `task_desc` with no task, is returned unchanged, as is every phase other
+    than `task` and `preflight`. `preflight` falls back only once a task is ticked,
+    and is then drawn as the task: a run whose state still says preflight while the
+    plan ticks tasks is past it, and `⚑ preflight` beside a moving count misleads.
+    Only the drawn phase changes; the `--json` `phase` stays the recorded one.
+    """
+    phase = state.get("phase", "task")
+    if phase not in ("task", "preflight"):
+        return state
+    order = []
+    for line in text.splitlines():
+        tm = pu.TASK_RE.match(line)
+        if tm:
+            order.append([tm.group(1), tm.group(2).strip(), None])
+        elif order and order[-1][2] is None:
+            sm = pu.STATUS_RE.match(line)
+            if sm:
+                order[-1][2] = pu.status_state(sm.group(1))
+    if not order:
+        return state
+    cur = state.get("task")
+    cur = cur.strip() if isinstance(cur, str) else ""
+    desc = state.get("task_desc")
+    named = bool(cur) or (isinstance(desc, str) and bool(desc.strip()))
+    done = {n for n, _, st in order if st == "done"}
+    if phase == "preflight":
+        if named or not done:
+            return state
+    elif named and not (TASK_ID_RE.match(cur) and cur in done):
+        return state
+    nxt = next(((n, title) for n, title, st in order if st != "done"), None)
+    shown = dict(state, phase="task")
+    shown["task"], shown["task_desc"] = nxt if nxt else (None, None)
+    return shown
+
+
 def phase_part(state):
     phase = state.get("phase", "task")
     if phase not in KNOWN_PHASES:
@@ -1665,7 +1710,8 @@ def pinned_row(state_file, state=None, width=0, label=None, text=None):
     pos = stage_position(state, stage_count)
     if pos:
         tail.append(f"S{pos[0]}/{pos[1]}")
-    part = phase_part(state)
+    shown = label_state(state, text)
+    part = phase_part(shown)
     if part:
         tail.append(part)
     if state.get('schema_version')==2 and state.get('qualification') in ('no_go','blocked'):
@@ -1687,7 +1733,7 @@ def pinned_row(state_file, state=None, width=0, label=None, text=None):
     # re-deriving the phase part and markers.
     fields["tail"], fields["tail_spans"] = tail_parts(out[len(bar_line):])
     fields["stage"], fields["stage_count"] = stage_pair(state, stage_count)
-    task = state.get("task")
+    task = shown.get("task")
     fields["task"] = task if isinstance(task, str) and TASK_ID_RE.match(task) else None
     phase = state.get("phase", "task")
     fields["phase"] = phase if isinstance(phase, str) and phase in KNOWN_PHASES else None

@@ -110,8 +110,9 @@ done
 echo
 echo "steps aside under Cursor"
 # Catches: this guard answering under Cursor. cursor-agent runs a Claude Code plugin's
-# hooks too, with its own payload (tool_name Shell, a cursor_version key); the Cursor
-# plugin's own commit gate answers there, so this one must exit 0 and print nothing.
+# hooks too, with its own payload (tool_name Shell, a cursor_version key). No Cursor build
+# of this plugin answers there any more (it ended at 3.1.1), and this guard reads Claude
+# Code's payload only, so it must exit 0 and print nothing.
 # The command is one this guard denies, in a gated repo.
 cpl() {  # $1 = command; a Cursor-shaped payload
     python3 -c 'import json,sys; print(json.dumps({"session_id": "s", "hook_event_name": "preToolUse", "tool_name": "Shell", "tool_input": {"command": sys.argv[1], "cwd": sys.argv[2]}, "cwd": sys.argv[2], "cursor_version": "2026.10.22", "workspace_roots": [sys.argv[2]]}))' "$1" "$REPO"
@@ -244,7 +245,7 @@ got="$(payload 'git commit -a -m x' "$OTHER" | decide)"
 why="$(payload 'git commit -a -m x' "$OTHER" | reason 2>/dev/null)"
 # `commit` reaches the rule (the pre-filter passes it) but no `git`: not a commit.
 neg="$(payload 'echo commit done' "$OTHER" | decide)"
-# Under Cursor this guard steps aside, the lock rule included (Cursor's own gate has it).
+# Under Cursor this guard steps aside, the lock rule included (no Cursor gate holds it now).
 cur="$(python3 -c 'import json,sys; print(json.dumps({"session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -a -m x"}, "cwd": sys.argv[1], "cursor_version": "1.0"}))' "$OTHER" | decide)"
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 rm -f "$JP"

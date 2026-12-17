@@ -26,7 +26,7 @@ allowed to change functionality to fit the design.
   behavior inventory, the design→app fidelity map, the reconciliation report and its
   sign-off gate, platform-aware delegation, and the fidelity verify loop.
 - **It delegates the code:** precise reproduction of a normalized spec slice goes to the
-  `design-handoff-reproducer` agent, dispatched through OpenCode's task tool. Platform idiom rides with it, from one of
+  `design-handoff-reproducer` agent, dispatched through OpenCode's subagent tool. Platform idiom rides with it, from one of
   two places: the stack's design or UI skill, when one is installed, to brief it with;
   otherwise the reproducer's own standard-components-first judgment. Say which case you
   are in when you brief it — do not imply a skill that isn't there. Routing
@@ -240,11 +240,11 @@ exists — say so explicitly rather than skipping silently.
 > **This section applies on OpenCode.** OpenCode has real subagents, this package ships
 > the `design-handoff-reproducer` agent, and
 > `../executing-plans/references/stack-routing.md` routes reproduction to it.
-> Dispatch it through the task tool by its name (or an `@design-handoff-reproducer`
-> mention); the calling agent needs the `task` permission. Running the workflow inline is
+> Dispatch it through the subagent tool by its name (or an `@design-handoff-reproducer`
+> mention); the calling agent needs the `subagent` permission. Running the workflow inline is
 > not a fallback here: Phase 7's guarantee is an evaluator that never saw the generator's
 > work, and an executor grading its own reproduction is the one outcome the loop exists to
-> prevent. If `task` is denied, stop and say which permission to grant.
+> prevent. If `subagent` is denied, stop and say which permission to grant.
 
 Keep input detection, normalization, the inventory, the fidelity map, the
 reconciliation report, and its sign-off in this session — that's where the judgment
@@ -290,7 +290,7 @@ lives. Delegate:
 - **Input is local-pack-only.** OpenCode has no design tool to read a claude.ai design
   project from, so detection is the local linter; when it exits 1, ask for an export.
 - **Reproducer dispatch.** `design-handoff-reproducer` is one of this package's agents;
-  dispatch one per spec slice through the task tool, the whole batch before waiting on
+  dispatch one per spec slice through the subagent tool, the whole batch before waiting on
   any.
 - **The evaluator is a separate agent.** Phase 7's grader runs on OpenCode's built-in
   `general` agent, briefed only with the pack, the rubric and the captures.

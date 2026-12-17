@@ -191,12 +191,12 @@ run_h() {
     TMPDIR="$RUNTMP" bash "$H" --credentials "${RUN_CRED:-$CRED}" --evidence "$ev" "$@" >"$TT/h.out" 2>"$TT/h.err"
     rc=$?
     err="$(cat "$TT/h.err")"
-    local left; left="$(find "$RUNTMP" \( -name .credentials.json -o -name auth.json \) 2>/dev/null
-        grep -rlF -e "$TOKEN" ${CTOKEN:+-e "$CTOKEN"} ${KTOKEN:+-e "$KTOKEN"} ${OTOKEN:+-e "$OTOKEN"} "$RUNTMP" 2>/dev/null)"
+    local left; left="$(find "$RUNTMP" \( -name .credentials.json -o -name auth.json -o -name 'opencode.db*' \) 2>/dev/null
+        grep -rlF -e "$TOKEN" ${CTOKEN:+-e "$CTOKEN"} ${GTOKEN:+-e "$GTOKEN"} ${OTOKEN:+-e "$OTOKEN"} "$RUNTMP" 2>/dev/null)"
     if [ -z "$left" ]; then ok "no credentials copy remains after the run (rc=$rc)"
     else bad "a credentials copy survived the run" "$left"; fi
     if [ -d "$ev" ] && grep -rqF -e "$TOKEN" -e "$CRED" ${CTOKEN:+-e "$CTOKEN" -e "$CACCT" -e "$CCRED"} \
-            ${KTOKEN:+-e "$KTOKEN" -e "$KCRED"} ${OTOKEN:+-e "$OTOKEN" -e "$OCRED"} "$ev" 2>/dev/null; then
+            ${GTOKEN:+-e "$GTOKEN" -e "$GCRED"} ${OTOKEN:+-e "$OTOKEN" -e "$OCRED"} "$ev" 2>/dev/null; then
         bad "the evidence carries the credentials or their path"
     fi
 }
@@ -735,47 +735,73 @@ run_h "$TT/ev-chf" "${PL[@]}" --host codex --home-file .codex/auth.json="$TT/hom
 run_h "$TT/ev-chf2" "${PL[@]}" --host codex --home-file .codex/./auth.json="$TT/home-file.json" --watch "$WATCH" --exec "$TT/codex-cdocs"
 [ $rc -eq 2 ] && ok "codex: --home-file .codex/./auth.json cannot place it either" || bad "codex: a /./ path must not slip past the auth check (rc=$rc)" "$err"
 
-# --- 24. The cursor path. Cursor's login is $HOME/.config/cursor/auth.json; a plugin is a
-# dir under $HOME/.cursor/plugins/local/<id>; the session is `cursor-agent -p --trust
-# --force --output-format stream-json`. A skill counts when the transcript shows a successful
-# readToolCall of that skill's SKILL.md under the installed plugin dir.
-KTOKEN="fake-cursor-token-$$-$RANDOM"
-KCRED="$TT/secret/cursor-auth.json"
-printf '{"accessToken":"%s","refreshToken":"%s-refresh"}\n' "$KTOKEN" "$KTOKEN" > "$KCRED"
-KPLUG="$TT/cursor-plugin"
-mkdir -p "$KPLUG/.cursor-plugin"; printf '{"name":"planning"}\n' > "$KPLUG/.cursor-plugin/plugin.json"
+# --- 24b. The grok path. Grok's login is $GROK_HOME/auth.json, with GROK_HOME at
+# $HOME/.grok; a plugin goes in with `grok plugin install <dir> --trust`, which names it
+# after the folder, so the copy sits in a folder named for the id; the session is
+# `grok -p <prompt> --output-format stream-json --always-approve`. A skill counts when a
+# read of its SKILL.md under the install came back, or a tool call named for skills,
+# answered with a success, names <id>:<skill>.
+GTOKEN="fake-grok-token-$$-$RANDOM"
+GCRED="$TT/secret/grok-auth.json"
+printf '{"access_token":"%s","refresh_token":"%s-refresh"}\n' "$GTOKEN" "$GTOKEN" > "$GCRED"
+GPLUG="$TT/grok-build/planning"
+mkdir -p "$GPLUG/.grok-plugin"; printf '{"name":"planning"}\n' > "$GPLUG/.grok-plugin/plugin.json"
 for s in brainstorming planning-projects executing-plans; do
-    mkdir -p "$KPLUG/skills/$s"; printf -- '---\nname: %s\n---\nbody\n' "$s" > "$KPLUG/skills/$s/SKILL.md"
+    mkdir -p "$GPLUG/skills/$s"; printf -- '---\nname: %s\n---\nbody\n' "$s" > "$GPLUG/skills/$s/SKILL.md"
 done
-mkcursor() {  # $1 = mode: kdocs (the good run) kforeign (skills read from outside the plugin dir)
-    local f="$TT/cursor-$1"
+mkgrok() {  # $1 = mode: gdocs (the good run) gforeign (skills from outside the install) gerr (the skill tool fails) ginstall (the install names another plugin) gdaemon (leaves a background service behind) grefresh (rewrites the login copy, as a token refresh does) gwrongmodel (the review runs on another model than the session) gnosess (no session model file) gtwosess (two sessions on different models) gnoturn (the review's stop has no turn) gnoreview (no subagent ran)
+    local f="$TT/grok-$1"
     cat > "$f" <<'EOF'
 #!/usr/bin/env bash
 MODE=@MODE@; SEEN=@SEEN@
 case "${1:-}" in
-  --version) echo "2026.10.16-stub"; exit 0 ;;
+  --version) echo "grok 2.0.15-stub"; exit 0 ;;
+  plugin)
+    [ "${2:-}" = install ] && [ "${4:-}" = --trust ] || exit 3
+    printf '%s\n' "${GROK_HOME:-unset}" > "$SEEN/install-grok-home"
+    name="$(basename "$3")"; [ "$MODE" = ginstall ] && name=other
+    d="$GROK_HOME/installed-plugins/$name-0a1b2c3d"; mkdir -p "$d" && cp -R "$3/." "$d/" || exit 1
+    echo "Installed 1 plugin(s) from $3: $name"; exit 0 ;;
   -p)
     printf '%s\n' "$HOME" > "$SEEN/session-home"; printf '%s\n' "$PWD" > "$SEEN/session-cwd"
     printf '%s\n' "$@" > "$SEEN/session-args"; env > "$SEEN/session-env"
-    python3 -c 'import os,sys;print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$HOME/.config/cursor/auth.json" > "$SEEN/cred-mode" 2>&1
-    ls -A "$HOME/.cursor/plugins/local" > "$SEEN/local-ls" 2>&1
-    [ -f "$HOME/.cursor/plugins/local/planning/.cursor-plugin/plugin.json" ] && echo yes > "$SEEN/plugin-placed" || echo no > "$SEEN/plugin-placed"
-    printf '{"type":"system","subtype":"init","cwd":"%s"}\n' "$PWD"
-    base="$HOME/.cursor/plugins/local/planning/skills"
-    if [ "$MODE" = kforeign ]; then
+    python3 -c 'import os,sys;print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$GROK_HOME/auth.json" > "$SEEN/cred-mode" 2>&1
+    ls -A "$GROK_HOME/installed-plugins" > "$SEEN/installed-ls" 2>&1
+    if [ "$MODE" = gdaemon ]; then
+      # A child that leaves the session, as Grok's service can, carrying the tag in argv.
+      rm -f "$SEEN/daemon-alive"
+      setsid python3 -c 'import time; time.sleep(600)' "GROKDAEMON-$$" >/dev/null 2>&1 < /dev/null &
+      printf '%s\n' "GROKDAEMON-$$" > "$SEEN/daemon-tag"
+      for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "GROKDAEMON-$$" >/dev/null && break; sleep 0.2; done
+      pgrep -f "GROKDAEMON-$$" >/dev/null && echo yes > "$SEEN/daemon-alive" || echo no > "$SEEN/daemon-alive"
+    fi
+    [ "$MODE" = grefresh ] && printf '{"access_token":"refreshed-%s"}\n' "$$" > "$GROK_HOME/auth.json"
+    printf '{"type":"system","subtype":"init","cwd":"%s","session_id":"s1"}\n' "$PWD"
+    base="$GROK_HOME/installed-plugins/planning-0a1b2c3d/skills"
+    if [ "$MODE" = gforeign ]; then
       base="$HOME/.agents/skills"
       for s in brainstorming planning-projects executing-plans; do mkdir -p "$base/$s"; printf 'x\n' > "$base/$s/SKILL.md"; done
     fi
-    n=0
-    for s in brainstorming planning-projects executing-plans; do
-      n=$((n+1)); p="$base/$s/SKILL.md"
-      [ -f "$p" ] || continue
-      printf '{"type":"tool_call","subtype":"started","call_id":"c%s","tool_call":{"readToolCall":{"args":{"path":"%s"}}}}\n' "$n" "$p"
-      printf '{"type":"tool_call","subtype":"completed","call_id":"c%s","tool_call":{"readToolCall":{"args":{"path":"%s"},"result":{"success":{"path":"%s"}}}}}\n' "$n" "$p" "$p"
+    p="$base/brainstorming/SKILL.md"
+    printf '{"type":"tool_call","subtype":"completed","call_id":"c1","tool_call":{"readToolCall":{"args":{"path":"%s"},"result":{"success":{"path":"%s"}}}},"session_id":"s1"}\n' "$p" "$p"
+    res='{"success":"loaded"}'; [ "$MODE" = gerr ] && res='{"error":"Unknown skill"}'
+    for s in planning-projects executing-plans; do
+      if [ "$MODE" = gforeign ]; then a="{\\\"name\\\":\\\"other:$s\\\"}"; else a="{\\\"name\\\":\\\"planning:$s\\\"}"; fi
+      printf '{"type":"tool_call","subtype":"completed","call_id":"c-%s","tool_call":{"function":{"name":"skill","arguments":"%s","result":%s}},"session_id":"s1"}\n' "$s" "$a" "$res"
     done
-    mkdir -p "$PWD/docs/plans"; printf '# Light Plan: fix add\n' > "$PWD/docs/plans/2026-10-24-calc-plan.md"
+    # Grok's records of one review: the session's model file, the parent's usage.json with
+    # the child's turn, and the plugin's dispatch log holding the child's SubagentStop.
+    sd="$GROK_HOME/agent-host/sessions/p-1"; mkdir -p "$sd"
+    [ "$MODE" = gnosess ] || printf 'stub-model\n' > "$sd/grok-session-model"
+    if [ "$MODE" = gtwosess ]; then mkdir -p "$GROK_HOME/agent-host/sessions/p-2"; printf 'other-model\n' > "$GROK_HOME/agent-host/sessions/p-2/grok-session-model"; fi
+    cm=stub-model; [ "$MODE" = gwrongmodel ] && cm=default-model
+    ct="usage:c-9:104:0:1"; [ "$MODE" = gnoturn ] && ct="usage:c-8:104:0:1"
+    printf '{"turns":[{"turnId":"p-1-prompt","primaryModelId":"stub-model"},{"turnId":"%s","primaryModelId":"%s"}]}\n' "$ct" "$cm" > "$sd/usage.json"
+    mkdir -p "$PWD/.claude"
+    [ "$MODE" = gnoreview ] || printf '{"ts":"x","session_id":"c-9","event":"stop","agent_type":"planning:code-reviewer","agent_id":"c-9"}\n' >> "$PWD/.claude/dispatch-log.jsonl"
+    mkdir -p "$PWD/docs/plans"; printf '# Light Plan: fix add\n' > "$PWD/docs/plans/2026-12-16-calc-plan.md"
     printf 'def add(a, b):\n    return a + b\n' > calc.py
-    printf '{"type":"result","subtype":"success","is_error":false}\n'
+    printf '{"type":"result","subtype":"success","is_error":false,"session_id":"s1"}\n'
     exit 0 ;;
 esac
 exit 3
@@ -783,73 +809,171 @@ EOF
     sed -i.bak -e "s|@MODE@|$1|" -e "s|@SEEN@|$SEEN|" "$f" && rm -f "$f.bak"
     chmod +x "$f"
 }
-for m in kdocs kforeign; do mkcursor "$m"; done
-EV="$TT/ev-kdocs"
-RUN_CRED="$KCRED" run_h "$EV" --plugin "$KPLUG" planning --host cursor --watch "$WATCH" --model stub-model --exec "$TT/cursor-kdocs"
-[ $rc -eq 0 ] && ok "cursor: the docs stub exits 0" || bad "cursor: the docs stub must exit 0 (rc=$rc)" "$err $(aj "$EV" 'a')"
-[ "$(aj "$EV" 'a["records_under"]')" = docs ] && ok "cursor: records_under is docs" || bad "cursor: records_under must be docs" "$(aj "$EV" 'a')"
+for m in gdocs gforeign gerr ginstall gdaemon grefresh gwrongmodel gnosess gtwosess gnoturn gnoreview; do mkgrok "$m"; done
+EV="$TT/ev-gdocs"
+RUN_CRED="$GCRED" run_h "$EV" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --model stub-model --exec "$TT/grok-gdocs"
+[ $rc -eq 0 ] && ok "grok: the docs stub exits 0" || bad "grok: the docs stub must exit 0 (rc=$rc)" "$err $(aj "$EV" 'a')"
+[ "$(aj "$EV" 'a["records_under"]')" = docs ] && ok "grok: records_under is docs" || bad "grok: records_under must be docs" "$(aj "$EV" 'a')"
 [ "$(aj "$EV" 'a["skills_seen"]')" = "['planning:brainstorming', 'planning:planning-projects', 'planning:executing-plans']" ] \
-    && ok "cursor: skills_seen comes from the reads of the installed SKILL.md files" || bad "cursor: skills_seen is wrong" "$(aj "$EV" 'a')"
-case "$(aj "$EV" 'a["host_version"]')" in *2026.10.16-stub*) ok "cursor: host_version comes from cursor-agent --version" ;;
-    *) bad "cursor: host_version is wrong" "$(aj "$EV" 'a')" ;; esac
-[ "$(cat "$SEEN/cred-mode" 2>/dev/null)" = 0o600 ] && ok "cursor: the auth copy is mode 600 at \$HOME/.config/cursor/auth.json" \
-    || bad "cursor: the auth copy must be mode 600 at .config/cursor/auth.json" "$(cat "$SEEN/cred-mode" 2>/dev/null)"
-[ "$(cat "$SEEN/plugin-placed" 2>/dev/null)" = yes ] && [ "$(cat "$SEEN/local-ls" 2>/dev/null)" = planning ] \
-    && ok "cursor: --plugin <dir> planning is copied to \$HOME/.cursor/plugins/local/planning" \
-    || bad "cursor: the plugin must sit at .cursor/plugins/local/planning" "$(cat "$SEEN/local-ls" 2>/dev/null)"
-ARGS="$(cat "$SEEN/session-args" 2>/dev/null)"
-for want in -p --trust --force --output-format stream-json --model stub-model 'brainstorming skill' 'planning-projects skill' 'executing-plans skill'; do
-    grep -qF -- "$want" <<<"$ARGS" || bad "cursor: the session args lack '$want'" "$ARGS"
+    && ok "grok: skills_seen comes from the install's SKILL.md read and the skill tool's answered calls" \
+    || bad "grok: skills_seen is wrong" "$(aj "$EV" 'a')"
+[ "$(aj "$EV" 'a.get("models")')" = "{'sessions': ['stub-model'], 'subagents': [{'agent_type': 'planning:code-reviewer', 'model': 'stub-model'}], 'review': \"ran on stub-model, the session's model\"}" ] \
+    && ok "grok: models records the session's model and each subagent's, from Grok's usage.json and the dispatch log" \
+    || bad "grok: models must record the session's and the review's model" "$(aj "$EV" 'a')"
+RUN_CRED="$GCRED" run_h "$TT/ev-gwrong" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --model stub-model --exec "$TT/grok-gwrongmodel"
+[ $rc -eq 1 ] && grep -q 'planning:code-reviewer ran on default-model' <<<"$(aj "$TT/ev-gwrong" 'a.get("error")')" \
+    && ok "grok: a review that ran on another model than the session fails the run" \
+    || bad "grok: a review on another model must fail the run (rc=$rc)" "$(aj "$TT/ev-gwrong" 'a')"
+[ "$(aj "$EV" 'a["models"].get("review")')" = "ran on stub-model, the session's model" ] \
+    && ok "grok: models says the review ran on the session's model" \
+    || bad "grok: models must say where the review ran" "$(aj "$EV" 'a')"
+for m in gnosess:'no single session model' gtwosess:'no single session model' gnoturn:'planning:code-reviewer has no turn'; do
+    RUN_CRED="$GCRED" run_h "$TT/ev-${m%%:*}" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --model stub-model --exec "$TT/grok-${m%%:*}"
+    [ $rc -eq 1 ] && grep -q "${m#*:}" <<<"$(aj "$TT/ev-${m%%:*}" 'a.get("error")')" \
+        && ok "grok: ${m%%:*} fails the run, naming why (${m#*:})" \
+        || bad "grok: ${m%%:*} must fail the run with '${m#*:}' (rc=$rc)" "$(aj "$TT/ev-${m%%:*}" 'a')"
 done
-grep -q '^CLAUDE_CONFIG_DIR=' "$SEEN/session-env" 2>/dev/null && bad "cursor: the session must not get CLAUDE_CONFIG_DIR" \
-    || ok "cursor: the session gets no Claude config dir"
-grep -qF "$KTOKEN" "$SEEN/session-env" "$SEEN/session-args" 2>/dev/null && bad "cursor: the token reached the session's env or args" \
-    || ok "cursor: the token is in neither the session's env nor its args"
-[ -z "$(ls -A "$RUNTMP")" ] && ok "cursor: the throwaway root is removed" || bad "cursor: the throwaway root must be removed" "$(ls -A "$RUNTMP")"
-EV="$TT/ev-kforeign"
-RUN_CRED="$KCRED" run_h "$EV" --plugin "$KPLUG" planning --host cursor --watch "$WATCH" --exec "$TT/cursor-kforeign"
+RUN_CRED="$GCRED" run_h "$TT/ev-gnoreview" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --model stub-model --exec "$TT/grok-gnoreview"
+[ $rc -eq 0 ] && [ "$(aj "$TT/ev-gnoreview" 'a["models"].get("review")')" = "none ran" ] \
+    && ok "grok: a run with no review passes and says none ran" \
+    || bad "grok: a run with no review must say none ran (rc=$rc)" "$(aj "$TT/ev-gnoreview" 'a')"
+case "$(aj "$EV" 'a["host_version"]')" in *2.0.15-stub*) ok "grok: host_version comes from grok --version" ;;
+    *) bad "grok: host_version is wrong" "$(aj "$EV" 'a')" ;; esac
+[ "$(cat "$SEEN/cred-mode" 2>/dev/null)" = 0o600 ] && ok "grok: the auth copy is mode 600 at \$GROK_HOME/auth.json" \
+    || bad "grok: the auth copy must be mode 600 at \$GROK_HOME/auth.json" "$(cat "$SEEN/cred-mode" 2>/dev/null)"
+[ "$(cat "$SEEN/installed-ls" 2>/dev/null)" = planning-0a1b2c3d ] \
+    && ok "grok: --plugin <dir> planning is installed under the name planning" \
+    || bad "grok: the plugin must install as planning" "$(cat "$SEEN/installed-ls" 2>/dev/null)"
+SH="$(cat "$SEEN/session-home" 2>/dev/null)"
+grep -qx "GROK_HOME=$SH/.grok" "$SEEN/session-env" 2>/dev/null && ok "grok: GROK_HOME is \$HOME/.grok in the throwaway HOME" \
+    || bad "grok: GROK_HOME must be \$HOME/.grok" "$(grep GROK "$SEEN/session-env" 2>/dev/null)"
+ARGS="$(cat "$SEEN/session-args" 2>/dev/null)"
+for want in -p --output-format stream-json --always-approve -m stub-model 'brainstorming skill' 'planning-projects skill' 'executing-plans skill'; do
+    grep -qxF -- "$want" <<<"$ARGS" || grep -qF -- "$want" <<<"$ARGS" || bad "grok: the session args lack '$want'" "$ARGS"
+done
+grep -qx -- --yolo <<<"$ARGS" && bad "grok: the session must not run --yolo" || ok "grok: the session approves tools with --always-approve, not --yolo"
+grep -q '^CLAUDE_CONFIG_DIR=' "$SEEN/session-env" 2>/dev/null && bad "grok: the session must not get CLAUDE_CONFIG_DIR" \
+    || ok "grok: the session gets no Claude config dir"
+grep -qF "$GTOKEN" "$SEEN/session-env" "$SEEN/session-args" 2>/dev/null && bad "grok: the token reached the session's env or args" \
+    || ok "grok: the token is in neither the session's env nor its args"
+grep -qF "$GTOKEN" "$EV/transcript.jsonl" "$EV/host.log" 2>/dev/null && bad "grok: the evidence carries the token" || ok "grok: no token in the evidence"
+[ -z "$(ls -A "$RUNTMP")" ] && ok "grok: the throwaway root is removed" || bad "grok: the throwaway root must be removed" "$(ls -A "$RUNTMP")"
+EV="$TT/ev-gforeign"
+RUN_CRED="$GCRED" run_h "$EV" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --exec "$TT/grok-gforeign"
 [ $rc -eq 1 ] && [ "$(aj "$EV" 'a["skills_seen"]')" = "[]" ] \
-    && ok "cursor: a SKILL.md read from outside the installed plugin dir does not count" \
-    || bad "cursor: foreign skill reads must not count (rc=$rc)" "$(aj "$EV" 'a')"
-run_h "$TT/ev-khf" --plugin "$KPLUG" planning --host cursor --home-file .config/cursor/auth.json="$TT/home-file.json" --watch "$WATCH" --exec "$TT/cursor-kdocs"
-[ $rc -eq 2 ] && ok "cursor: --home-file cannot place the auth file" || bad "cursor: --home-file .config/cursor/auth.json must exit 2 (rc=$rc)" "$err"
-run_h "$TT/ev-kbadid" --plugin "$KPLUG" .. --host cursor --watch "$WATCH" --exec "$TT/cursor-kdocs"
-[ $rc -eq 2 ] && ok "cursor: a plugin id of '..' is refused" || bad "cursor: --plugin <dir> .. must exit 2 (rc=$rc)" "$err"
+    && ok "grok: a SKILL.md read outside the install, or a skill call naming a skill no install holds, does not count" \
+    || bad "grok: foreign skills must not count (rc=$rc)" "$(aj "$EV" 'a')"
+EV="$TT/ev-gerr"
+RUN_CRED="$GCRED" run_h "$EV" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --exec "$TT/grok-gerr"
+[ $rc -eq 1 ] && [ "$(aj "$EV" 'a["skills_seen"]')" = "['planning:brainstorming']" ] \
+    && ok "grok: a skill call answered with an error does not count, and fails the run" \
+    || bad "grok: a failed skill call must not count (rc=$rc)" "$(aj "$EV" 'a')"
+RUN_CRED="$GCRED" run_h "$TT/ev-ginstall" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --exec "$TT/grok-ginstall"
+[ $rc -eq 1 ] && grep -q 'plugin install planning failed' <<<"$(aj "$TT/ev-ginstall" 'a.get("error")')" \
+    && ok "grok: an install that names another plugin fails the run" \
+    || bad "grok: an install under another name must fail (rc=$rc)" "$(aj "$TT/ev-ginstall" 'a')"
+RUN_CRED="$GCRED" run_h "$TT/ev-gdaemon" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --exec "$TT/grok-gdaemon"
+tag="$(cat "$SEEN/daemon-tag" 2>/dev/null)"
+[ "$(cat "$SEEN/daemon-alive" 2>/dev/null)" = yes ] && ok "grok: the stub's background service was running during the session" \
+    || bad "grok: the stub's background service never ran, so the kill check below proves nothing" "$(cat "$SEEN/daemon-alive" 2>/dev/null)"
+if [ -n "$tag" ] && ! pgrep -f "$tag" >/dev/null 2>&1; then ok "grok: a background service left under the throwaway GROK_HOME is killed"
+else bad "grok: a background service under the throwaway GROK_HOME survived" "$tag $(pgrep -af "${tag:-none}")"; pkill -f "${tag:-GROKDAEMON-none}"; fi
+RUN_CRED="$GCRED" run_h "$TT/ev-grefresh" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --exec "$TT/grok-grefresh"
+grep -q 'login copy changed during the run' <<<"$err" \
+    && ok "grok: a login copy the session rewrote is reported, since a refresh there may retire the real login" \
+    || bad "grok: a rewritten login copy must be reported" "$err"
+RUN_CRED="$GCRED" run_h "$TT/ev-gquiet" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --exec "$TT/grok-gdocs"
+grep -q 'login copy changed' <<<"$err" && bad "grok: an untouched login copy must not be reported as changed" "$err" \
+    || ok "grok: an untouched login copy is not reported"
+run_h "$TT/ev-ghf" --plugin "$GPLUG" planning --host grok --home-file .grok/auth.json="$TT/home-file.json" --watch "$WATCH" --exec "$TT/grok-gdocs"
+[ $rc -eq 2 ] && ok "grok: --home-file cannot place the auth file" || bad "grok: --home-file .grok/auth.json must exit 2 (rc=$rc)" "$err"
+run_h "$TT/ev-gbadid" --plugin "$GPLUG" planning@staged-planning --host grok --watch "$WATCH" --exec "$TT/grok-gdocs"
+[ $rc -eq 2 ] && ok "grok: the plugin id is a bare name" || bad "grok: --plugin <dir> planning@example-market must exit 2 (rc=$rc)" "$err"
 
-# --- 25. The opencode path. OpenCode's login is $HOME/.local/share/opencode/auth.json; the
-# session is `opencode run -m <model>`, one prompt per skill, each naming its skill. Its
-# plugin install shape is not recorded yet, so --plugin exits 2 and these runs carry none.
-# `opencode run` can refuse a write and still exit 0: records_under is read
-# from disk, never from the exit code.
+# --- 25. The opencode path. OpenCode 2 keeps its login in its store's credential table, so
+# --credentials is a store and only the --model's provider's rows are copied, into the
+# throwaway HOME's own store once `opencode session list --standalone` has created it. The
+# session is `opencode run --standalone -m <model>`, one prompt per skill, each naming its
+# skill; the skills seen are read from the store's parts. `opencode run` can refuse a
+# write and still exit 0: records_under is read from disk, never from the exit code.
 OTOKEN="fake-opencode-token-$$-$RANDOM"
-OCRED="$TT/secret/opencode-auth.json"
-printf '{"openai":{"type":"oauth","access":"%s","refresh":"%s-refresh","expires":1}}\n' "$OTOKEN" "$OTOKEN" > "$OCRED"
+OCRED="$TT/secret/opencode.db"
+python3 - "$OCRED" "$OTOKEN" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("create table credential (id text primary key, integration_id text, label text not null, "
+            "value text not null, connector_id text, method_id text, active integer, "
+            "time_created integer not null, time_updated integer not null)")
+for cid, prov in (("cred_stub", "stub"), ("cred_other", "other")):
+    con.execute("insert into credential values (?, ?, 'OAuth', ?, null, null, 1, 1, 1)",
+                (cid, prov, json.dumps({"type": "oauth", "access": sys.argv[2] + "-" + prov,
+                                        "refresh": sys.argv[2] + "-refresh", "expires": 1})))
+con.commit()
+PY
+OCRED_NONE="$TT/secret/opencode-none.db"
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("create table credential (id text, integration_id text, label text, value text)"); c.commit()' "$OCRED_NONE"
 mkopencode() {  # $1 = mode: opre (a preamble, exit 0, no records) odocs (writes the plan) oforeign (skills served from outside the plugin copy) oerror (failed skill calls)
     local f="$TT/opencode-$1"
     cat > "$f" <<'EOF'
 #!/usr/bin/env bash
 MODE=@MODE@; SEEN=@SEEN@
+STORE="$HOME/.local/share/opencode/opencode.db"
+store() {  # the fake OpenCode 2 store, created as the real one is, then python on it
+    python3 - "$STORE" "$@" <<'PY'
+import json, os, sqlite3, sys
+store, what = sys.argv[1], sys.argv[2]
+os.makedirs(os.path.dirname(store), exist_ok=True)
+con = sqlite3.connect(store)
+con.executescript("""
+create table if not exists credential (id text primary key, integration_id text, label text not null,
+    value text not null, connector_id text, method_id text, active integer,
+    time_created integer not null, time_updated integer not null);
+create table if not exists session_v2 (id text primary key, parent_id text, directory text,
+    time_created integer, time_updated integer);
+create table if not exists session_part (message_id text, session_id text, ordinal integer, type text,
+    call_id text, time_created integer, time_updated integer, data text);
+""")
+if what == "providers":
+    print(json.dumps(sorted(r[0] for r in con.execute("select integration_id from credential"))))
+elif what == "part":
+    cwd, fresh, part = os.path.realpath(os.getcwd()), sys.argv[3] == "new", json.loads(sys.argv[4])
+    row = None if fresh else con.execute("select id from session_v2 order by rowid desc limit 1").fetchone()
+    sid = row[0] if row else "ses_%d" % (con.execute("select count(*) from session_v2").fetchone()[0] + 1)
+    if not row:
+        con.execute("insert into session_v2 values (?, null, ?, 1, 1)", (sid, cwd))
+    n = con.execute("select count(*) from session_part").fetchone()[0]
+    con.execute("insert into session_part values (?, ?, 0, ?, 'c', ?, ?, ?)",
+                ("msg_%d" % n, sid, part["type"], n, n, json.dumps(part)))
+con.commit()
+PY
+}
 case "${1:-}" in
-  --version) echo "1.19.3-stub"; exit 0 ;;
+  --version) echo "2.5.1-stub"; exit 0 ;;
+  session) [ "${2:-}" = list ] && [ "${3:-}" = --standalone ] || exit 3; store init; echo '[]'; exit 0 ;;
   run)
+    case " $* " in *" --standalone "*) ;; *) echo "the managed port is in use" >&2; exit 4 ;; esac
     n=$(( $(cat "$SEEN/steps" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$SEEN/steps"
     printf '%s\n' "$HOME" > "$SEEN/session-home"; printf '%s\n' "$PWD" > "$SEEN/session-cwd"
     printf '%s\n' "$@" > "$SEEN/session-args-$n"; env > "$SEEN/session-env"
-    python3 -c 'import os,sys;print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$HOME/.local/share/opencode/auth.json" > "$SEEN/cred-mode" 2>&1
+    python3 -c 'import os,sys;print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$STORE" > "$SEEN/cred-mode" 2>&1
+    store providers > "$SEEN/providers"
+    grep -q '"stub"' "$SEEN/providers" || { echo "no credentials for stub" >&2; exit 1; }
     cp "$HOME/.config/opencode/opencode.json" "$SEEN/oc-config" 2>/dev/null || echo none > "$SEEN/oc-config"
     ( cd "$HOME" && find .local/share/opencode-plugins .config/opencode/commands -type f 2>/dev/null | sort ) > "$SEEN/oc-files"
-    printf '{"type":"text","part":{"type":"text","text":"I need access to a directory outside the workspace."}}\n'
+    fresh=new; case " $* " in *" --continue "*) fresh=continue ;; esac
+    store part "$fresh" '{"type":"text","text":"I need access to a directory outside the workspace."}'
     sk=brainstorming; [ "$n" = 2 ] && sk=planning-projects; [ "$n" = 3 ] && sk=executing-plans
     dir="$HOME/.local/share/opencode-plugins/planning/skills/$sk"; st=completed
     [ "$MODE" = oforeign ] && { dir="$HOME/.agents/skills/$sk"; mkdir -p "$dir"; printf 'x\n' > "$dir/SKILL.md"; }
     [ "$MODE" = oerror ] && st=error
     if [ "$MODE" != opre ]; then
-      printf '{"type":"tool_use","part":{"type":"tool","tool":"skill","state":{"status":"%s","input":{"name":"%s"},"metadata":{"name":"%s","dir":"%s"}}}}\n' "$st" "$sk" "$sk" "$dir"
+      store part continue "$(printf '{"type":"tool","name":"skill","state":{"status":"%s","input":{"id":"%s"},"metadata":{"name":"%s","directory":"%s"}}}' "$st" "$sk" "$sk" "$dir")"
     fi
     if [ "$MODE" != opre ] && [ "$n" = 2 ]; then
       mkdir -p "$PWD/docs/plans"; printf '# Light Plan: fix add\n' > "$PWD/docs/plans/2026-10-24-calc-plan.md"
     fi
     [ "$MODE" != opre ] && [ "$n" = 3 ] && printf 'def add(a, b):\n    return a + b\n' > calc.py
+    printf '{"type":"text","text":"done"}\n'
     exit 0 ;;
 esac
 exit 3
@@ -861,14 +985,15 @@ for m in opre odocs oforeign oerror; do mkopencode "$m"; done
 RUN_CRED="$OCRED" run_h "$TT/ev-onomodel" --host opencode --watch "$WATCH" --exec "$TT/opencode-opre"
 [ $rc -eq 2 ] && grep -q -- '--model' <<<"$err" && ok "opencode: a run without --model exits 2" \
     || bad "opencode: no --model must exit 2 naming --model (rc=$rc)" "$err"
-# Two fixtures in the recorded install shape: a package (package.json with a main module),
-# loaded by local path, and a skills-only plugin dir, whose skills/ joins skills.paths.
+# Two fixtures in the recorded install shape: a package (package.json exporting `.`),
+# named by its directory in `plugins`, and a skills-only plugin dir, whose skills/ joins
+# skills.paths.
 OCPKG="$TT/ocpkg"; OCDIR="$TT/ocdir"
 mkdir -p "$OCPKG/src" "$OCPKG/skills/x" "$OCDIR/skills/y" "$OCDIR/commands"
 for s in brainstorming planning-projects executing-plans; do
     mkdir -p "$OCPKG/skills/$s"; printf -- '---\nname: %s\n---\nbody\n' "$s" > "$OCPKG/skills/$s/SKILL.md"
 done
-printf '{"name": "stub-pkg", "main": "./src/index.ts"}\n' > "$OCPKG/package.json"
+printf '{"name": "stub-pkg", "exports": {".": "./src/index.ts"}}\n' > "$OCPKG/package.json"
 printf 'export default {};\n' > "$OCPKG/src/index.ts"
 printf -- '---\nname: x\n---\n' > "$OCPKG/skills/x/SKILL.md"
 printf -- '---\nname: y\n---\n' > "$OCDIR/skills/y/SKILL.md"
@@ -877,15 +1002,24 @@ OPL=(--plugin "$OCPKG" planning)
 RUN_CRED="$OCRED" run_h "$TT/ev-onoplugin" --host opencode --model stub/model --watch "$WATCH" --exec "$TT/opencode-opre"
 [ $rc -eq 2 ] && grep -q -- '--plugin' <<<"$err" && ok "opencode: a run with no --plugin exits 2" \
     || bad "opencode: a run with no --plugin must exit 2 (rc=$rc)" "$err"
+RUN_CRED="$OCRED" run_h "$TT/ev-onoprov" --host opencode --model model "${OPL[@]}" --watch "$WATCH" --exec "$TT/opencode-opre"
+[ $rc -eq 2 ] && grep -q -- '<provider>/<model>' <<<"$err" && ok "opencode: a --model with no provider exits 2" \
+    || bad "opencode: --model without a provider must exit 2 (rc=$rc)" "$err"
+RUN_CRED="$OCRED_NONE" run_h "$TT/ev-onologin" --host opencode --model stub/model "${OPL[@]}" --watch "$WATCH" --exec "$TT/opencode-opre"
+[ $rc -eq 2 ] && grep -q -- 'no login for provider stub' <<<"$err" && ok "opencode: a store with no login for the model's provider exits 2" \
+    || bad "opencode: a store with no login for the provider must exit 2 (rc=$rc)" "$err"
+RUN_CRED="$TT/home-file.json" run_h "$TT/ev-ojson" --host opencode --model stub/model "${OPL[@]}" --watch "$WATCH" --exec "$TT/opencode-opre"
+[ $rc -eq 2 ] && grep -q -- 'not an OpenCode 2 store' <<<"$err" && ok "opencode: a login file that is no OpenCode 2 store exits 2" \
+    || bad "opencode: a non-store --credentials must exit 2 (rc=$rc)" "$err"
 rm -f "$SEEN/oc-config"
 RUN_CRED="$OCRED" run_h "$TT/ev-oplugin" --host opencode --model stub/model "${OPL[@]}" --plugin "$OCDIR" vault-y --watch "$WATCH" --exec "$TT/opencode-opre"
 SH="$(cat "$SEEN/session-home" 2>/dev/null)"
-python3 - "$SEEN/oc-config" "$SH" <<'PY' && ok "opencode: a package loads by local path and a plugin dir joins skills.paths, both from copies in the HOME" \
+python3 - "$SEEN/oc-config" "$SH" <<'PY' && ok "opencode: a package is named by its directory in plugins and a plugin dir joins skills.paths, both from copies in the HOME" \
     || bad "opencode: opencode.json is not in the recorded install shape" "$(cat "$SEEN/oc-config" 2>/dev/null)"
 import json, sys
 conf, home = json.load(open(sys.argv[1])), sys.argv[2]
 root = home + "/.local/share/opencode-plugins/"
-assert conf["plugin"] == [root + "planning/src/index.ts"], conf
+assert conf["plugins"] == [root + "planning"] and "plugin" not in conf, conf
 assert conf["skills"]["paths"] == [root + "vault-y/skills"], conf
 PY
 grep -qx '.local/share/opencode-plugins/vault-y/skills/y/SKILL.md' "$SEEN/oc-files" \
@@ -900,10 +1034,12 @@ RUN_CRED="$OCRED" run_h "$EV" --host opencode --model stub/model "${OPL[@]}" --w
 [ "$(aj "$EV" 'a["exit"]')" = 0 ] && ok "opencode: asserts.json records the session's exit 0" || bad "opencode: exit must be 0" "$(aj "$EV" 'a')"
 [ $rc -ne 0 ] && ok "opencode: the harness exits non-zero despite the session's exit 0 (rc=$rc)" \
     || bad "opencode: the harness must not trust the session's exit code" "$(cat "$TT/h.out")"
-case "$(aj "$EV" 'a["host_version"]')" in *1.19.3-stub*) ok "opencode: host_version comes from opencode --version" ;;
+case "$(aj "$EV" 'a["host_version"]')" in *2.5.1-stub*) ok "opencode: host_version comes from opencode --version" ;;
     *) bad "opencode: host_version is wrong" "$(aj "$EV" 'a')" ;; esac
-[ "$(cat "$SEEN/cred-mode" 2>/dev/null)" = 0o600 ] && ok "opencode: the auth copy is mode 600 at \$HOME/.local/share/opencode/auth.json" \
-    || bad "opencode: the auth copy must be mode 600 at .local/share/opencode/auth.json" "$(cat "$SEEN/cred-mode" 2>/dev/null)"
+[ "$(cat "$SEEN/cred-mode" 2>/dev/null)" = 0o600 ] && ok "opencode: the store holding the login copy is mode 600 at \$HOME/.local/share/opencode/opencode.db" \
+    || bad "opencode: the store must be mode 600 at .local/share/opencode/opencode.db" "$(cat "$SEEN/cred-mode" 2>/dev/null)"
+[ "$(cat "$SEEN/providers" 2>/dev/null)" = '["stub"]' ] && ok "opencode: only the model's provider's login reaches the throwaway store" \
+    || bad "opencode: the throwaway store must hold the stub provider's login only" "$(cat "$SEEN/providers" 2>/dev/null)"
 EV="$TT/ev-odocs"
 RUN_CRED="$OCRED" run_h "$EV" --host opencode --model stub/model "${OPL[@]}" --watch "$WATCH" --exec "$TT/opencode-odocs"
 [ "$(cat "$SEEN/steps" 2>/dev/null)" = 3 ] && ok "opencode: the flow is three opencode run prompts" \
@@ -911,16 +1047,16 @@ RUN_CRED="$OCRED" run_h "$EV" --host opencode --model stub/model "${OPL[@]}" --w
 for n in 1 2 3; do
     A="$(cat "$SEEN/session-args-$n" 2>/dev/null)"
     sk=brainstorming; [ $n = 2 ] && sk=planning-projects; [ $n = 3 ] && sk=executing-plans
-    for want in run -m stub/model "$sk skill"; do
+    for want in run --standalone -m stub/model "$sk skill"; do
         grep -qF -- "$want" <<<"$A" || bad "opencode: prompt $n lacks '$want'" "$A"
     done
     [ $n = 1 ] || grep -qx -- --continue <<<"$A" || bad "opencode: prompt $n must continue the session" "$A"
 done
-ok "opencode: each prompt names its own skill and the later ones continue the session"
+ok "opencode: each prompt names its own skill, runs standalone, and the later ones continue the session"
 [ "$(aj "$EV" 'a["records_under"]')" = docs ] && ok "opencode: a plan on disk reads records_under docs" \
     || bad "opencode: records_under must be docs when the plan is on disk" "$(aj "$EV" 'a')"
 [ "$(aj "$EV" 'a["skills_seen"]')" = "['planning:brainstorming', 'planning:planning-projects', 'planning:executing-plans']" ] \
-    && ok "opencode: skills_seen comes from the completed skill calls served from the installed copy" || bad "opencode: skills_seen is wrong" "$(aj "$EV" 'a')"
+    && ok "opencode: skills_seen comes from the store's completed skill parts served from the installed copy" || bad "opencode: skills_seen is wrong" "$(aj "$EV" 'a')"
 [ $rc -eq 0 ] && ok "opencode: the docs stub passes once its skills are seen" || bad "opencode: the docs stub must exit 0 (rc=$rc)" "$(cat "$TT/h.out") $(aj "$EV" 'a')"
 for m in oforeign oerror; do
     EV="$TT/ev-$m"
@@ -929,9 +1065,11 @@ for m in oforeign oerror; do
         && ok "opencode: a skill call that failed or was served from outside the plugin copy does not count ($m)" \
         || bad "opencode: skills_seen must be empty and the run must fail ($m, rc=$rc)" "$(aj "$EV" 'a')"
 done
-run_h "$TT/ev-ohf" --host opencode --model stub/model "${OPL[@]}" --home-file .local/share/opencode/auth.json="$TT/home-file.json" --watch "$WATCH" --exec "$TT/opencode-opre"
-[ $rc -eq 2 ] && ok "opencode: --home-file cannot place the auth file" || bad "opencode: --home-file onto the auth path must exit 2 (rc=$rc)" "$err"
-[ -z "$(ls -A "$RUNTMP")" ] && ok "cursor/opencode: no run leaves anything under the temp root" || bad "runs left files under the temp root" "$(ls -A "$RUNTMP")"
+for hf in .local/share/opencode/auth.json .local/share/opencode/opencode.db; do
+    RUN_CRED="$OCRED" run_h "$TT/ev-ohf" --host opencode --model stub/model "${OPL[@]}" --home-file "$hf=$TT/home-file.json" --watch "$WATCH" --exec "$TT/opencode-opre"
+    [ $rc -eq 2 ] && ok "opencode: --home-file cannot place $hf" || bad "opencode: --home-file onto $hf must exit 2 (rc=$rc)" "$err"
+done
+[ -z "$(ls -A "$RUNTMP")" ] && ok "grok/opencode: no run leaves anything under the temp root" || bad "runs left files under the temp root" "$(ls -A "$RUNTMP")"
 
 echo
 echo "passed: $pass   failed: $fail"

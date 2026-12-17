@@ -45,7 +45,7 @@ package, and a new file reaches it before it is committed. Two things are
 refused rather than skipped, because skipping them would ship a package
 missing a file with nothing saying so:
   - a source file that .gitignore matches (a user's global gitignore may
-    ignore names such as CLAUDE.md, AGENTS.md, .cursor/ or plans/, and a
+    ignore names such as CLAUDE.md, AGENTS.md, .grok/ or plans/, and a
     host layer may legitimately ship any of them)
   - a symlink, which the copy would flatten or drop
 
@@ -110,7 +110,8 @@ MANIFEST_RE = re.compile(r"^\.[a-z0-9-]+-plugin/plugin\.json$")
 MARKETPLACES = {"claude": os.path.join(".claude-plugin", "marketplace.json")}
 # A marketplace whose entries carry no version: the build only checks that one entry
 # names the host's output, so a moved output cannot leave the entry pointing elsewhere.
-ENTRY_MARKETPLACES = {"codex": os.path.join(".agents", "plugins", "marketplace.json")}
+ENTRY_MARKETPLACES = {"codex": os.path.join(".agents", "plugins", "marketplace.json"),
+                      "grok": os.path.join(".grok-plugin", "marketplace.json")}
 # The identity host ships core/ + add/ as written. Every other host leaves out the
 # test trees, which run only from the sources.
 IDENTITY_HOST = "claude"
@@ -554,10 +555,12 @@ def marketplace_targets(doc, host):
 
 
 def entry_source(entry):
-    """A marketplace entry's local source path: a string, or {"source": "local", "path"}."""
+    """A marketplace entry's local source path: a string, {"source": "local", "path"} (Codex)
+    or {"type": "local", "path"} (Grok)."""
     src = entry.get("source", "")
     if isinstance(src, dict):
-        src = src.get("path", "") if src.get("source") == "local" else ""
+        local = src.get("source") == "local" or src.get("type") == "local"
+        src = src.get("path", "") if local else ""
     return str(src).removeprefix("./").rstrip("/")
 
 

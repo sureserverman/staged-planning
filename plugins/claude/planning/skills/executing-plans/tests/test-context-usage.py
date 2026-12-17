@@ -463,7 +463,23 @@ try:
     check(j.get("disjoint") is False,
           f"--next-stage defaults to the last green stage + 1 ({j.get('disjoint')})")
     rc, j = verdict_for("dwnone.jsonl", low)
-    check(j.get("disjoint") is None, "no --plan -> disjoint null")
+    check(j.get("disjoint") is None, "no --plan and no run state -> disjoint null")
+    # The trunk runs the script with no arguments after a gate commit: the plan comes from
+    # the run state, found at or above the working directory as the bar finds it.
+    run_root = pathlib.Path(tmp) / "run-root"
+    (run_root / ".claude").mkdir(parents=True)
+    (run_root / ".claude" / "plan-progress.json").write_text(json.dumps({"plan": PLAN}))
+    (run_root / "sub").mkdir()
+    rc, j, err = run_json(["--transcript", str(rows_transcript(tmp, "dwstate.jsonl", low)), *W,
+                           "--next-stage", "3"], home, run_root / "sub")
+    check((j or {}).get("disjoint") is True and (j or {}).get("verdict") == "handoff",
+          f"no --plan: the run state's plan decides dead weight ({(j or {}).get('disjoint')}, "
+          f"{(j or {}).get('reason')})")
+    (run_root / ".claude" / "plan-progress.json").write_text("{ not json")
+    rc, j, err = run_json(["--transcript", str(rows_transcript(tmp, "dwstate2.jsonl", low)), *W],
+                          home, run_root)
+    check(rc == 0 and (j or {}).get("disjoint") is None,
+          f"an unreadable run state -> disjoint null, exit 0 (rc={rc})")
     bad = pathlib.Path(tmp) / "badplan.md"
     bad.write_bytes(b"## Stage 1: Bad\n- **Scope:** foo\xff.py\n## Stage 2: Next\n"
                     b"- **Scope:** `docs/x.md`\n")

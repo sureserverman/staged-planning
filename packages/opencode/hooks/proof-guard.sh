@@ -22,7 +22,7 @@
 # or an interrupted run's journal is left (its break may still be in the tree), because
 # `git commit -a` would carry the break. Only this plugin's prove-claim takes that lock or
 # writes that journal, so a user who never runs it never meets the rule. The check is
-# plan_continue_classify.live_proof_break, shared with Cursor's gate and the git ref hook.
+# plan_continue_classify.live_proof_break, shared with the git ref hook.
 # It parses no commands beyond those text rules: a command parser is one more
 # place for a hole (a quoted `;` is enough), and the ref hook does not need this guard to read a
 # commit. It is a rail against an agent switching the gate off, not a sandbox:
@@ -34,8 +34,9 @@
 # IT FAILS OPEN on its own errors: a payload it cannot read, a git it cannot run.
 #
 # IT STEPS ASIDE UNDER CURSOR. cursor-agent runs a Claude Code plugin's hooks too, and
-# its payload carries a top-level `cursor_version` key. The Cursor build of this plugin
-# has its own commit gate, so a payload with that key gets no decision from this one.
+# its payload carries a top-level `cursor_version` key. This plugin no longer ships a
+# Cursor build (it ended at 3.1.1), so no Cursor gate decides either: a payload with that
+# key still gets no decision from this one, which was written for Claude Code's payload.
 set -uo pipefail
 PAYLOAD="$(cat)"
 # Every deny rule needs one of these strings in the command; without one, no

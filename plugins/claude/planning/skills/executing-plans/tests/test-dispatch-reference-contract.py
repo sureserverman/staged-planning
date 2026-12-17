@@ -32,7 +32,7 @@ TRUNK = os.path.join(SKILL_DIR, "SKILL.md")
 REF = os.path.join(SKILL_DIR, "references", "dispatch.md")
 OLD_SKILL = os.path.join(os.path.dirname(SKILL_DIR), "dispatching-" + "parallel-agents")
 MAX_REF_BYTES = 12000
-# Three hosts ship a whole-file fork of the reference; the host-neutral part of the
+# Two hosts ship a whole-file fork of the reference; the host-neutral part of the
 # contract binds each. Host facts (how the host spawns, its trailer wording, its notes)
 # cost up to 1500 B more. Absent from a built copy of this test.
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
@@ -57,7 +57,7 @@ def trunk_ceiling():
                 return int(parts[1]), None
     return 0, f"no entry for {TRUNK_KEY} in scripts/trunk-budget.txt"
 FORKS = [os.path.join(REPO, "hosts", h, "overrides", "skills", "executing-plans",
-                      "references", "dispatch.md") for h in ("codex", "cursor", "opencode")]
+                      "references", "dispatch.md") for h in ("codex", "opencode")]
 MAX_FORK_BYTES = MAX_REF_BYTES + 1500
 
 FAILED = []
@@ -148,10 +148,8 @@ def _check_reference(path, max_bytes, fork):
     m = re.search(r"```\n(You are a sub-agent executing Task.*?)\n```", text, re.S)
     check("brief template is one fenced block", m is not None, "no template fence found")
     tpl = m.group(1) if m else ""
-    # Every fork names its own agent in the trailer line; Cursor alone proves at the gate,
-    # not in the task, so its brief has no proof step.
-    host_worded = ("trailer line",) + (("prove-claim step", "git add proof/")
-                                       if fork == "cursor" else ())
+    # Every fork names its own agent in the trailer line.
+    host_worded = ("trailer line",)
     check("template: an Executor: dispatched trailer line",
           has(tpl, r"`Executor: dispatched — "), "no dispatched trailer in the template")
     for name, pat in [

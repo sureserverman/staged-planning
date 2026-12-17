@@ -36,7 +36,7 @@ gate and surfaces only at the master close-out — the most expensive place to f
    natural context-reset boundary (the trunk's Context resets at stage boundaries, scaled
    up): after the `"Sub-plan N green"` commit (item 3), run
    `python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py --sub-plan-boundary`
-   from the repo root in the next `bash` tool call. `handoff` → write the `RESUME HERE` block
+   from the repo root in the next `shell` tool call. `handoff` → write the `RESUME HERE` block
    under the register entry (session-handoff.md § On `handoff`) and stop, naming the master
    path for the fresh session — on OpenCode there is no handoff id or envelope to write: the
    supervised handoff is not carried, so the block and the master are the whole handoff;

@@ -254,73 +254,19 @@ hosts/codex/overrides/skills/architecting-projects/SKILL.md 13632
 # Lowered 69037 -> 67854 (3.0.0): as core/skills/executing-plans/SKILL.md; the reviewer-installed check stays at Preflight without the probe.
 hosts/codex/overrides/skills/executing-plans/SKILL.md 67850    # 2026-12-11: the footer bar is an opt-in (Stage 4 gate round 1)
 
-# Cursor and OpenCode overrides: whole-file host versions of core trunks, shipped in
-# those builds. Each ceiling is the trunk's measured size; the same ratchet applies.
-# The Cursor executing-plans trunk names its status-line skill /plan-statusline,
-# because Cursor ships a built-in statusline.
-# Raised 16336 -> 16651 (1.2.0): as core/skills/applying-design-handoff/SKILL.md.
-# Lowered 16651 -> 16016 (2.0.0): its Sources section moved to docs/sources.md.
-# Lowered 16016 -> 15925 (2.0.0): its pointers name executing-plans' dispatch reference and routing table.
-# Lowered 15925 -> 15924 (2.2.0): a `(judgment)` fidelity check funds the evaluator at `standard` and `high`; `light` funds none.
-# Raised 15924 -> 16316 (2.5.0): as core/skills/applying-design-handoff/SKILL.md.
-hosts/cursor/overrides/skills/applying-design-handoff/SKILL.md 16316
-# Raised 12304 -> 12558 (1.2.0): as core/skills/architecting-projects/SKILL.md.
-# Raised 12558 -> 12586 (2.0.0): as core/skills/architecting-projects/SKILL.md.
-hosts/cursor/overrides/skills/architecting-projects/SKILL.md 12586
-# Raised 13907 -> 14201 (1.2.0): as core/skills/brainstorming/SKILL.md.
-# Lowered 14201 -> 5502 (2.0.0): brainstorming keeps its gate and loses its ceremony (5W1H, per-section checks, red flags, pre-mortem, Sources).
-# Raised 5502 -> 5824 (2.0.0): as core/skills/brainstorming/SKILL.md.
-hosts/cursor/overrides/skills/brainstorming/SKILL.md 5824
-# Lowered 66986 -> 66984 (1.0.5): the fix-scope bullet points at test-scope-tiers § Outside a plan, and proven trees.
-# Raised 66984 -> 68095 (1.1.0): as core/skills/executing-plans/SKILL.md.
-# Raised 68095 -> 68690 (1.1.1): as core/skills/executing-plans/SKILL.md, and its tick rule: a plan entry is the owner's answer only when match lists it.
-# Raised 68690 -> 68979 (1.2.0): as core/skills/executing-plans/SKILL.md.
-# Raised 68979 -> 69002 (1.2.0): as core/skills/executing-plans/SKILL.md.
-# Raised 69002 -> 69132 (1.2.0): as core/skills/executing-plans/SKILL.md.
-# Raised 69132 -> 69309 (1.2.0): as core/skills/executing-plans/SKILL.md.
-# Lowered 69309 -> 69159 (2.0.0): its Sources section and reference-map row moved to docs/sources.md.
-# Lowered 69159 -> 69127 (2.0.0): the trunk dispatches per `references/dispatch.md`; the dispatching skill is folded into executing-plans.
-# Lowered 69114 -> 69100 (2.2.0): one demo per plan: the gate evaluator runs at the plan's last gate (and at a `(judgment)` gate), an Outcome it cannot show is a residual, and no close-out evaluator.
-# Lowered 69100 -> 69095 (2.2.0): the Cursor ref hook reads `demo.md` at the last stage only.
-# Raised 69095 -> 70266 (2.3.0): as core/skills/executing-plans/SKILL.md; its prove-claim call is the claim-verifier's, per claim.
-# Raised 70266 -> 70306 (2.3.0): as core/skills/executing-plans/SKILL.md.
-# Raised 70306 -> 71005 (2.4.0): as core/skills/executing-plans/SKILL.md.
-# Raised 71005 -> 71170 (2.4.0): as core/skills/executing-plans/SKILL.md.
-# Raised 71170 -> 71274 (2.5.0): as core/skills/executing-plans/SKILL.md.
-# Raised 71274 -> 71375 (2.5.0): as core/skills/executing-plans/SKILL.md.
-# Raised 71375 -> 71535 (2.5.0): as core/skills/executing-plans/SKILL.md.
-# Raised 71535 -> 71863 (2.6.0): as core/skills/executing-plans/SKILL.md.
-# Raised 71863 -> 72070 (2.7.0): as core/skills/executing-plans/SKILL.md.
-# Raised 72070 -> 72140 (2.7.0): as core/skills/executing-plans/SKILL.md.
-# Lowered 72140 -> 71208 (3.0.0): as core/skills/executing-plans/SKILL.md.
-hosts/cursor/overrides/skills/executing-plans/SKILL.md 71208
-hosts/cursor/overrides/skills/honest-gates/SKILL.md 15437
-# Lowered 39953 -> 39952 (1.0.3): "nine" Light items became "ten", as core.
-# Lowered 39952 -> 39944 (1.0.5): the Light list grew to eleven items; its pointer line was tightened.
-# Raised 39944 -> 41111 (1.1.0): § Ask execution's questions now and its reference-map row, as core.
-# Lowered 41111 -> 41012 (1.2.0): as core/skills/planning-projects/SKILL.md.
-# Lowered 41012 -> 39995 (2.0.0): Phase -1 states its rule in one paragraph.
-# Lowered 39995 -> 39985 (2.0.0): its pointers name executing-plans' dispatch reference and routing table.
-# Raised 39977 -> 40194 (2.3.0): Phase -1's smallest-option rule, as core.
-# Raised 40194 -> 40334 (2.3.0): Phase 2's Outcomes rule, as core.
-# Raised 40334 -> 40680 (2.4.0): the checklist's sixth item (--authoring) and the dry-run.md map row, as core.
-# Raised 40680 -> 40822 (2.4.0): Phase 2's needs: note, as core.
-# Raised 40822 -> 40953 (2.7.0): as core/skills/planning-projects/SKILL.md.
-# Lowered 40953 -> 40807 (3.0.0): as core/skills/planning-projects/SKILL.md.
-hosts/cursor/overrides/skills/planning-projects/SKILL.md 40807
-# Lowered 14437 -> 14275 (1.2.0): as core/skills/project-maturity/SKILL.md.
-# Raised 14275 -> 14377 (1.2.0): as core/skills/project-maturity/SKILL.md.
-# Raised 14377 -> 14569 (2.7.0): as core/skills/project-maturity/SKILL.md.
-hosts/cursor/overrides/skills/project-maturity/SKILL.md 14569
+# OpenCode overrides: whole-file host versions of core trunks, shipped in that build.
+# Each ceiling is the trunk's measured size; the same ratchet applies.
 # Raised 17317 -> 17632 (1.2.0): as core/skills/applying-design-handoff/SKILL.md.
 # Lowered 17632 -> 16997 (2.0.0): its Sources section moved to docs/sources.md.
 # Lowered 16997 -> 16894 (2.0.0): its pointers name executing-plans' dispatch reference and routing table.
 # Lowered 16894 -> 16893 (2.2.0): a `(judgment)` fidelity check funds the evaluator at `standard` and `high`; `light` funds none.
 # Raised 16893 -> 17285 (2.5.0): as core/skills/applying-design-handoff/SKILL.md.
-hosts/opencode/overrides/skills/applying-design-handoff/SKILL.md 17285
+# Raised 17285 -> 17305 (4.0.0): OpenCode 2 renamed the `task` tool and permission to `subagent` and `bash` to `shell`; no new rule.
+hosts/opencode/overrides/skills/applying-design-handoff/SKILL.md 17305
 # Raised 13210 -> 13464 (1.2.0): as core/skills/architecting-projects/SKILL.md.
 # Raised 13464 -> 13492 (2.0.0): as core/skills/architecting-projects/SKILL.md.
-hosts/opencode/overrides/skills/architecting-projects/SKILL.md 13492
+# Raised 13492 -> 13500 (4.0.0): OpenCode 2 renamed the `task` tool and permission to `subagent` and `bash` to `shell`; no new rule.
+hosts/opencode/overrides/skills/architecting-projects/SKILL.md 13500
 # Lowered 61122 -> 61120 (1.0.5): the fix-scope bullet points at test-scope-tiers § Outside a plan, and proven trees.
 # Raised 61120 -> 62231 (1.1.0): as core/skills/executing-plans/SKILL.md.
 # Raised 62231 -> 62747 (1.1.1): as core/skills/executing-plans/SKILL.md.
@@ -345,4 +291,6 @@ hosts/opencode/overrides/skills/architecting-projects/SKILL.md 13492
 # Raised 66226 -> 66296 (2.7.0): as core/skills/executing-plans/SKILL.md.
 # Lowered 66296 -> 65154 (3.0.0): as core/skills/executing-plans/SKILL.md; the `task`-permission note stays, about any dispatch.
 # Raised 65154 -> 65200 (3.0.0): a missing task agent sends its task inline instead of stopping, as on Codex (Stage 2 gate review).
-hosts/opencode/overrides/skills/executing-plans/SKILL.md 65189    # 2026-12-11: the bar paragraph now says OpenCode draws it (Task 4.6, Stage 4 gate round 1)
+# Lowered 65200 -> 65189 (2026-12-11): the bar paragraph now says OpenCode draws it (Task 4.6, Stage 4 gate round 1).
+# Raised 65189 -> 65214 (4.0.0): OpenCode 2 renamed the `task` tool and permission to `subagent` and `bash` to `shell`; no new rule.
+hosts/opencode/overrides/skills/executing-plans/SKILL.md 65212

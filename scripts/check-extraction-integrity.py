@@ -704,7 +704,10 @@ def discover(root, scope):
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = [d for d in dirnames if d not in (".git", "node_modules", "__pycache__")
                        # Generated copies: their sources are scanned instead.
-                       and not (dirpath == root and d in _layout.GENERATED)]
+                       and not (dirpath == root and d in _layout.GENERATED)
+                       # A plan-run worktree (<repo>/.claude/worktrees/<topic>) is a
+                       # second copy of the tree, scanned in its own checkout.
+                       and not (d == "worktrees" and os.path.basename(dirpath) == ".claude")]
         for fn in filenames:
             if not fn.endswith(".md"):
                 continue

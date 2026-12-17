@@ -92,13 +92,29 @@ def cases():
     check(any("NO-FRONTMATTER" in x for x in p), "a file with no frontmatter is caught")
 
     # A host whose agent files take no model or effort field gets the inverse rule.
-    for h in ("cursor", "opencode"):
+    for h in ("grok", "opencode"):
         bare = "---\nname: a\ndescription: d\n---\nbody\n"
         check(run({f"hosts/{h}/overrides/agents/a.md": bare}) == [],
               f"a {h} agent with no pins passes")
         p = run({f"hosts/{h}/overrides/agents/a.md": agent()})
         check(any("HOST-PIN" in x for x in p) and not any("MISSING" in x for x in p),
               f"a {h} agent carrying a pin is HOST-PIN")
+
+    # The built Grok and OpenCode agents are read too: their pins are taken away by a
+    # rewrite (Grok) or a fork (OpenCode), so a rewrite that misses one ships a pin.
+    bare = "---\nname: a\ndescription: d\n---\nbody\n"
+    for rel in ("plugins/grok/planning/agents/a.md", "packages/opencode/agents/a.md"):
+        with tempfile.TemporaryDirectory() as root:
+            write(root, rel, agent())
+            write(root, "core/agents/a.md", agent())
+            _, built, probs = pins.sweep(root)
+        check(built == [rel] and any("HOST-PIN" in x and rel in x for x in probs),
+              f"a pin in the built {rel.split('/')[0]} agent is HOST-PIN ({built}, {probs})")
+        with tempfile.TemporaryDirectory() as root:
+            write(root, rel, bare)
+            write(root, "core/agents/a.md", agent())
+            _, built, probs = pins.sweep(root)
+        check(built == [rel] and probs == [], f"a bare built agent at {rel} passes ({probs})")
 
     # Population rules: READMEs and test data are not agents.
     with tempfile.TemporaryDirectory() as root:
@@ -121,6 +137,11 @@ def real_tree():
           f"the sweep sees the shipped agents and is not empty (saw {len(files)})")
     check(not any(f.replace(os.sep, "/").startswith(("plugins/", "packages/")) for f in files),
           f"the sweep reads the sources, never the generated copies ({files})")
+    _, built, _ = pins.sweep(pins.REPO_ROOT)
+    hosts = {b.replace(os.sep, "/").split("/")[0] + "/" + b.replace(os.sep, "/").split("/")[1]
+             for b in built}
+    check({"plugins/grok", "packages/opencode"} <= hosts,
+          f"the built Grok and OpenCode agents are read ({sorted(hosts)})")
 
 
 if __name__ == "__main__":

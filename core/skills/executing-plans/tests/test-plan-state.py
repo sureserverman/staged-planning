@@ -94,8 +94,10 @@ def stage_open_cases(Case):
             self.call('transition', {'phase': 'task', 'stage': 2})
             shown = self.state()
             self.assertEqual((shown['task'], shown['task_desc']), ('', ''))
+            # A desc unlike the plan's title for 2.1, so the bar can tell a stale state
+            # task from the plan's next open task, which it names once the state has none.
             self.call('transition', {'phase': 'task', 'stage': 2, 'task': '2.1',
-                                     'task_desc': 'next step'})
+                                     'task_desc': 'stale words'})
             self.assertEqual(self.state()['task'], '2.1')
             self.call('transition', {'phase': 'task', 'stage': 2})
             env = {**os.environ, 'STAGED_PLANNING_CONFIG': str(self.repo/'no-config.yaml')}
@@ -106,7 +108,8 @@ def stage_open_cases(Case):
                                  timeout=20).stdout
             self.assertIn('S2/2', out)
             self.assertNotIn('T1.4', out)
-            self.assertNotIn('T2.1', out)
+            self.assertNotIn('stale words', out)
+            self.assertIn('T2.1 \x1b[0mnext step', out)
 
         def test_gate_transition_keeps_the_task(self):
             # The status-lag marker reads the task at the gate, where unticked markers matter.

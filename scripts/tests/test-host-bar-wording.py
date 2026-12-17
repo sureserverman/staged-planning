@@ -17,7 +17,7 @@ REPO = Path(__file__).resolve().parents[2]
 # renderer's own comments say a slow redraw "draws no bar": neither is a host claim.
 RETIRED = re.compile(
     r"has no status[- ]line(?![- ]contribution)|no status-line (progress )?bar"
-    r"|\b(codex|opencode|cursor|grok) draws no\b|nothing draws it|takes only predefined items"
+    r"|\b(codex|opencode|grok) draws no\b|nothing draws it|takes only predefined items"
     r"|takes no command or plugin contribution|no progress bar",
     re.I)
 TEXT = {".md", ".yaml", ".yml", ".json", ".py", ".sh", ".ts", ".tsx", ".mjs", ".toml", ".tmpl"}

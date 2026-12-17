@@ -1162,8 +1162,7 @@ def main():
         r"YES obligates|obligates (a )?dispatch|directive to dispatch|still dispatched"
         r"|dispatch field is a directive|hands every `?Dispatch: YES|orders them handed"
         r"|dispatch probe|capability probe|DISPATCH-OK", re.I)
-    author_files = ([f for root in ("core/skills/planning-projects",
-                                    "hosts/cursor/overrides/skills/planning-projects")
+    author_files = ([f for root in ("core/skills/planning-projects",)
                      for f in sorted((repo_root / root).rglob("*"))
                      if f.is_file() and f.suffix in (".md", ".py", ".sh", ".yaml", ".json")]
                     + sorted(repo_root.glob("evals/*/cases/*/scaffold.sh"))

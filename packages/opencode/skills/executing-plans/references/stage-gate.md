@@ -250,7 +250,7 @@ is exactly the one worth paying an agent for.
 evaluator reading the artifact black-box routinely names one instance of something that is
 true of several, and it has no way to know that.
 
-**Describe the dispatch as `Stage N gate evaluator`.** The dispatch log keeps the `task` call's
+**Describe the dispatch as `Stage N gate evaluator`.** The dispatch log keeps the `subagent` call's
 description (on OpenCode the package's dispatch logger passes the call's `description`
 argument), and `review-ledger-check.py` counts an evaluator claim only against a dispatch
 whose description names the stage and the evaluator role (§ Checked against the dispatch log).
@@ -484,7 +484,7 @@ So the boundary is not a decision point:
 
 - **A green gate is a commit, not a question.** Commit the gate, write the handoff note, run
   `python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py` from the repo
-  root in the next `bash` tool call, and — on `continue` or `unknown` — issue the next
+  root in the next `shell` tool call, and — on `continue` or `unknown` — issue the next
   stage's first tool call. On OpenCode nothing continues a turn that ends here: no Stop hook
   runs, so a turn ended on a green gate waits for the user. No "should I continue?", no "ready to start Stage
   3", no summary offered in place of the work. Only its `handoff` verdict ends the turn
@@ -643,8 +643,8 @@ one, and the exit criterion has no way to see it.
 
 **On OpenCode a substitution should be rare, and that is what makes an unexplained one loud.**
 Both tiers are dispatches of `code-reviewer` here, so the only thing that takes them away is
-a denied `task` permission — one nameable condition the user can grant in a word. A review
-line reading SUBSTITUTED on a run whose `task` permission was granted is not a host limitation; it
+a denied `subagent` permission — one nameable condition the user can grant in a word. A review
+line reading SUBSTITUTED on a run whose `subagent` permission was granted is not a host limitation; it
 is an executor that chose, and the reason it must quote is the user's.
 
 **The bound, which carries equal weight, has two halves.** The ceiling: this
@@ -664,7 +664,7 @@ a mandated review that cannot be run, "the resolution is the user's to choose, n
 executor's to assume."
 
 So the order is: the reviewer's dispatch fails → **stop** → the user chooses (grant the
-`task` permission, or authorise the inline review in their own words) → and only then is
+`subagent` permission, or authorise the inline review in their own words) → and only then is
 there a substitution to record, quoting them. An executor that goes straight from a failed
 review dispatch to an inline review and a ledger line has recorded the substitution and
 skipped the decision, which is the half that was never the executor's. *"I judged it unnecessary"* and
@@ -676,8 +676,8 @@ The review line names the agent it dispatched, because that name is what the che
 matches: `review: Tier-2 code-reviewer over <base>..HEAD — …`, `evaluator:
 general in the goal-evaluator role …`. The agent is read from the text before the
 first ` — `, so write it there. While a plan is in flight, the package's dispatch logger
-(a TypeScript adapter on OpenCode's `task` and session events, driving
-`../../../hooks/dispatch-log.sh`) appends every `task` dispatch, subagent start and subagent
+(a TypeScript adapter on OpenCode's `subagent` tool and session events, driving
+`../../../hooks/dispatch-log.sh`) appends every `subagent` dispatch, subagent start and subagent
 stop to `.claude/dispatch-log.jsonl`, each dispatch row naming the agent under `agent_name`
 (the hook gathers; the script decides).
 

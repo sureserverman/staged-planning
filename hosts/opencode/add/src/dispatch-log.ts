@@ -5,25 +5,26 @@
  * renamed by this host's build (the agent is `agent_name`, an untyped call `general`), so
  * its properties hold here: it never blocks, it is inert unless
  * .claude/plan-progress.json exists, and it writes .claude/dispatch-log.jsonl with
- * O_NOFOLLOW, mode 0600. This adapter reshapes each OpenCode event into the payload the
- * script reads, with CLAUDE_PROJECT_DIR set to the plugin context's worktree (else its
- * directory):
- *   dispatch  `tool.execute.before`, tool `task` ->
+ * O_NOFOLLOW, mode 0600. This adapter reshapes what an OpenCode 2 plugin sees into the
+ * payload the script reads, with CLAUDE_PROJECT_DIR set to the location's project
+ * directory (else its directory):
+ *   dispatch  tool hook `execute.before`, tool `subagent` ->
  *             {"hook_event_name":"PreToolUse","tool_name":"Task",
- *              "tool_input":{"agent_name":args.subagent_type,"description":args.description}}
- *             (OpenCode's task tool names the agent in its `subagent_type` argument)
- *   start     `event`, `session.created` whose info has a parentID ->
- *             {"hook_event_name":"SubagentStart","agent_id":info.id,"agent_type":info.agent}
- *   stop      `tool.execute.after`, tool `task` ->
- *             {"hook_event_name":"SubagentStop","agent_id":metadata.sessionId}
- * A child session's info.id and its task's metadata.sessionId are the same id, so
- * review-ledger-check.py --unstopped pairs a start with its stop.
+ *              "tool_input":{"agent_name":input.agent,"description":input.description}}
+ *   start     event `session.created` whose data has a parentID ->
+ *             {"hook_event_name":"SubagentStart","agent_id":data.sessionID,"agent_type":data.agent}
+ *   stop      the first `session.execution.succeeded|failed|interrupted` of a child
+ *             session seen starting -> {"hook_event_name":"SubagentStop","agent_id":data.sessionID}
+ * A V2 subagent always runs in the background: its tool call returns at once with the
+ * child's sessionID and status "running", so the call's end is not the child's. The stop
+ * is the child's own end. A child resumed later is not logged again, so
+ * review-ledger-check.py --unstopped pairs one start with one stop.
  *
- * IT ALLOWS EXPLICITLY AND NEVER THROWS. A throw from `tool.execute.before` blocks the
- * tool, and a dispatch must never fail because logging did. So every hook returns
- * normally (OpenCode's allow) on every path: a malformed payload, a missing or failing
- * script, a value JSON cannot encode. The hook waits for the script, so lines keep
- * their order, but nothing the script does reaches the caller.
+ * IT NEVER THROWS OR WAITS. A throw from a tool hook fails the call, and a dispatch must
+ * never fail because logging did. Every hook and the event listener return normally on
+ * every path: a malformed payload, a missing or failing script, a value JSON cannot
+ * encode. The tool hook queues its line and returns; each line waits for the script
+ * before the next, so lines keep their order.
  *
  * Erasable TypeScript only, as proof-guard.ts.
  */
@@ -31,10 +32,12 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runScript } from "./proof-guard.ts";
 
-export type Ctx = { directory?: string; worktree?: string };
 export type Options = { hooksDir?: string; timeoutMs?: number };
 
 const DEFAULT_HOOKS = fileURLToPath(new URL("../hooks/", import.meta.url));
+const ENDS = ["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"];
+// Children seen starting and not yet ended. Bounded, as a session can spawn many.
+const OPEN_MAX = 1024;
 
 function str(v: unknown): string | undefined {
   return typeof v === "string" && v ? v : undefined;
@@ -43,53 +46,78 @@ function str(v: unknown): string | undefined {
 export function createDispatchLog(opts: Options = {}) {
   const hooksDir = opts.hooksDir ?? DEFAULT_HOOKS;
   const timeoutMs = opts.timeoutMs ?? 10000;
-  return async (ctx: Ctx) => {
+  return async (ctx: any): Promise<() => void> => {
     let project = "";
     try {
-      project = str(ctx?.worktree) ?? str(ctx?.directory) ?? "";
+      project = str(ctx?.location?.project?.directory) ?? str(ctx?.location?.directory) ?? "";
     } catch {
       project = "";
     }
-    const feed = async (payload: object): Promise<void> => {
+    // One line at a time, in the order they were asked for.
+    let chain: Promise<void> = Promise.resolve();
+    const feed = (payload: object): Promise<void> => {
+      let input = "";
       try {
-        await runScript(resolve(hooksDir, "dispatch-log.sh"), JSON.stringify(payload),
-          { ...process.env, CLAUDE_PROJECT_DIR: project }, timeoutMs);
+        input = JSON.stringify(payload);
       } catch {
-        // never surfaces: see the header
+        return chain;
+      }
+      chain = chain.then(async () => {
+        try {
+          await runScript(resolve(hooksDir, "dispatch-log.sh"), input,
+            { ...process.env, CLAUDE_PROJECT_DIR: project }, timeoutMs);
+        } catch {
+          // never surfaces: see the header
+        }
+      });
+      return chain;
+    };
+    const open = new Set<string>();
+    const onEvent = async (ev: any): Promise<void> => {
+      try {
+        const data = ev?.data;
+        const id = str(data?.sessionID);
+        if (!id) return;
+        if (ev.type === "session.created") {
+          if (!str(data.parentID)) return;
+          open.add(id);
+          while (open.size > OPEN_MAX) open.delete(open.values().next().value as string);
+          await feed({ hook_event_name: "SubagentStart", agent_id: id, agent_type: str(data.agent) });
+        } else if (ENDS.includes(ev.type) && open.delete(id)) {
+          await feed({ hook_event_name: "SubagentStop", agent_id: id });
+        }
+      } catch {
+        // never surfaces
       }
     };
-    return {
-      "tool.execute.before": async (input: { tool?: string }, output: { args?: any }): Promise<void> => {
+
+    await ctx.tool.hook("execute.before", async (event: any): Promise<void> => {
+      try {
+        if (event?.tool !== "subagent") return;
+        const input = event.input ?? {};
+        if (typeof input !== "object") return;
+        // Queued, not awaited: the subagent call never waits on the log. `chain` keeps
+        // the lines in order.
+        void feed({ hook_event_name: "PreToolUse", tool_name: "Task",
+                    tool_input: { agent_name: input.agent, description: input.description } });
+      } catch {
+        // never surfaces
+      }
+    });
+
+    const controller = new AbortController();
+    try {
+      const stream = ctx.event.subscribe({ types: ["session.created", ...ENDS], signal: controller.signal });
+      void (async () => {
         try {
-          if (input?.tool !== "task") return;
-          const a = output?.args ?? {};
-          await feed({ hook_event_name: "PreToolUse", tool_name: "Task",
-                       tool_input: { agent_name: a.subagent_type, description: a.description } });
+          for await (const ev of stream) await onEvent(ev);
         } catch {
-          // never surfaces
+          // the stream ended or failed: nothing more to log
         }
-      },
-      event: async (input: { event?: any }): Promise<void> => {
-        try {
-          const ev = input?.event;
-          if (ev?.type !== "session.created") return;
-          const info = ev.properties?.info;
-          if (!str(info?.parentID) || !str(info?.id)) return;
-          await feed({ hook_event_name: "SubagentStart", agent_id: info.id, agent_type: info.agent });
-        } catch {
-          // never surfaces
-        }
-      },
-      "tool.execute.after": async (input: { tool?: string }, output: { metadata?: any }): Promise<void> => {
-        try {
-          if (input?.tool !== "task") return;
-          const id = str(output?.metadata?.sessionId);
-          if (!id) return;
-          await feed({ hook_event_name: "SubagentStop", agent_id: id });
-        } catch {
-          // never surfaces
-        }
-      },
-    };
+      })();
+    } catch {
+      // no event stream: dispatch lines only
+    }
+    return () => controller.abort();
   };
 }
