@@ -133,13 +133,14 @@ unavoidable (a job some other process started, with no pid and no sentinel), exc
 searcher: match on a pattern its own command line cannot contain
 (`pgrep -f '[r]un-tests.sh'`).
 
-**What this run started, this run reaps.** At close-out and at a gate that hands off, list
-the background tasks and agents the run started, stop each whose result was used, and name
-each one still running in the report (`close-out.md`, `session-handoff.md` § On `handoff`).
+**What this run started, this run reaps.** At close-out and at a gate that hands off, stop
+every background shell, monitor and agent the run started, whether or not its result was
+used, before the report or the handoff's block (`close-out.md`, `session-handoff.md` § On
+`handoff`).
 The list is kept from the ids the launches returned: a background job's pid, noted when it
 was launched, and each spawned agent's id from `spawn_agent`. On Codex a background job is
-stopped with `kill <pid>`; a spawned agent is collected with `wait_agent`, and one still
-running is named rather than stopped. No tool lists them afterwards, so note each id when it is
+stopped with `kill <pid>`; a spawned agent, which Codex cannot stop early, is collected with
+`wait_agent` before the report or the handoff. No tool lists them afterwards, so note each id when it is
 launched — in the gate report, and in the `RESUME HERE` block's `running:` line at a handoff,
 since a successor session has no transcript to recover them from. For agents,
 `review-ledger-check.py --unstopped` lists those the dispatch log saw start and never stop.

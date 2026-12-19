@@ -139,13 +139,14 @@ the owner's request. A supervisor must resolve its project directory to the same
    boundary flags (§ Version-2 publication and adoption). Exit 3 prints the code the
    successor would refuse with: fix what it names and run it again.
 
-   Before writing it, list the background tasks and agents this run started, by the id each
-   launch result and completion notification carried, stop each whose result was used
-   (`TaskStop`), and name each one still running in the block's `running:` line. Then run `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`
-   and add to that line each agent it lists (exit 1) by id and type; with nothing from
-   either, `running: none`; with no log (exit 3), `running: NOT RUN` beside the ids
-   noted at launch. The successor must
-   know what is still working before it starts anything of its own.
+   Before writing it, stop every background shell, monitor and agent this run started,
+   whether or not its result was used, by the id each launch result and completion
+   notification carried (`TaskStop`). Then run `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`
+   and stop each agent it lists (exit 1) the same way. The block's `running:` line then reads
+   `running: none`; with no log (exit 3), `running: NOT RUN` beside the ids noted at launch,
+   each stopped. Work that still has to finish is a reason not to hand off yet, never a
+   reason to leave it running: a leftover holds the session open at its `/exit`, and the
+   supervisor's stop of the predecessor never answers that question.
 2. Commit it as its own `"Stage N handoff"` commit, whose body carries the same `reason:`
    line — the gate commit is already made, since the script runs after it. When the plan
    lives outside the repo, `checkpoint` writes the block at the plan's absolute path; make the

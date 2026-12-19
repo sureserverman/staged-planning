@@ -107,13 +107,13 @@ procedure. Work the steps in order.
    **Then, before the report — background work this run started.** List the background tasks
    and agents this run started, by the id each launch result and completion notification
    carried — on OpenCode the pid or child session id noted at launch
-   (`task-execution.md` § Waiting on background work) — stop each whose result was
-   used (on OpenCode by `kill` of its pid or process group), and name each one still running in the report, the way a `[~]` gate is
-   named. Then, from the
+   (`task-execution.md` § Waiting on background work) — and stop every shell, monitor and
+   agent among them, whether or not its result was used (on OpenCode by `kill` of its pid or
+   process group). Then, from the
    repo root, run
    `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`.
-   It lists each agent the dispatch log shows starting and never stopping. Exit 1 → name each
-   one in the report by id and type, the way a `[~]` gate is named. Exit 3 (no log) → the
+   It lists each agent the dispatch log shows starting and never stopping. Exit 1 → stop each
+   one the same way, and name it in the report by id and type as stopped. Exit 3 (no log) → the
    report says `unstopped: NOT RUN`.
 
 9. Report to the user with:

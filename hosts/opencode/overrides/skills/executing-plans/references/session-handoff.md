@@ -129,15 +129,14 @@ handoff.
    right one. In another root the block goes in the closing sub-plan, with
    `--sub-plan-boundary`. Exit 3 prints what is wrong: fix it and run it again.
 
-   Before writing it, list the background jobs and agents this run started, stop each whose
-   result was used (on OpenCode by `kill` of its pid or process group —
-   `task-execution.md` § Waiting on background work), and name each one still running in the
-   block's `running:` line. Then run
-   `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`
-   and add to that line each agent it lists (exit 1) by id and type; with nothing from
-   either, `running: none`; with no log (exit 3), `running: NOT RUN` beside the ids
-   noted at launch. The successor must know what is still working before it starts anything
-   of its own.
+   Before writing it, stop every background shell, monitor and agent this run started,
+   whether or not its result was used (on OpenCode by `kill` of its pid or process group —
+   `task-execution.md` § Waiting on background work). Then run `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`
+   and stop each agent it lists (exit 1) the same way. The block's `running:` line then reads
+   `running: none`; with no log (exit 3), `running: NOT RUN` beside the ids noted at launch,
+   each stopped. Work that still has to finish is a reason not to hand off yet, never a
+   reason to leave it running: a leftover holds the session open at its `/exit`, and the
+   supervisor's stop of the predecessor never answers that question.
 2. Commit it as its own `"Stage N handoff"` commit, whose body carries the same `reason:`
    line — the gate commit is already made, since the script runs after it. When the plan
    lives outside the repo, `checkpoint` writes the block at the plan's absolute path; make the

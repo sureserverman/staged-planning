@@ -24,7 +24,7 @@ skills/architecting-projects/SKILL.md:
 skills/executing-plans/SKILL.md:
   base_sha256: 019e309e4bd3ba927870309c174f0391ab2b953fb83ffa9ff4c052af49584a04
 skills/executing-plans/references/close-out.md:
-  base_sha256: 958cbf366d449c146b298f702bff54012e99246a0275d1ed885caa4b940c02cd
+  base_sha256: 9d544a96e235527866c3654f20b37cd588726823249a986bec58a0ac2c0d58de
 skills/executing-plans/references/dispatch-fidelity.md:
   base_sha256: 173690694f0efeccf1b929ba4f5821f503912e45a9031505e9129071356df538
 skills/executing-plans/references/dispatch.md:
@@ -40,13 +40,13 @@ skills/executing-plans/references/plan-continue-hook.md:
 skills/executing-plans/references/progress-state-file.md:
   base_sha256: c5d9425f4dd5768ad56e6921a01259a375d7927a14ee9208f839032a44e06094
 skills/executing-plans/references/session-handoff.md:
-  base_sha256: dcf30600e032421c87b2067e419bce4326f505358fb4f9e80d5befa058f2878f
+  base_sha256: d882f3ceeb672909e009411eed54d4e46c6a09f2d2ee152fed473d9b80c8fff1
 skills/executing-plans/references/stack-routing.md:
   base_sha256: 388352abe5176adfca594472192dfdc0705f1d9cdefe8d133a961c80bc6f3f43
 skills/executing-plans/references/stage-gate.md:
   base_sha256: 422c4f1efb8a73f2e6bb6a2ed77004e83f668abac3a8cc458c5264598e5d1410
 skills/executing-plans/references/task-execution.md:
-  base_sha256: cbeba6641e5c595049c1bb967d31a353519b8baa22a381a419191747cf38277e
+  base_sha256: 07fd77ab4dd6cc9cace669efb512579fa55600c6fd0cdcb449c60bee5c273fa4
 skills/executing-plans/scripts/context-usage.py:
   base_sha256: bd09ef97dfbf71e9cfe3729531ceb644c58d9083e1e3dbd36048e59cd0ebf703
   host_fact: Codex records each turn's token use and the context window in its session rollout under $CODEX_HOME/sessions, not in a Claude Code transcript, so the fork reads the rollout.

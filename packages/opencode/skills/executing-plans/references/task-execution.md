@@ -129,9 +129,10 @@ unavoidable (a job some other process started, with no pid and no sentinel), exc
 searcher: match on a pattern its own command line cannot contain
 (`pgrep -f '[r]un-tests.sh'`).
 
-**What this run started, this run reaps.** At close-out and at a gate that hands off, list
-the background tasks and agents the run started, stop each whose result was used, and name
-each one still running in the report (`close-out.md`, `session-handoff.md` § On `handoff`).
+**What this run started, this run reaps.** At close-out and at a gate that hands off, stop
+every background shell, monitor and agent the run started, whether or not its result was
+used, before the report or the handoff's block (`close-out.md`, `session-handoff.md` § On
+`handoff`).
 The list is kept from what the launches returned: a background shell job's pid, and a
 dispatched agent's child session id (below, for what stopping each means on OpenCode).
 No tool lists them afterwards, so note each id when it is
@@ -147,8 +148,8 @@ own call's return, and the dispatch log pairs its `start` and `stop` by the chil
 id. An aborted `subagent` call returns nothing: its `start` stays unpaired, and a shell command its
 subagent started can outlive the abort in a process group of its own — stop that group with
 `kill`. A background shell job is stopped with `kill <pid>`, from the pid noted when it was
-launched, and waited on with `wait <pid>` or its sentinel file; one still running is named
-in the report or the `running:` line. `close-out.md` and `session-handoff.md` mean exactly
+launched, and waited on with `wait <pid>` or its sentinel file; none is left running past
+the report or the handoff. `close-out.md` and `session-handoff.md` mean exactly
 this when they say "stop".
 
 ## A task test has a time budget

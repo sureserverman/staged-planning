@@ -13,7 +13,7 @@ hooks/plan-continue.sh:
   depends_on:
     hooks/plan_continue_classify.py: cdfe2e50a84e8c7309aefaea60a2d5f099e7ea41d40523950aea9720f36e7eff
 skills/executing-plans/references/session-handoff.md:
-  base_sha256: dcf30600e032421c87b2067e419bce4326f505358fb4f9e80d5befa058f2878f
+  base_sha256: d882f3ceeb672909e009411eed54d4e46c6a09f2d2ee152fed473d9b80c8fff1
 skills/executing-plans/scripts/context-usage.py:
   base_sha256: bd09ef97dfbf71e9cfe3729531ceb644c58d9083e1e3dbd36048e59cd0ebf703
   host_fact: Grok's usage.json holds billed totals and its session.sqlite content-addressed blobs; the context a session occupies was read from a status-line command row's stdin (context_window.context_tokens of .context_window_size, grok-probe.sh, grok 2.0.15; updates.jsonl was not examined), and Grok documents no session id in a shell command's environment, so the fork reads what the status row records and takes the session whose context changed last.

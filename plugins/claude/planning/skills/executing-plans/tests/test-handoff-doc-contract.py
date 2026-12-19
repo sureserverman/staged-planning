@@ -19,6 +19,10 @@ And on every doc that mentions the block (core, hosts, packages, docs):
 5. One placement rule: no doc puts the block under the master's register entry, and every
    copy of master-plans.md and session-handoff.md carries the same sentence for a
    same-root sub-plan boundary (PLACEMENT below).
+6. Nothing is left running: every doc that names the block's `running:` line says to
+   stop every background shell, monitor and agent, whether or not its result was used,
+   and no doc keeps the exception that let unused work run on (it raised Claude's exit
+   dialog at the predecessor's /exit, and the supervisor's stop never answered it).
    handoff_v2.outcome requires a destination-owned working run before it claims
    the id, so an accept placed before the resume is refused (run-not-runnable).
 """
@@ -30,6 +34,8 @@ ROOT = Path(__file__).resolve().parents[4]
 CHECKPOINT_FLAGS = ('--handoff-id', '--plan', '--next', '--reason')
 # Split so this file is not itself a hit for the plan's grep of the phrase.
 MASTER_FILE_PLACEMENT = 'under the register ' + 'entry'
+STOP_ALL = 'whether or not its result was used'
+RUN_ON = re.compile(r'stop each whose result was used|name each one still running|one still running is named|Exit 1 → name each one in the report')
 PLACEMENT = 'At a sub-plan boundary in this same root, the block goes in the next sub-plan'
 TEMPLATE_LINE = re.compile(r'^\s*\*\*RESUME HERE \(', re.M)
 # An instruction to write the block by hand: append/write, up to four words, then the block.
@@ -102,6 +108,19 @@ check('the placement sweep finds master-plans.md and session-handoff.md copies',
 for path in placed:
     flat = ' '.join(path.read_text().split())
     check(f'{path.relative_to(ROOT)}: names the next sub-plan for a same-root boundary', PLACEMENT in flat)
+
+every_md = sorted(p for d in ('core', 'hosts', 'packages') for p in (ROOT / d).rglob('*.md'))
+stop_docs = [p for p in every_md if '`running:`' in p.read_text()]
+check('the sweep finds the docs that name the running: line', len(stop_docs) >= 6, f'{len(stop_docs)} found')
+for path in stop_docs:
+    flat = ' '.join(path.read_text().split())
+    check(f'{path.relative_to(ROOT)}: stops every background task whether or not its result was used',
+          STOP_ALL in flat and all(w in flat for w in ('shell', 'monitor', 'agent')))
+for path in every_md:
+    flat = ' '.join(path.read_text().split())
+    hit = RUN_ON.search(flat)
+    check(f'{path.relative_to(ROOT)}: no exception that lets background work run on',
+          hit is None, hit.group(0) if hit else '')
 
 print(f'\n{passed} passed, {failed} failed')
 sys.exit(1 if failed else 0)
