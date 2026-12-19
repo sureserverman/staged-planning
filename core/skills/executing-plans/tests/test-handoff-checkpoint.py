@@ -145,7 +145,7 @@ def headings(text):
 def checkpoint_args(root, plan, locator="Task 1.2", hid=HID):
     return ["checkpoint", "--root", root, "--handoff-id", hid, "--plan", plan,
             "--reason", "reason: requested — the owner asked for a fresh session",
-            "--next", locator, "--title", "Second"]
+            "--next", locator, "--title", "Second", "--notes", "-"]
 
 
 def main_cases(mod):

@@ -115,7 +115,8 @@ whitespace-free token with backticks stripped, so list markers, backticks and a
 trailing `(at abc1234)` note are tolerated. A path containing spaces is not supported.
 
 checkpoint --handoff-id ID --plan PLAN --next 'Task N.M' --reason TEXT [--title T]
-[--sub-plan-boundary] [--subplan N] [--current-subplan N] is the one writer of the block;
+[--notes -|FILE] [--sub-plan-boundary] [--subplan N] [--current-subplan N] is the one
+writer of the block;
 no session writes it by hand. It resolves the destination exactly as `ready --next`
 does (handoff_destination.resolve_destination, with the same boundary flags), so the
 block names the root, branch and plan `ready` and the successor's `verify` will compare.
@@ -128,13 +129,14 @@ It writes
     branch: <destination branch>
     plan: <destination plan>
     next: Task N.M[ — T]
-    <stdin, verbatim: the gate report's lines, Decisions in force>
+    <--notes, verbatim (- is stdin): the gate report's lines, Decisions in force>
 
 as the file's last block, after every other line. Every earlier column-0 block heading
 outside a fence becomes `**Earlier RESUME HERE (`, so the reader cannot pick an older
 one. A block already naming ID is replaced, keeping its heading, so a second identical
-run leaves the same bytes. The file is replaced by rename. Refusals write nothing:
-a stdin line that is a block heading, a markdown heading, a fence or one of the six
+run leaves the same bytes. The file is replaced by rename. Stdin is read only for
+`--notes -`, so a caller that never closes it cannot hang the writer. Refusals write
+nothing: a notes line that is a block heading, a markdown heading, a fence or one of the six
 field lines exits 2 naming the notes; a destination the resolver refuses exits 3 with
 its code; a destination in this same root on another plan exits 3 `state-ownership`
 and names the plan the block belongs in (session-handoff.md: the next sub-plan in the
@@ -728,7 +730,11 @@ def verify(root, handoff_id, plan):
     """None when the handoff checks out, else the failure code."""
     if read_ready(root, handoff_id) is None:
         return "no-ready"
-    text = read_plan(plan)
+    return check_block(root, handoff_id, read_plan(plan))
+
+
+def check_block(root, handoff_id, text):
+    """verify's checks after no-ready: None when the plan text's last block agrees."""
     if text is None:
         return "plan-missing"
     lines = last_block(text)
@@ -739,6 +745,29 @@ def verify(root, handoff_id, plan):
         return "cwd-mismatch"
     branch = current_branch(root)
     if not branch or block_field(lines, "branch") != branch:
+        return "branch-mismatch"
+    return None
+
+
+def ready_refusal(root, handoff_id, text):
+    """The code that keeps a v1 `ready` from publishing, or None. It runs the successor's
+    own checks (check_block), then reads the three fields the way `checkpoint` writes them,
+    each once, alone at a line start: a value the lenient reader would cut short, such as
+    `branch: feat (to be created)`, is refused rather than published."""
+    code = check_block(root, handoff_id, text)
+    if code is not None:
+        return code
+    lines = last_block(text)
+
+    def values(key):
+        return [line[len(key) + 1:].strip().strip("`") for line in lines if line.startswith(key + ":")]
+
+    if values("handoff_id") != [handoff_id]:
+        return "id-mismatch"
+    cwd = values("cwd")
+    if len(cwd) != 1 or os.path.realpath(os.path.expanduser(cwd[0])) != os.path.realpath(root):
+        return "cwd-mismatch"
+    if values("branch") != [current_branch(root)]:
         return "branch-mismatch"
     return None
 
@@ -895,13 +924,14 @@ def main(argv=None):
             p.add_argument('--handoff-root', help='source channel root; never changes cwd')
     p = sub.add_parser("checkpoint", help="write the plan's RESUME HERE block, last in the file",
                        example=f"{h} checkpoint --root <repo> {hid} --plan <plan> --next 'Task 1.2' "
-                               f"--reason '<the reason: line>' < notes")
+                               f"--reason '<the reason: line>' --notes - < notes")
     p.add_argument("--root", required=True)
     p.add_argument("--handoff-id", required=True, type=handoff_id_arg)
     p.add_argument("--plan", required=True)
     p.add_argument("--next", required=True, help="exact next locator, e.g. Task 1.2")
     p.add_argument("--reason", required=True, help="context-usage.py's reason: line, verbatim")
     p.add_argument("--title", help="the next task's title, after the locator")
+    p.add_argument("--notes", help="'-' reads the notes from stdin, else a file; none when omitted")
     p.add_argument('--sub-plan-boundary', action='store_true')
     p.add_argument('--subplan', type=int)
     p.add_argument('--current-subplan', type=int)
@@ -949,7 +979,14 @@ def main(argv=None):
             print(exc.code)
             return 3
     if args.cmd == "checkpoint":
-        notes = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
+        notes = ""
+        if args.notes == "-":
+            notes = sys.stdin.read()
+        elif args.notes is not None:
+            notes = read_plan(args.notes)
+            if notes is None:
+                print(f"refused: --notes {args.notes} is not a readable regular file", file=sys.stderr)
+                return 2
         code, line, stream = write_checkpoint(args, notes)
         print(line, file=stream)
         return code
@@ -1042,6 +1079,14 @@ def main(argv=None):
         from handoff_v2 import size_refusal
         print(size_refusal(name, len(raw), MAX_READ_BYTES), file=sys.stderr)
         return 1
+    if args.cmd == 'ready':
+        # Publish only what the successor's verify will accept (R5, 2026-12-19).
+        refusal = ready_refusal(args.root, args.handoff_id, read_plan(args.plan))
+        if refusal is not None:
+            print(f"refused: the successor would fail this handoff {refusal}; write the block with "
+                  f"`handoff-envelope.py checkpoint` and run ready again", file=sys.stderr)
+            print(refusal)
+            return 3
     why = []
     if not write_handoff_file(source, name, raw, claim, why=why):
         reason = why[0] if why else "unknown"

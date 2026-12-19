@@ -548,6 +548,33 @@ class EnvelopeDestinations(unittest.TestCase):
         self.assertEqual(state['owner']['root'], str(wt))
         self.run_writer('accept', root=wt, source=self.a, plan=self.plans[1], sid='successor')
 
+    def test_ready_refuses_what_its_successor_would_refuse(self):
+        # The successor's own checks run before publication: a block it would refuse
+        # is never published, and the refusal names the successor's code.
+        local = self.records / 'own-plan.md'
+        base = self.subplan().replace('Master: ./journey-master-plan.md\n', '')
+        local.write_text(base)
+        root = self.repo('own')
+        self.state(root, local)
+        self.hold(root, self.hid)
+        cases = (('id-mismatch', lambda: self.checkpoint(local, 'h-' + '9' * 20, root, local)),
+                 ('cwd-mismatch', lambda: self.checkpoint(local, self.hid, self.b, local)),
+                 ('branch-mismatch', lambda: self.checkpoint(local, self.hid, root, local, branch='other')),
+                 ('branch-mismatch', lambda: self.checkpoint(local, self.hid, root, local,
+                                                             branch='feature (to be created)')),
+                 ('plan-unreadable', lambda: local.unlink()))
+        for code, damage in cases:
+            local.write_text(base)
+            damage()
+            p = self.run_writer('ready', root=root, plan=local, more=('--next', 'Task 1.1'), expected=3)
+            self.assertEqual(p.stdout.strip(), code, p.stderr)
+            self.assertFalse(self.envelope(root=root).exists(), code)
+        local.write_text(base + '**RESUME HERE (2025-01-01):**\nhandoff_id: h-' + '8' * 20 + '\n')
+        self.run_writer('checkpoint', root=root, plan=local,
+                        more=('--next', 'Task 1.1', '--reason', 'requested'))
+        self.run_writer('ready', root=root, plan=local, more=('--next', 'Task 1.1'))
+        self.run_writer('verify', root=root, plan=local)
+
     def test_same_root_accept_requires_resumed_task_and_latest_recorded_handoff(self):
         for defect, code in (('still-held', 'run-not-runnable'),
                              ('wrong-task', 'state-ownership'), ('newer-handoff', 'id-mismatch')):
