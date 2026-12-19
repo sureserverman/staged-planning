@@ -53,6 +53,7 @@ skills/executing-plans/scripts/context-usage.py:
   depends_on:
     hooks/plan_continue_classify.py: f6ecc25bd22fd0f3ab2c84dc01f6260b981a8f4e5ed6e77cbcdafd651c1aa39d
     skills/executing-plans/scripts/handoff-envelope.py: 231da45308460284fbe4e7d96cffcaa696df9ea11e9e99fd89ca1d0fdeb625c0
+    skills/executing-plans/scripts/handoff_destination.py: 506415cd813810d6dd701aba53c709e5d3197bebc1216c2d85c640f4ae00ccfd
 skills/executing-plans/scripts/review-ledger-check.py:
   base_sha256: b5ce12c2251e69bfc3f441cd696fc521aae2713c14edacafee3a3bfcf1e96032
   host_fact: Codex hooks see a spawned agent only at SubagentStart and SubagentStop, with its role and id but no description, so gate mode matches each claimed review against a start row of the claimed role.

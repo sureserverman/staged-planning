@@ -13,10 +13,10 @@ a SQLite store, and its models cache records each model's context window. So thi
 replaces the session reader, the stage-boundary reader and the window resolution, and
 drops what only a Claude Code session feeds: the model table, the configured-model
 lookup, and the live-window sidecar the Claude Code planning mod writes (with its
-`--write-sidecar` writer). It also drops the rollover-request rule: the supervised
-handoff is not carried on OpenCode, so no supervisor's request can name this session,
-and the rules stay four. Every other rule, the commit-subject reader and the
-disjointness test are the core's, unchanged.
+`--write-sidecar` writer). Every rule, the commit-subject reader and the disjointness
+test are the core's (the request root only without the core's displayed-run pin): the owner's rollover request and the next sub-plan in
+another repository are read through the shipped `handoff-envelope.py` and
+`handoff_destination.py`, imported from this folder as the core does.
 
 What it reads, from `$XDG_DATA_HOME/opencode/opencode.db` (default
 `~/.local/share/opencode/opencode.db`), opened read-only (`mode=ro`); the store runs in
@@ -67,10 +67,13 @@ Stdlib only.
 import argparse
 import base64
 import gzip
+import importlib.util
 import json
 import os
+import pathlib
 import re
 import sqlite3
+import subprocess
 import sys
 import urllib.parse
 
@@ -405,6 +408,88 @@ def state_plan(cwd):
         d = parent
 
 
+def state_root(cwd):
+    """The nearest directory at or above cwd holding .claude/plan-progress.json, or None."""
+    try:
+        d = os.path.realpath(cwd)
+    except (OSError, ValueError):
+        return None
+    while True:
+        if os.path.isfile(os.path.join(d, ".claude", "plan-progress.json")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def request_root(cwd):
+    """The handoff root a rollover request lives under: the git top level — the same
+    `<repo root>` session-handoff.md writes envelopes under — else the state root, else
+    cwd. The core's rule without its displayed-run pin: OpenCode has no planning mod to
+    pin a run, so the state root is the nearest .claude/plan-progress.json."""
+    try:
+        r = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--show-toplevel"],
+                           capture_output=True, text=True, timeout=30)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return state_root(cwd) or cwd
+
+
+def owner_requested(env, cwd):
+    """True when the supervisor's rollover request names this session. The reader is
+    handoff-envelope.py's, imported rather than copied. A malformed or absent request
+    is False. A reader that cannot be loaded is also False, but said on stderr: a
+    silently dead reader would drop every owner request with nothing to show for it."""
+    here = pathlib.Path(__file__).resolve().parent
+    prior = sys.dont_write_bytecode
+    try:
+        sys.dont_write_bytecode = True
+        spec = importlib.util.spec_from_file_location("handoff_envelope",
+                                                      here / "handoff-envelope.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        reader, id_cmd_var = mod.request_pending, mod.ID_CMD_VAR
+    except Exception as e:  # noqa: BLE001 — reported, then the measured rules decide
+        print(f"context-usage: cannot load handoff-envelope.py ({type(e).__name__}: {e}); "
+              "an owner rollover request cannot be read", file=sys.stderr)
+        return False
+    finally:
+        sys.dont_write_bytecode = prior
+    if not (env.get(id_cmd_var) or "").strip():
+        return False                 # unsupervised: no request can name this session
+    return bool(reader(request_root(cwd), env))
+
+
+def other_root(args, env, cwd):
+    """(root, why) for a sub-plan boundary: where the next sub-plan runs when that is another
+    repository a reader can carry it to, and why that could not be decided, if so. A helper
+    that cannot be loaded is said on stderr, then the measured rules decide."""
+    if not args.sub_plan_boundary:
+        return None, None
+    if not args.plan:
+        if "2" in env.get("PLANNING_HANDOFF_VERSIONS", "1").split(","):
+            return None, "no --plan"
+        return None, None
+    here = str(pathlib.Path(__file__).resolve().parent)
+    prior = sys.dont_write_bytecode
+    try:
+        sys.dont_write_bytecode = True
+        spec = importlib.util.spec_from_file_location(
+            "handoff_destination", os.path.join(here, "handoff_destination.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.other_root(args.plan, cwd, env)
+    except Exception as e:  # noqa: BLE001 — reported, then the measured rules decide
+        print(f"context-usage: cannot check the next sub-plan's repository "
+              f"({type(e).__name__}: {e})", file=sys.stderr)
+        return None, type(e).__name__
+    finally:
+        sys.dont_write_bytecode = prior
+
+
 def model_window(path, provider, model):
     """`limit.context` for provider/model in the models cache, or None."""
     try:
@@ -469,12 +554,19 @@ def verdict(result):
     """Return (verdict, reason) for a result dict built by main().
 
     Rules, in order — each reason names its rule and the numbers:
+      requested          owner's rollover request for this session -> handoff, always
+      other repository   next sub-plan runs elsewhere and a v2 reader is advertised -> handoff
       sub-plan boundary  handoff unless pct < 25
       first stage        no stage committed green this session -> continue, always
       context            pct > 50, or pct + last_stage_cost_pct > 50 -> handoff
       dead weight        next stage disjoint from this session's stages and pct > 25 -> handoff
     Anything unproven is `unknown`, which never stops a run.
     """
+    if result.get("_requested"):
+        return "handoff", "rule requested: owner asked for a rollover"
+    if result.get("_other_root"):
+        return "handoff", (f"rule sub-plan boundary: the next sub-plan runs in another "
+                           f"repository, {result['_other_root']}")
     if result.get("_unknown"):
         return "unknown", result["_unknown"]
     pct, proj = result["pct"], result["projected_pct"]
@@ -505,7 +597,10 @@ def build(args, env, cwd, home):
     res = {"now": None, "window": None, "window_source": None, "pct": None,
            "stage_costs": [], "last_stage_cost": None, "projected_pct": None,
            "model": None, "transcript": None, "session": None, "compactions": None,
-           "disjoint": None, "_sub_plan_boundary": args.sub_plan_boundary}
+           "disjoint": None, "_sub_plan_boundary": args.sub_plan_boundary,
+           "_requested": owner_requested(env, cwd),
+           "_other_root": None, "_other_root_why": None}
+    res["_other_root"], res["_other_root_why"] = other_root(args, env, cwd)
     db = args.transcript or default_db(env, home)
     res["transcript"] = db
     if not os.path.isfile(db):
@@ -636,6 +731,9 @@ def main(argv=None):
 
     res = build(args, os.environ, os.getcwd(), os.path.expanduser("~"))
     res["verdict"], res["reason"] = verdict(res)
+    if res["_other_root_why"] and res["verdict"] != "handoff":
+        res["reason"] += (f"; the next sub-plan's repository was not checked "
+                          f"({res['_other_root_why']}), so another repository may be next")
     for k in [k for k in res if k.startswith("_")]:
         res.pop(k)
 
