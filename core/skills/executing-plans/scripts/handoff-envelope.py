@@ -114,6 +114,14 @@ or a gate check verbatim and may contain either word; the value is the next
 whitespace-free token with backticks stripped, so list markers, backticks and a
 trailing `(at abc1234)` note are tolerated. A path containing spaces is not supported.
 
+`ready` is stricter than that, on purpose: before publishing, it runs those checks and
+then reads `handoff_id:`, `cwd:` and `branch:` the way `checkpoint` writes them, once
+each, alone at a line start, the whole rest of the line as the value. So a list
+marker, a trailing note or two fields on one line, which `verify` tolerates in an older
+hand-written block, is refused at `ready` with the code naming the field: such a value
+can name something other than what `verify` reads (`branch: feat (to be created)`,
+2026-11-17). The fix is to write the block with `checkpoint`.
+
 checkpoint --handoff-id ID --plan PLAN --next 'Task N.M' --reason TEXT [--title T]
 [--notes -|FILE] [--sub-plan-boundary] [--subplan N] [--current-subplan N] is the one
 writer of the block;
