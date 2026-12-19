@@ -20,7 +20,7 @@ envelope is ever committed.
 |---|---|---|
 | `<id>.ready.json` | the session handing off | `HANDOFF_READY`: the plan's `RESUME HERE` block names this id |
 | `<id>.accepted.json` | the fresh session | `HANDOFF_ACCEPTED`: it verified the handoff and owns the plan |
-| `<id>.failed.json` | the fresh session | `HANDOFF_FAILED`: it could not take the plan; `failure_code` says why |
+| `<id>.failed.json` | the fresh session | `HANDOFF_FAILED`: it could not take the plan; `failure_code` says why. A refused `accept` writes it itself, with the refusal's code |
 | `request.json` | the supervisor | the owner asks this session to hand off at its next gate |
 
 A handoff id matches `^h-[0-9a-f]{20}$`. One id has one outcome: `accepted` and `failed`
@@ -166,7 +166,9 @@ are mandatory. `selection.subplan` is the explicitly chosen executable entry or 
 `selection.current_subplan` names the completed current entry at a boundary (otherwise null);
 `selection.boundary` says whether to resolve the next master entry. The source plan's
 last RESUME HERE block names this id, destination `cwd:`/`branch:`, destination
-`plan:` and `next: Task N.M`. It is the authoritative continuation checkpoint.
+`plan:` and `next: Task N.M`. It is the authoritative continuation checkpoint. A reader
+looking for the block opens `source_plan`, never `plan`: across a boundary `plan` is the
+next work's plan, which holds no block.
 
 Use `ready --root SOURCE --plan SOURCE_PLAN --next 'Task N.M'`, with
 `--sub-plan-boundary` and optional `--subplan N` at a master boundary.
