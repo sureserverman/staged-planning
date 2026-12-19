@@ -99,20 +99,35 @@ plan outside the repo rides none).
 
 ## On `handoff`
 
-`<repo root>` below is the git top level (`git rev-parse --show-toplevel`). OpenCode carries no
-supervised handoff: this package ships no handoff envelope, so there is no handoff id to mint
-and no `ready` envelope to write. The `RESUME HERE` block and the plan are the whole handoff.
+`<repo root>` below is the git top level (`git rev-parse --show-toplevel`). This package ships
+`handoff-envelope.py` for its block writer. No supervisor reads an OpenCode envelope yet, so
+there is no `ready` envelope to write: the `RESUME HERE` block and the plan are the whole
+handoff.
 
-1. Append a `RESUME HERE` block under the stage's handoff note, its heading in column 0:
+0. Mint the handoff id once, before the handoff commit, and keep it for steps 1 and 3:
 
    ```
-   **RESUME HERE (<YYYY-MM-DD>):**
-   reason: <the script's reason: line, verbatim>
-   plan: <absolute plan path>   cwd: <repo root>   branch: <branch>
-   next: Task <N.M> — <title>
-   `dispatch: …`  `review: …`  `residuals: …`   (the gate report's lines, verbatim)
-   **Decisions in force:** <IDs>
+   python3 <planning-plugin>/skills/executing-plans/scripts/handoff-envelope.py new-id --root <repo root>
    ```
+
+1. Run `checkpoint`, which writes the `RESUME HERE` block; never write it by hand:
+
+   ```
+   python3 <planning-plugin>/skills/executing-plans/scripts/handoff-envelope.py checkpoint \
+     --root <repo root> --handoff-id <id> --plan <absolute plan path> \
+     --next 'Task <N.M>' --title '<title>' --reason '<the script's reason: line, verbatim>' \
+     --notes <a file holding the notes>
+   ```
+
+   It appends the block as the plan's last, one field per line, turns every older block
+   heading into `**Earlier RESUME HERE (`, and reads the result back before it writes, so the
+   next session finds this block and no older one. The notes are the gate report's
+   `dispatch:`, `review:` and `residuals:` lines, verbatim, the `running:` line below, and
+   `**Decisions in force:** <IDs>`. At a sub-plan boundary in this same root, the block goes in
+   the next sub-plan: the plan the held run is on (`close-out.md` § Last step, every
+   close-out). `checkpoint` refuses any other plan there with `state-ownership` and names the
+   right one. In another root the block goes in the closing sub-plan, with
+   `--sub-plan-boundary`. Exit 3 prints what is wrong: fix it and run it again.
 
    Before writing it, list the background jobs and agents this run started, stop each whose
    result was used (on OpenCode by `kill` of its pid or process group —
@@ -125,11 +140,11 @@ and no `ready` envelope to write. The `RESUME HERE` block and the plan are the w
    of its own.
 2. Commit it as its own `"Stage N handoff"` commit, whose body carries the same `reason:`
    line — the gate commit is already made, since the script runs after it. When the plan
-   lives outside the repo, write the block at the plan's absolute path and make the same
-   commit empty (`--allow-empty`), so the repo records why the run stopped.
+   lives outside the repo, `checkpoint` writes the block at the plan's absolute path; make the
+   same commit empty (`--allow-empty`), so the repo records why the run stopped.
 3. Run `plan-state.py set-blocker` with disposition handoff, the prevented next operation,
-   original measurement evidence, fresh-session dependency, remaining work and the script's
-   verbatim reason. The writer projects `phase: "handoff"`. This records the stop for the
+   original measurement evidence, fresh-session dependency, remaining work, the script's
+   verbatim reason and the minted `handoff_id`. The writer projects `phase: "handoff"`. This records the stop for the
    next reader; on OpenCode it does not hold the session.
 4. End the turn with the reason and one line telling the user to resume in a fresh session
    pointed at the plan path. That line is not an `ACTION NEEDED:` block — nothing is being

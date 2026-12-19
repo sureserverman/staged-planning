@@ -31,7 +31,7 @@ skills/executing-plans/references/gate-failure-procedure.md:
 skills/executing-plans/references/integration.md:
   base_sha256: 2a2568da9eccea44531bb979ef6a8aa29d6c7798ff4f3b20988283f82c6c3116
 skills/executing-plans/references/master-plans.md:
-  base_sha256: 82e98bbbf7fc68b742ce383e7ffdc3cd1e6c66e9bc39cb1cda2459d6df4f49c9
+  base_sha256: 0080711185f263b2418e1240fea12f7f8c7888dfbf64b7c07664c9e7bb4bbe93
 skills/executing-plans/references/plan-continue-hook.md:
   base_sha256: 0541f7d8e1817bd4bb00418fc1cdd347698a753a0063a6322e6a670dafc253f5
 skills/executing-plans/references/preflight-checks.md:
@@ -39,7 +39,7 @@ skills/executing-plans/references/preflight-checks.md:
 skills/executing-plans/references/progress-state-file.md:
   base_sha256: c5d9425f4dd5768ad56e6921a01259a375d7927a14ee9208f839032a44e06094
 skills/executing-plans/references/session-handoff.md:
-  base_sha256: 24b1b3f113652f4ddba39887638db262137e03881e0d84c02a66dba82aeacd9b
+  base_sha256: dcf30600e032421c87b2067e419bce4326f505358fb4f9e80d5befa058f2878f
 skills/executing-plans/references/stack-routing.md:
   base_sha256: 388352abe5176adfca594472192dfdc0705f1d9cdefe8d133a961c80bc6f3f43
 skills/executing-plans/references/stage-gate.md:

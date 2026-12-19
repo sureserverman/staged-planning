@@ -40,7 +40,7 @@ skills/executing-plans/references/plan-continue-hook.md:
 skills/executing-plans/references/progress-state-file.md:
   base_sha256: c5d9425f4dd5768ad56e6921a01259a375d7927a14ee9208f839032a44e06094
 skills/executing-plans/references/session-handoff.md:
-  base_sha256: 24b1b3f113652f4ddba39887638db262137e03881e0d84c02a66dba82aeacd9b
+  base_sha256: dcf30600e032421c87b2067e419bce4326f505358fb4f9e80d5befa058f2878f
 skills/executing-plans/references/stack-routing.md:
   base_sha256: 388352abe5176adfca594472192dfdc0705f1d9cdefe8d133a961c80bc6f3f43
 skills/executing-plans/references/stage-gate.md:

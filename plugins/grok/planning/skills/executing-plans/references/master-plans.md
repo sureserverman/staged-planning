@@ -37,7 +37,11 @@ gate and surfaces only at the master close-out — the most expensive place to f
    natural context-reset boundary (the trunk's Context resets at stage boundaries, scaled
    up): after the `"Sub-plan N green"` commit (item 3), run `../scripts/context-usage.py
    --sub-plan-boundary --plan <the sub-plan that closed>` in the next run_terminal_command call. `handoff` → run session-handoff.md § On `handoff`
-   (its id, `RESUME HERE` block and envelope), writing the block under the register entry, and stop, naming the master path for the fresh session; `continue` →
+   (its id, `RESUME HERE` block and envelope) and stop, naming the plan the block is in for the
+   fresh session. At a sub-plan boundary in this same root, the block goes in the next
+   sub-plan, the plan the run is then held on; in another root it goes in the closing
+   sub-plan, with the boundary flags. `checkpoint` writes it and refuses a plan in this root
+   other than the next sub-plan; `continue` →
    open the next sub-plan now (`session-handoff.md`). The master
    file — register `Status` flips plus its handoff notes — is the cross-session handoff
    artifact; a fresh session needs the master, the next sub-plan, and nothing else.

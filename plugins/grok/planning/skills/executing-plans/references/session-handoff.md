@@ -131,22 +131,28 @@ the owner's request. A supervisor must resolve its project directory to the same
    ```
 
    (`../scripts/handoff-envelope.py`; it prints `h-` and 20 hex characters.)
-1. Append a `RESUME HERE` block under the stage's handoff note. Write its heading in column
-   0: a successor's `handoff-envelope.py verify` reads the plan's last such block and checks
-   its `handoff_id:`, `cwd:` and `branch:` against the handoff. Give each field its own
-   line: the version-2 reader reads a field only at a line start.
+1. Run `checkpoint`, which writes the `RESUME HERE` block; never write it by hand:
 
    ```
-   **RESUME HERE (<YYYY-MM-DD>):**
-   handoff_id: <id>
-   reason: <the script's reason: line, verbatim>
-   cwd: <repo root>
-   branch: <branch>
-   plan: <absolute plan path>
-   next: Task <N.M> — <title>
-   `dispatch: …`  `review: …`  `residuals: …`   (the gate report's lines, verbatim)
-   **Decisions in force:** <IDs>
+   python3 <planning-plugin>/skills/executing-plans/scripts/handoff-envelope.py checkpoint \
+     --root <repo root> --handoff-id <id> --plan <absolute plan path> \
+     --next 'Task <N.M>' --title '<title>' --reason '<the script's reason: line, verbatim>' \
+     --notes <a file holding the notes>
    ```
+
+   It appends the block as the plan's last, one field per line (`handoff_id:`, `reason:`,
+   `cwd:`, `branch:`, `plan:`, `next:`), turns every older block heading into
+   `**Earlier RESUME HERE (`, and reads the result back as the successor will before it
+   writes: a successor's `handoff-envelope.py verify` reads the plan's last block and checks
+   its `handoff_id:`, `cwd:` and `branch:` against the handoff. The notes are the gate
+   report's `dispatch:`, `review:` and `residuals:` lines, verbatim, the `running:` line
+   below, and `**Decisions in force:** <IDs>`; a notes line that is a heading, a fence or one
+   of the six fields is refused. At a sub-plan boundary in this same root, the block goes in
+   the next sub-plan: the plan the held run is on (`close-out.md` § Last step, every
+   close-out). `checkpoint` refuses any other plan there with `state-ownership` and names the
+   right one. In another root the block goes in the closing sub-plan, written with the
+   boundary flags (§ Version-2 publication and adoption). Exit 3 prints the code the
+   successor would refuse with: fix what it names and run it again.
 
    Before writing it, list the background tasks and agents this run started, by the id each
    launch result and completion notification carried, stop each whose result was used
@@ -157,8 +163,8 @@ the owner's request. A supervisor must resolve its project directory to the same
    know what is still working before it starts anything of its own.
 2. Commit it as its own `"Stage N handoff"` commit, whose body carries the same `reason:`
    line — the gate commit is already made, since the script runs after it. When the plan
-   lives outside the repo, write the block at the plan's absolute path and make the same
-   commit empty (`--allow-empty`), so the repo records why the run stopped.
+   lives outside the repo, `checkpoint` writes the block at the plan's absolute path; make the
+   same commit empty (`--allow-empty`), so the repo records why the run stopped.
 3. Run `plan-state.py set-blocker` with disposition handoff, the
    prevented next operation, original measurement evidence, fresh-session dependency,
    remaining work, the script's verbatim reason and the minted `handoff_id`. The writer projects
@@ -301,20 +307,15 @@ master, supply `current_subplan=N` for its completed current entry. An ambiguous
 choice needs the owner's explicit selection. Preserve parent master linkage and
 re-read its owner constraints. No inference from a records directory is permitted.
 
-Write the source plan's last RESUME HERE block with one field per line:
+Write the source plan's block with `checkpoint`, passing the `--next` and boundary flags
+`ready` will get:
 
 ```text
-**RESUME HERE (2026-01-01):**
-handoff_id: h-0123456789abcdef0123
-reason: <the original measured reason>
-cwd: /work/river
-branch: feature
-plan: /records/next-plan.md
-next: Task 1.1
+python3 <planning-plugin>/skills/executing-plans/scripts/handoff-envelope.py checkpoint --root SOURCE --handoff-id ID --plan SOURCE_PLAN --next 'Task N.M' --reason TEXT --notes FILE --sub-plan-boundary --current-subplan N
 ```
 
-The id, root, branch, plan and next locator must agree exactly with the resolved
-destination; paths may contain spaces. Keep the measured handoff commit and source
+It resolves the destination exactly as `ready` does, so the id, root, branch, plan and
+next locator agree with it; paths may contain spaces. Keep the measured handoff commit and source
 `plan-state.py set-blocker` sequence, then publish from the original source cwd:
 
 ```text
@@ -325,8 +326,8 @@ Omit boundary flags within a sub-plan. `--current-subplan` is mandatory only whe
 SOURCE_PLAN is the master; optional `--subplan N` selects among executable entries.
 **When the next sub-plan runs in this same root, SOURCE_PLAN is that next sub-plan.**
 Finish the closed run, then init and hold one on the next sub-plan
-(`close-out.md` § Last step, every close-out). Write the block in that next sub-plan and
-omit the boundary flags. The successor resumes that one run, and `accept` needs it on the destination
+(`close-out.md` § Last step, every close-out). At a sub-plan boundary in this same root, the
+block goes in the next sub-plan: run `checkpoint` on it and omit the boundary flags. The successor resumes that one run, and `accept` needs it on the destination
 plan. So `ready` refuses `state-ownership` when the held run is on another plan than
 the next work in the same root.
 The writer resolves the original predecessor identity before freezing the ready
