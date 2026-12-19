@@ -134,7 +134,6 @@ versions advertises `PLANNING_HANDOFF_VERSIONS=1,2` to newly launched sessions. 
 no advertisement a writer uses v1. An old reader refuses version 2; deploy the
 new reader before enabling cross-root writing. Missing v2 capability on a cross-root
 request means `manual-continuation` (exit 3), with no envelope and no fallback launch.
-OpenCode does not gain supervisor support from this protocol extension.
 
 The channel always belongs to the **source root**. All ready, accepted and failed
 files for one id remain in that root's `.claude/handoffs/`, even when the successor

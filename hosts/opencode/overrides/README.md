@@ -115,8 +115,9 @@ record landed where the records home says, and treat a missing one as a failed r
 
 The progress bar draws under the prompt from the package's `plugins` entry. There is no band or plan pane, and no automatic continuation
 at Stop. A design handoff is read from a local export only: OpenCode has no design tool.
-The `RESUME HERE` block is written by the same tool as on every host, but no supervisor
-rolls an OpenCode session over: the next session is started by hand. Context use is measured from OpenCode's own
+A handoff works as on every host: the same tool writes the `RESUME HERE` block and tells a
+supervisor (`ready`), and a session started with `--adopt-handoff <id>` verifies and accepts
+it. With no supervisor, `ready` writes nothing and the next session is started by hand. Context use is measured from OpenCode's own
 session store, against the window its config or model catalog gives. The repository's `docs/host-matrix.md` lists every
 feature's status on each host.
 

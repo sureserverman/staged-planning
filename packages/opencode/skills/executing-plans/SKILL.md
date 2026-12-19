@@ -214,8 +214,8 @@ consequence when it widens the diff into a risk-listed area: `references/bug-is-
 
 ## Phase 1 — Load and critique
 
-1. Read the plan file in full. A supervised handoff (`--adopt-handoff <id>`) is not carried
-   on OpenCode: no supervisor reads its envelopes, so a run always starts from the plan
+1. Read the plan file in full — with `--adopt-handoff <id>`, after
+   `references/session-handoff.md` § Adopting a handoff verifies it
 2. Verify the structure: Research Summary, Preflight, Stages with the expected fields. **For
    a light plan those first two and the Risk / Rollback / Blocks / Dispatch fields are
    correctly absent — do not flag it**; verify instead a single stage of 2–5 tasks, each with
@@ -726,9 +726,8 @@ degraded context, and the plan file is already the handoff artifact.
 - **Stop on a measured reason, never by eye.** After each gate commit, in a separate call, run
   `python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py` from the repo root;
   on OpenCode it reads this session's context from OpenCode's own session store. Its rules —
-  **context**, **dead weight**, **sub-plan boundary** — and **dated wait** decide `handoff`
-  (the supervisor's **requested** rule is not carried: no supervisor rolls an OpenCode
-  session over), which writes `RESUME HERE` and
+  **requested**, **context**, **dead weight**, **sub-plan boundary** — and **dated wait**
+  decide `handoff`, which writes `RESUME HERE` and
   `phase: "handoff"`. `unknown` never stops, no rule fires before a gate, and a stop without
   the script's `reason:` is not a legal stop (`references/session-handoff.md`).
 - **Resuming fresh:** a new session reads the Research Summary, `Status:` flips, handoff

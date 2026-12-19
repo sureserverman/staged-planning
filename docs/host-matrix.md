@@ -13,7 +13,7 @@ Each feature's status per host: `native` (the host does it as the identity host 
 | `proof-guard` | a tool-use guard refuses a commit while a proof run has, or may have left, the code broken | native | equivalent | native | equivalent |
 | `dispatch-log` | a hook logs each agent dispatch, for the review-ledger check | native | equivalent | native | equivalent |
 | `commit-check` | a hook after each shell command names a new task commit that lacks its proof, to the agent | native | equivalent | native | equivalent |
-| `handoff-envelope` | a session handoff writes and verifies the handoff envelopes | native | native | native | absent |
+| `handoff-envelope` | a session handoff writes and verifies the handoff envelopes | native | native | native | native |
 | `plan-progress` | the execution state file the progress display and the tools read | native | native | native | native |
 | `statusline` | a status-line progress bar for the plan in flight | native | equivalent | equivalent | equivalent |
 | `band-pane-mod` | the band and pane above the prompt that show the plan in flight | native | absent | absent | absent |
@@ -49,7 +49,7 @@ Each feature's status per host: `native` (the host does it as the identity host 
 - **opencode / `commit-check`** (equivalent): commit-check.ts runs core's commit-check.sh from execute.after on the shell tool and adds what it says to the result the model reads (checked live on OpenCode 2.5.1)
 - **codex / `handoff-envelope`** (native): the writer learns its id from $PLANNING_SUPERVISOR_ID_CMD, as on every host
 - **grok / `handoff-envelope`** (native): the writer learns its id from $PLANNING_SUPERVISOR_ID_CMD, as on every host; not exercised by the probe
-- **opencode / `handoff-envelope`** (absent): handoff-envelope.py ships and writes the RESUME HERE block (checkpoint), as on every host; supervised handoff is waived on OpenCode while no supervisor reads its envelopes: no ready envelope is written, and the next session is resumed by hand
+- **opencode / `handoff-envelope`** (native): the writer learns its id from $PLANNING_SUPERVISOR_ID_CMD, as on every host
 - **opencode / `plan-progress`** (native): the state file is written as on every host, and the build ships core's plan-progress.py with its budget, stage-order and dispatch checks
 - **codex / `statusline`** (equivalent): experimental: the plugin's MCP server scripts/statusline-provider.py draws the bar in Codex's footer once the user runs `codex features enable tui_extensions_statusline` ("Custom status line") and picks the provider Plan progress in /statusline; the footer keeps the user's status-line items above the bar, all but task-progress; it needs codex-cli 0.177.1 or later
 - **grok / `statusline`** (equivalent): a [ui.status_line] command row in ~/.grok/config.toml runs statusline-chain.sh, which draws the bar from core's renderer; statusline-install-grok.py writes it, pointing at the Grok install
@@ -62,7 +62,7 @@ Each feature's status per host: `native` (the host does it as the identity host 
 - **opencode / `design-sync`** (equivalent): a local handoff pack only; DesignSync is a Claude Code connector that OpenCode does not have
 - **codex / `context-usage`** (equivalent): a fork reads Codex's session rollout files instead of a transcript
 - **grok / `context-usage`** (equivalent): of what the probe read, the window a session occupies reaches only a status-line command row (context_window.context_tokens of .context_window_size); the row the bar installs keeps it for context-usage.py (Task 2.4). A reading counts for 2 minutes and is checked against HEAD: on the shell route the row redraws on a HEAD move and during a turn, so a gate's reading is recent; on the daemon route (the probe's interactive session) it redraws only at turn start and end, so at a gate, where HEAD has moved, the verdict is unknown, as in every headless session. usage.json holds billed totals
-- **opencode / `context-usage`** (equivalent): a fork reads OpenCode 2's SQLite session store (session_v2, session_message, session_part) and the window from opencode.json or the store's model catalog instead of a transcript, with four stop rules: the supervisor's rollover request goes with the handoff envelope; a store with only version 1 tables reads unknown
+- **opencode / `context-usage`** (equivalent): a fork reads OpenCode 2's SQLite session store (session_v2, session_message, session_part) and the window from opencode.json or the store's model catalog instead of a transcript, with core's five stop rules (the owner's rollover request read through the shipped handoff-envelope.py); a store with only version 1 tables reads unknown
 - **codex / `commands`** (absent): no slash commands: Codex invokes skills by name, and the one command installs a status line Codex does not have
 - **grok / `commands`** (native): a plugin command is listed among the skills (statusline); not invoked by the probe
 - **opencode / `commands`** (equivalent): the plugin's setup registers backlog, decisions and project-maturity through ctx.command.transform, each a prompt that hands off to its skill; the server's command list held all three (probe, 2.5.1); no statusline command, since the bar is the package's TUI slot and needs no setup step

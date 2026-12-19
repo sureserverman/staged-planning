@@ -76,6 +76,12 @@ copies = [ROOT / 'core/skills/executing-plans/references/session-handoff.md']
 copies += sorted(ROOT.glob('hosts/*/overrides/skills/executing-plans/references/session-handoff.md'))
 carrying = [p for p in copies if '## Adopting a handoff (`--adopt-handoff' in p.read_text()]
 check('the core copy carries the adoption procedure', carrying[:1] == copies[:1])
+for path in copies:
+    check(f'{path.relative_to(ROOT)}: carries the adoption procedure (every host ships the handoff)',
+          path in carrying)
+opencode = ROOT / 'hosts/opencode/overrides/skills/executing-plans/references/session-handoff.md'
+check('the OpenCode copy names the skill as OpenCode invokes it',
+      'run `executing-plans` with `--adopt-handoff <id>`' in ' '.join(opencode.read_text().split()))
 
 for path in copies:
     rel = path.relative_to(ROOT)
