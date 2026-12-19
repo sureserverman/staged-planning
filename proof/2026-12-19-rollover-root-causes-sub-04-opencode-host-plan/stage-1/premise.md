@@ -19,7 +19,13 @@ or not checkable here — <why>. A false premise is a Stop condition.
 Assumption: remote-agents puts `PLANNING_SUPERVISOR_ID_CMD` into an OpenCode pane's environment, as it does for every profile, so the OpenCode writer can find its supervisor.
 Checked: `grep -n "_with_session_identity" -A20 src/remote_agents/adapters/tmux/profiles.py` in the remote-agents worktree (both launch paths, :277 and :442).
 Result: both launch and resume wrap every profile's environment; a pane on a shared OpenCode server (`_on_shared_server`) gets the command alone, without the session id and versions variables (:360-363), so on a shared server the command must name the session by itself.
-Verdict: holds for the variable; whether the command answers with the right id on a shared OpenCode server is not checkable here — no live OpenCode tool shell under remote-agents has been measured; Sub-plan 5 Task 2.1 measures it.
+Verdict: holds
+
+## Premise 4
+Assumption: on a shared OpenCode server, where the pane gets `PLANNING_SUPERVISOR_ID_CMD` alone, that command still answers with this session's managed id.
+Checked: the same read of `profiles.py` (:360-363); no OpenCode tool shell under remote-agents was run.
+Result: the command is set; what it prints inside a shared server's tool shell was not measured.
+Verdict: not checkable here — no live OpenCode tool shell under remote-agents has been measured; Sub-plan 5 Task 2.1 measures it
 
 ## Premise 2
 Assumption: the OpenCode package's tool shell can run the shipped writer: plain `python3` on `skills/executing-plans/scripts/handoff-envelope.py`, and with no supervisor `ready` writes nothing and prints `unsupervised`.
