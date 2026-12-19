@@ -141,8 +141,15 @@ It writes
 
 as the file's last block, after every other line. Every earlier column-0 block heading
 outside a fence becomes `**Earlier RESUME HERE (`, so the reader cannot pick an older
-one. A block already naming ID is replaced, keeping its heading, so a second identical
-run leaves the same bytes. The file is replaced by rename. Stdin is read only for
+one. A block already naming ID and identical to the one it would write, at the end of the
+file, is left as it is, so a second identical run leaves the same bytes; any other
+earlier block, the same id's included, is demoted and the new block appended, so no
+line of the plan is ever dropped. A `--reason` starting `reason:` (context-usage.py's
+line, verbatim) loses that key. The result is read back with last_block before it is
+written: a block an unclosed fence or a heading would hide is refused, exit 3
+`id-mismatch`, and nothing is written. A plan that is not strict UTF-8 with \\n line
+ends, one that would grow past 8 MiB, or one changed while checkpoint ran is refused,
+exit 1, unwritten; the new file is fsynced before the rename and the folder after. The file is replaced by rename. Stdin is read only for
 `--notes -`, so a caller that never closes it cannot hang the writer. Refusals write
 nothing: a notes line that is a block heading, a markdown heading, a fence or one of the six
 field lines exits 2 naming the notes; a destination the resolver refuses exits 3 with
@@ -153,7 +160,8 @@ same root is where the block goes).
 Importable: request_pending(root, env) -> bool, for context-usage.py to load through
 importlib (the hyphenated filename prevents a plain import).
 
-Exit codes: 0 ok; 1 refused write / no pending request; 2 bad CLI usage; 3 verify failed.
+Exit codes: 0 ok; 1 refused write (an envelope, or checkpoint's plan rewrite) / no pending
+request; 2 bad CLI usage; 3 verify failed, or ready, accept or checkpoint refused with a code.
 
 Version 2 is negotiated by PLANNING_HANDOFF_VERSIONS and implemented in
 handoff_v2.py with handoff_destination.py. `ready --next 'Task N.M'` resolves the
@@ -807,38 +815,81 @@ def checkpoint_text(text, handoff_id, fields, notes, date):
     """The plan text with the block for `handoff_id` as its last block, older ones demoted."""
     lines = text.splitlines()
     spans = _block_spans(lines)
-    heading = f"**RESUME HERE ({date}):**"
-    drop = None
+    body = [f"{k}: {fields[k]}" for k in BLOCK_FIELDS] + notes
     if spans:
         s, e = spans[-1]
-        if block_field(lines[s:e], "handoff_id") == handoff_id:
-            heading, drop = lines[s], (s, e)
+        tail = lines[s + 1:e]
+        while tail and not tail[-1].strip():
+            tail.pop()
+        rest = [l for l in lines[e:] if l.strip()]
+        # The same block already ends the file: a rerun leaves the bytes as they are.
+        if block_field(lines[s:e], "handoff_id") == handoff_id and tail == body and not rest:
+            return text
     starts = {s for s, _ in spans}
-    kept = []
-    for i, line in enumerate(lines):
-        if drop and drop[0] <= i < drop[1]:
-            continue
-        if i in starts:
-            line = "**Earlier RESUME HERE (" + line[len("**RESUME HERE ("):]
-        kept.append(line)
+    kept = ["**Earlier RESUME HERE (" + line[len("**RESUME HERE ("):] if i in starts else line
+            for i, line in enumerate(lines)]
     while kept and not kept[-1].strip():
         kept.pop()
-    block = [heading] + [f"{k}: {fields[k]}" for k in BLOCK_FIELDS] + notes
-    return "\n".join(kept + [""] + block) + "\n"
+    return "\n".join(kept + ["", f"**RESUME HERE ({date}):**"] + body) + "\n"
+
+
+# Characters str.splitlines() ends a line at, besides "\n": a plan carrying one would be
+# rewritten with a newline in its place, so checkpoint refuses it rather than change
+# bytes outside the block.
+OTHER_LINE_BREAKS = "\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+
+
+def one_line(value):
+    return len(value.splitlines()) == 1 and not any(c in value for c in OTHER_LINE_BREAKS + "\n")
+
+
+def read_plan_exact(plan):
+    """(text, stat) of the plan as strict UTF-8 with "\n" line ends only, or (None, why)."""
+    try:
+        fd = os.open(plan, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError as exc:
+        return None, f"cannot open it ({exc.strerror})"
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_PLAN_BYTES:
+            return None, "it is not a regular file of at most 8 MiB"
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        data = b"".join(chunks)
+    except OSError as exc:
+        return None, f"cannot read it ({exc.strerror})"
+    finally:
+        os.close(fd)
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None, "it is not UTF-8; rewriting it would replace bytes outside the block"
+    if any(c in text for c in OTHER_LINE_BREAKS):
+        return None, ("it has a line break other than \\n (a CR, form feed or U+2028); "
+                      "rewriting it would change lines outside the block")
+    return text, st
 
 
 def write_checkpoint(args, notes_text):
     """Write the block; return (exit code, line to print, stream)."""
     from handoff_destination import DestinationError, resolve_destination
     reason = args.reason.strip()
-    if not reason or "\n" in reason or "\r" in reason:
+    if reason.startswith("reason:"):        # context-usage.py prints its line with the key
+        reason = reason[len("reason:"):].strip()
+    if not reason or not one_line(reason):
         return 2, "refused: --reason must be one non-empty line", sys.stderr
-    if args.title is not None and ("\n" in args.title or " — " in args.title):
+    if args.title is not None and (not one_line(args.title) or " — " in args.title):
         return 2, "refused: --title must be one line without ' — '", sys.stderr
+    if any(c in notes_text for c in OTHER_LINE_BREAKS):
+        return 2, "refused: the notes may end lines only with \\n", sys.stderr
     notes = notes_text.splitlines()
     for line in notes:
         if BLOCK_START.match(line) or MD_HEADING.match(line) or FENCE.match(line) or NOTE_REFUSED.match(line):
-            return 2, (f"refused: the notes on stdin may not carry a block heading, a markdown "
+            return 2, (f"refused: the notes may not carry a block heading, a markdown "
                        f"heading, a fence or a block field; this line: {line!r}"), sys.stderr
     root = os.path.realpath(args.root)
     plan = os.path.realpath(args.plan)
@@ -854,29 +905,56 @@ def write_checkpoint(args, notes_text):
             raise DestinationError("state-ownership")
     except DestinationError as exc:
         return 3, exc.code, sys.stdout
-    text = read_plan(plan)
+    text, st = read_plan_exact(plan)
     if text is None:
-        return 3, "plan-missing", sys.stdout
+        return 1, f"refused: checkpoint will not rewrite {plan}: {st}", sys.stderr
     fields = {"handoff_id": args.handoff_id, "reason": reason, "cwd": d["root"],
               "branch": d["branch"], "plan": d["plan"],
               "next": args.next + (f" — {args.title}" if args.title else "")}
     new = checkpoint_text(text, args.handoff_id, fields, notes,
                           datetime.date.today().isoformat())
+    # Read the result back the way the successor will: an unbalanced fence or a heading
+    # inside an older block can hide the new block from last_block.
+    lines = last_block(new)
+    for key in ("handoff_id", "cwd", "branch", "plan", "next"):
+        got = [line[len(key) + 1:].strip() for line in lines or [] if line.startswith(key + ":")]
+        if got != [fields[key]]:
+            print(f"refused: the reader would not see the new block's {key}: (an unclosed fence "
+                  f"or a heading earlier in {plan} hides it); fix the plan and run checkpoint "
+                  f"again", file=sys.stderr)
+            return 3, "id-mismatch", sys.stdout
+    if len(new.encode("utf-8")) > MAX_PLAN_BYTES:
+        return 1, f"refused: {plan} would grow past the readers' 8 MiB limit", sys.stderr
     if new != text:
         folder = os.path.dirname(plan)
         tmp = os.path.join(folder, f".{os.path.basename(plan)}.{secrets.token_hex(6)}.tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        dfd = None
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(new)
-            os.chmod(tmp, stat.S_IMODE(os.stat(plan).st_mode))
-            os.replace(tmp, plan)
-        except BaseException:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+                with os.fdopen(fd, "wb") as f:
+                    f.write(new.encode("utf-8"))
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.chmod(tmp, stat.S_IMODE(st.st_mode))
+                now = os.stat(plan)
+                if (now.st_ino, now.st_size, now.st_mtime_ns) != (st.st_ino, st.st_size, st.st_mtime_ns):
+                    os.unlink(tmp)
+                    return 1, f"refused: {plan} changed while checkpoint ran; run it again", sys.stderr
+                os.replace(tmp, plan)
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+            dfd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+            os.fsync(dfd)
+        except OSError as exc:
+            return 1, f"refused: could not rewrite {plan}: {exc.strerror} ({exc.filename or folder})", sys.stderr
+        finally:
+            if dfd is not None:
+                os.close(dfd)
     return 0, plan, sys.stdout
 
 
@@ -1144,6 +1222,9 @@ def main(argv=None):
         # Publish only what the successor's verify will accept (R5, 2026-12-19).
         refusal = ready_refusal(args.root, args.handoff_id, read_plan(args.plan))
         if refusal is not None:
+            if refusal == "cwd-mismatch" and any(c.isspace() for c in os.path.realpath(args.root)):
+                print("refused: the root's path holds a space, which the version-1 reader cuts at; "
+                      "this handoff needs a version-2 supervisor (ready --next)", file=sys.stderr)
             print(f"refused: the successor would fail this handoff {refusal}; write the block with "
                   f"`handoff-envelope.py checkpoint` and run ready again", file=sys.stderr)
             print(refusal)

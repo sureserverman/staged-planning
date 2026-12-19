@@ -52,7 +52,7 @@ skills/executing-plans/scripts/context-usage.py:
   host_fact: Codex records each turn's token use and the context window in its session rollout under $CODEX_HOME/sessions, not in a Claude Code transcript, so the fork reads the rollout.
   depends_on:
     hooks/plan_continue_classify.py: cdfe2e50a84e8c7309aefaea60a2d5f099e7ea41d40523950aea9720f36e7eff
-    skills/executing-plans/scripts/handoff-envelope.py: eb69d29eb7471846377ce8042039991a6819f68142b47ca367d2b166b505d255
+    skills/executing-plans/scripts/handoff-envelope.py: 111b519f1e6c5ab4b2220f7dcc82b87393a940e86e614b10843f4acb82fb0f7c
 skills/executing-plans/scripts/review-ledger-check.py:
   base_sha256: 06c300bff5e52cbe13eb70d305f2fa5850783bbbfede207f980fcc5f866a2136
   host_fact: Codex hooks see a spawned agent only at SubagentStart and SubagentStop, with its role and id but no description, so gate mode matches each claimed review against a start row of the claimed role.

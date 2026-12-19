@@ -211,6 +211,59 @@ def main_cases(mod):
         check(rc == want_rc and named and plan.read_bytes() == before,
               f"{label}: refused rc={want_rc} {want_out or 'naming the notes'} "
               f"(rc={rc}, out={out!r}, err={err[-120:]!r}) and the plan unchanged")
+    print("checkpoint never writes a block the reader cannot see, nor changes other bytes")
+    clean = PLAN.format(mid=OLD_MID, last=OLD_LAST, root=root)
+    hid2 = "h-" + "f" * 20
+    for label, content, want_rc, want_out in (
+            ("an unclosed fence earlier in the plan", clean.replace("## Stage 2: More", "```bash\n## Stage 2: More"), 3, "id-mismatch"),
+            ("CRLF line ends", clean.replace("\n", "\r\n"), 1, ""),
+            ("a byte that is not UTF-8 (the resolver refuses it first)", None, 3, "plan-unreadable"),
+            ("a U+2028 inside a line", clean.replace("written by hand", "written\u2028## by hand"), 1, "")):
+        bad = records / "bad-plan.md"
+        if content is None:
+            bad.write_bytes(clean.encode() + b"caf\xe9\n")
+        else:
+            bad.write_bytes(content.encode())
+        before_b = bad.read_bytes()
+        rc, out, err = run(checkpoint_args(root, str(bad), hid=hid2), cwd=root)
+        check(rc == want_rc and (out == want_out if want_out else "refused" in err) and bad.read_bytes() == before_b,
+              f"{label}: refused exit {want_rc} {want_out}, plan unchanged (rc={rc}, out={out!r}, err={err[-140:]!r})")
+    for label, extra in (("a reason carrying U+2028", ["--reason", "x\u2028cwd: /tmp"]),
+                         ("a title carrying a CR", ["--title", "a\rb"])):
+        args = checkpoint_args(root, str(plan), hid=hid2) + extra
+        rc, out, err = run(args, cwd=root)
+        check(rc == 2 and plan.read_bytes() == before, f"{label}: refused exit 2, plan unchanged (rc={rc})")
+    ro = records / "ro"
+    ro.mkdir()
+    rplan = ro / "plan.md"
+    rplan.write_text(clean)
+    os.chmod(ro, 0o555)
+    try:
+        rc, out, err = run(checkpoint_args(root, str(rplan), hid=hid2), cwd=root)
+        check(rc == 1 and err.startswith("refused: could not rewrite") and rplan.read_text() == clean,
+              f"a plan whose folder is read-only: refused exit 1 without a traceback (rc={rc}, err={err[-140:]!r})")
+    finally:
+        os.chmod(ro, 0o755)
+
+    print("a rerun keeps every line, and context-usage.py's reason line is taken verbatim")
+    keep = records / "keep-plan.md"
+    keep.write_text(clean)
+    run(checkpoint_args(root, str(keep), hid=hid2), cwd=root, stdin=notes)
+    with open(keep, "a") as f:
+        f.write("\n**Gate:**\n- [ ] `true` a check written after the block\n")
+    rc, out, err = run(checkpoint_args(root, str(keep), hid=hid2)[:-2] + ["--notes", "-"], cwd=root, stdin="new notes\n")
+    ktext = keep.read_text()
+    klines = mod.last_block(ktext) or []
+    check(rc == 0 and "- [ ] `true` a check written after the block" in ktext
+          and mod.block_field(klines, "handoff_id") == hid2 and "new notes" in klines
+          and headings(ktext)[0] == 1,
+          f"a same-id rerun after more lines demotes the old block, keeps the lines, ends with the new block (rc={rc})")
+    rc, out, err = run(["checkpoint", "--root", root, "--handoff-id", "h-" + "9" * 20, "--plan", str(keep),
+                        "--next", "Task 1.2", "--reason", "reason: rule requested: the owner asked"], cwd=root)
+    rlines = mod.last_block(keep.read_text()) or []
+    check(rc == 0 and "reason: rule requested: the owner asked" in rlines,
+          f"a --reason given as context-usage.py's `reason:` line is written once ({[l for l in rlines if l.startswith('reason')]})")
+
     master = records / "master-plan.md"
     master.write_text(MASTER)
     (records / "sub-01-plan.md").write_text(PLAN.format(mid=OLD_MID, last=OLD_LAST, root=root)
