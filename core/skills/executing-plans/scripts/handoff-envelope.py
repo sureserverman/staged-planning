@@ -10,6 +10,8 @@ reader on the planning side, so the protocol is spelled in one place.
 Subcommands, each with `--root <repo>`:
 
     new-id           print `h-` + 20 lowercase hex chars (secrets.token_hex(10))
+    checkpoint       write the plan's RESUME HERE block: last in the file, one field per
+                     line, every older block heading demoted to `**Earlier RESUME HERE (`
     ready            write <id>.ready.json     (event HANDOFF_READY)
     accept           write <id>.accepted.json  (event HANDOFF_ACCEPTED)
     fail             write <id>.failed.json    (event HANDOFF_FAILED, --code required)
@@ -111,6 +113,32 @@ and `branch:` fields are read wherever they sit on a line (an older template put
 or a gate check verbatim and may contain either word; the value is the next
 whitespace-free token with backticks stripped, so list markers, backticks and a
 trailing `(at abc1234)` note are tolerated. A path containing spaces is not supported.
+
+checkpoint --handoff-id ID --plan PLAN --next 'Task N.M' --reason TEXT [--title T]
+[--sub-plan-boundary] [--subplan N] [--current-subplan N] is the one writer of the block;
+no session writes it by hand. It resolves the destination exactly as `ready --next`
+does (handoff_destination.resolve_destination, with the same boundary flags), so the
+block names the root, branch and plan `ready` and the successor's `verify` will compare.
+It writes
+
+    **RESUME HERE (<YYYY-MM-DD>):**
+    handoff_id: ID
+    reason: TEXT
+    cwd: <destination root>
+    branch: <destination branch>
+    plan: <destination plan>
+    next: Task N.M[ — T]
+    <stdin, verbatim: the gate report's lines, Decisions in force>
+
+as the file's last block, after every other line. Every earlier column-0 block heading
+outside a fence becomes `**Earlier RESUME HERE (`, so the reader cannot pick an older
+one. A block already naming ID is replaced, keeping its heading, so a second identical
+run leaves the same bytes. The file is replaced by rename. Refusals write nothing:
+a stdin line that is a block heading, a markdown heading, a fence or one of the six
+field lines exits 2 naming the notes; a destination the resolver refuses exits 3 with
+its code; a destination in this same root on another plan exits 3 `state-ownership`
+and names the plan the block belongs in (session-handoff.md: the next sub-plan in the
+same root is where the block goes).
 
 Importable: request_pending(root, env) -> bool, for context-usage.py to load through
 importlib (the hyphenated filename prevents a plain import).
@@ -715,6 +743,106 @@ def verify(root, handoff_id, plan):
     return None
 
 
+NOTE_REFUSED = re.compile(r"^\s*(?:[-*]\s+)?`?(handoff_id|reason|cwd|branch|plan|next):")
+BLOCK_FIELDS = ("handoff_id", "reason", "cwd", "branch", "plan", "next")
+
+
+def _block_spans(lines):
+    """[(start, end)] of every block in `lines` (end exclusive), by last_block's rules."""
+    spans, start, fenced = [], None, False
+    for i, line in enumerate(lines):
+        if FENCE.match(line):
+            fenced = not fenced
+            continue
+        if not fenced and BLOCK_START.match(line):
+            if start is not None:
+                spans.append((start, i))
+            start = i
+        elif MD_HEADING.match(line) and start is not None:
+            spans.append((start, i))
+            start = None
+    if start is not None:
+        spans.append((start, len(lines)))
+    return spans
+
+
+def checkpoint_text(text, handoff_id, fields, notes, date):
+    """The plan text with the block for `handoff_id` as its last block, older ones demoted."""
+    lines = text.splitlines()
+    spans = _block_spans(lines)
+    heading = f"**RESUME HERE ({date}):**"
+    drop = None
+    if spans:
+        s, e = spans[-1]
+        if block_field(lines[s:e], "handoff_id") == handoff_id:
+            heading, drop = lines[s], (s, e)
+    starts = {s for s, _ in spans}
+    kept = []
+    for i, line in enumerate(lines):
+        if drop and drop[0] <= i < drop[1]:
+            continue
+        if i in starts:
+            line = "**Earlier RESUME HERE (" + line[len("**RESUME HERE ("):]
+        kept.append(line)
+    while kept and not kept[-1].strip():
+        kept.pop()
+    block = [heading] + [f"{k}: {fields[k]}" for k in BLOCK_FIELDS] + notes
+    return "\n".join(kept + [""] + block) + "\n"
+
+
+def write_checkpoint(args, notes_text):
+    """Write the block; return (exit code, line to print, stream)."""
+    from handoff_destination import DestinationError, resolve_destination
+    reason = args.reason.strip()
+    if not reason or "\n" in reason or "\r" in reason:
+        return 2, "refused: --reason must be one non-empty line", sys.stderr
+    if args.title is not None and ("\n" in args.title or " — " in args.title):
+        return 2, "refused: --title must be one line without ' — '", sys.stderr
+    notes = notes_text.splitlines()
+    for line in notes:
+        if BLOCK_START.match(line) or MD_HEADING.match(line) or FENCE.match(line) or NOTE_REFUSED.match(line):
+            return 2, (f"refused: the notes on stdin may not carry a block heading, a markdown "
+                       f"heading, a fence or a block field; this line: {line!r}"), sys.stderr
+    root = os.path.realpath(args.root)
+    plan = os.path.realpath(args.plan)
+    try:
+        d = resolve_destination(plan, root, args.next, boundary=args.sub_plan_boundary,
+                                selection=args.subplan, current_subplan=args.current_subplan)
+        if d is None:
+            raise DestinationError("no-executable-work")
+        if os.path.realpath(d["root"]) == root and os.path.realpath(d["plan"]) != plan:
+            print(f"refused: the next work is {d['plan']} in this same root; write the block "
+                  f"there, on the run held on that plan (session-handoff.md § Version-2 "
+                  f"publication and adoption)", file=sys.stderr)
+            raise DestinationError("state-ownership")
+    except DestinationError as exc:
+        return 3, exc.code, sys.stdout
+    text = read_plan(plan)
+    if text is None:
+        return 3, "plan-missing", sys.stdout
+    fields = {"handoff_id": args.handoff_id, "reason": reason, "cwd": d["root"],
+              "branch": d["branch"], "plan": d["plan"],
+              "next": args.next + (f" — {args.title}" if args.title else "")}
+    new = checkpoint_text(text, args.handoff_id, fields, notes,
+                          datetime.date.today().isoformat())
+    if new != text:
+        folder = os.path.dirname(plan)
+        tmp = os.path.join(folder, f".{os.path.basename(plan)}.{secrets.token_hex(6)}.tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(new)
+            os.chmod(tmp, stat.S_IMODE(os.stat(plan).st_mode))
+            os.replace(tmp, plan)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+    return 0, plan, sys.stdout
+
+
 def handoff_id_arg(text):
     if not valid_handoff_id(text):
         raise argparse.ArgumentTypeError(f"not a handoff id (^h-[0-9a-f]{{20}}$): {text!r}")
@@ -765,6 +893,18 @@ def main(argv=None):
             p.add_argument('--current-subplan', type=int)
         else:
             p.add_argument('--handoff-root', help='source channel root; never changes cwd')
+    p = sub.add_parser("checkpoint", help="write the plan's RESUME HERE block, last in the file",
+                       example=f"{h} checkpoint --root <repo> {hid} --plan <plan> --next 'Task 1.2' "
+                               f"--reason '<the reason: line>' < notes")
+    p.add_argument("--root", required=True)
+    p.add_argument("--handoff-id", required=True, type=handoff_id_arg)
+    p.add_argument("--plan", required=True)
+    p.add_argument("--next", required=True, help="exact next locator, e.g. Task 1.2")
+    p.add_argument("--reason", required=True, help="context-usage.py's reason: line, verbatim")
+    p.add_argument("--title", help="the next task's title, after the locator")
+    p.add_argument('--sub-plan-boundary', action='store_true')
+    p.add_argument('--subplan', type=int)
+    p.add_argument('--current-subplan', type=int)
     p = sub.add_parser("fail", help="write <id>.failed.json",
                        example=f"{h} fail --root <repo> {hid} --code no-ready")
     p.add_argument("--root", required=True)
@@ -808,6 +948,11 @@ def main(argv=None):
         except DestinationError as exc:
             print(exc.code)
             return 3
+    if args.cmd == "checkpoint":
+        notes = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
+        code, line, stream = write_checkpoint(args, notes)
+        print(line, file=stream)
+        return code
     if args.cmd == "new-id":
         print(new_id())
         return 0
