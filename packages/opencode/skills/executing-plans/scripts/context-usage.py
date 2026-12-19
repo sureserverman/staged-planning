@@ -14,7 +14,7 @@ replaces the session reader, the stage-boundary reader and the window resolution
 drops what only a Claude Code session feeds: the model table, the configured-model
 lookup, and the live-window sidecar the Claude Code planning mod writes (with its
 `--write-sidecar` writer). Every rule, the commit-subject reader and the disjointness
-test are the core's (the request root only without the core's displayed-run pin): the owner's rollover request and the next sub-plan in
+test are the core's; the request root differs only in having no displayed-run pin: the owner's rollover request and the next sub-plan in
 another repository are read through the shipped `handoff-envelope.py` and
 `handoff_destination.py`, imported from this folder as the core does.
 

@@ -27,9 +27,17 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 # --scripts DIR runs the same cases against another scripts folder, such as a host's built
 # package (packages/opencode/skills/executing-plans/scripts).
-_SCRIPTS = (sys.argv[sys.argv.index("--scripts") + 1]
-            if "--scripts" in sys.argv[1:-1] else os.path.join(os.path.dirname(HERE), "scripts"))
+_SCRIPTS = os.path.join(os.path.dirname(HERE), "scripts")
+for _i, _a in enumerate(sys.argv[1:], 1):
+    if _a == "--scripts" and _i + 1 < len(sys.argv):
+        _SCRIPTS = sys.argv[_i + 1]
+    elif _a.startswith("--script"):
+        # --scripts last, --scripts=DIR or a misspelling must never fall back to core's
+        # folder: the gate that names a built package would pass without testing it.
+        sys.exit(f"usage: {os.path.basename(__file__)} [--roundtrip] [--scripts DIR] "
+                 f"(got {_a!r} with no folder after it)")
 SCRIPT = os.path.join(os.path.abspath(_SCRIPTS), "handoff-envelope.py")
+print(f"scripts: {os.path.dirname(SCRIPT)}")
 ENV_VAR = "PLANNING_SUPERVISOR_ID_CMD"
 SID = "sup-session_01"
 HID = "h-" + "c" * 20

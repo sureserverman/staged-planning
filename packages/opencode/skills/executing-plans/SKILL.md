@@ -50,7 +50,7 @@ the one you need rather than working from memory.
 | `references/gate-failure-procedure.md` | a stage gate has failed |
 | `references/close-out.md` | every stage is green — the close-out procedure |
 | `references/progress-state-file.md` | writing `.claude/plan-progress.json`, or the bar |
-| `references/session-handoff.md` | a stage or sub-plan gate has passed — whether to continue or hand off |
+| `references/session-handoff.md` | a stage or sub-plan gate has passed — whether to continue or hand off; or runs with `--adopt-handoff <id>` |
 | `references/plan-continue-hook.md` | you need to stop on purpose, or to know why nothing continues a turn on OpenCode |
 | `../planning-projects/references/owner-decisions.md` | an owner decision's scope is in doubt — what each catalog point asks |
 | `references/integration.md` | routing to another skill or agent, or citing the opt-out rules |

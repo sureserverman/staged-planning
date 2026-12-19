@@ -344,6 +344,18 @@ def main():
     check(out.get("verdict") == "handoff",
           f"cwd below the state root still finds the request there ({out.get('verdict')})")
     os.remove(os.path.join(req_root, ".claude", "plan-progress.json"))
+    # The git top level comes first: a repo subfolder with no state file above it still
+    # reads the request under the repository root.
+    gitroot = os.path.realpath(os.path.join(tmp, "reqgit"))
+    os.makedirs(os.path.join(gitroot, ".claude", "handoffs"))
+    subprocess.run(["git", "init", "-q", gitroot], check=True)
+    shutil.copy(req, os.path.join(gitroot, ".claude", "handoffs", "request.json"))
+    sub = os.path.join(gitroot, "src", "pkg")
+    os.makedirs(sub)
+    rc, out = run(empty, sub, PLANNING_SUPERVISOR_ID_CMD=sup_cmd)
+    check(out.get("verdict") == "handoff" and "rule requested" in str(out.get("reason")),
+          f"cwd in a repo subfolder, no state file: the request at the git top level is read "
+          f"(red if the git step is dropped) ({out.get('verdict')}: {out.get('reason')})")
 
     print("a next sub-plan in another repository always hands off (core's group 14b)")
     cross = os.path.join(tmp, "cross")

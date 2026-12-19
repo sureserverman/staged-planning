@@ -79,6 +79,17 @@ check('the core copy carries the adoption procedure', carrying[:1] == copies[:1]
 for path in copies:
     check(f'{path.relative_to(ROOT)}: carries the adoption procedure (every host ships the handoff)',
           path in carrying)
+# session-handoff.md sends a final-boundary request to close-out.md's `finished` command, and
+# a cross-root boundary to its hold-and-ready: each host's close-out copy must carry both.
+closeouts = [ROOT / 'core/skills/executing-plans/references/close-out.md']
+closeouts += sorted(ROOT.glob('hosts/*/overrides/skills/executing-plans/references/close-out.md'))
+for path in closeouts:
+    flat = ' '.join(path.read_text().split())
+    check(f'{path.relative_to(ROOT)}: carries the finished command after completion',
+          '## Answering a pending request after completion' in path.read_text()
+          and 'handoff-envelope.py finished' in flat)
+    check(f'{path.relative_to(ROOT)}: holds a fresh run and publishes ready at a boundary',
+          'publish `ready`' in flat and 'no supervisor reads' not in flat)
 opencode = ROOT / 'hosts/opencode/overrides/skills/executing-plans/references/session-handoff.md'
 check('the OpenCode copy names the skill as OpenCode invokes it',
       'run `executing-plans` with `--adopt-handoff <id>`' in ' '.join(opencode.read_text().split()))

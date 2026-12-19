@@ -283,10 +283,27 @@ blocked or clean — it is a `##` section rather than a trailing line because a 
 blocked-gate section is one a reader working an unblocked plan never reaches.
 
 **A sub-plan of a master that hands off at its boundary still runs `finish` here.** A
-finished run cannot be held, so a handoff at its boundary (`master-plans.md` step 2) holds
-a fresh run: when the next sub-plan runs in this repository, `init` its run with the original
-owner source and scope, then `set-blocker` it with disposition handoff, and the successor
-resumes that run. When it runs in another repository there is nothing to hold here: no
-supervisor reads an OpenCode `ready` envelope, so the successor's own `init` there starts its run. That `init`
-archives the finished run into `.claude/plan-state-archive/`. Holding the finished run instead is refused ("terminal
-run cannot be mutated").
+finished run cannot be held, so the boundary's handoff hold (`master-plans.md` step 2) goes on
+a fresh run: `init` one with the run's original owner source and scope — on the next sub-plan
+when it runs in this repository, on the closing sub-plan when it runs in another repository —
+then `set-blocker` it with disposition handoff and publish `ready` (without
+`--sub-plan-boundary` for the first, with it for the second). That `init` archives the
+finished run into `.claude/plan-state-archive/`. Holding the finished run instead is refused: `set-blocker` exits 4,
+"terminal run cannot be mutated".
+
+
+## Answering a pending request after completion
+
+After `plan-state.py finish`, run `python3 <planning-plugin>/skills/executing-plans/scripts/handoff-envelope.py finished --root <repo root> --plan <absolute plan path>`.
+It writes a v2 `HANDOFF_FINISHED` only for this session's pending v2 request and a
+terminal owned run whose whole single/master workflow has green tasks, gates and
+close-out markers. A sub-plan closing while its master has more work writes no
+success signal: continue the master's normal boundary procedure instead.
+`no-request` (exit 0) includes no request, another session's request and a legacy v1
+request; it creates no file. A refusal (exit 3) names the unmet condition and leaves
+state and existing outcomes intact. Retrying the same successful request reuses the
+immutable outcome. It never starts a successor or changes a failed/cancelled run.
+This command is the read-only state / channel publication exception after finish;
+no execution-state mutation follows a terminal run. A blocked-accepted close-out
+cannot answer as successful workflow completion. Completion consumption remains a
+separate supervisor integration obligation.
