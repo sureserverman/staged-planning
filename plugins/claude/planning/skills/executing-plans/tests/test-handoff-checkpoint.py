@@ -25,7 +25,11 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCRIPT = os.path.join(os.path.dirname(HERE), "scripts", "handoff-envelope.py")
+# --scripts DIR runs the same cases against another scripts folder, such as a host's built
+# package (packages/opencode/skills/executing-plans/scripts).
+_SCRIPTS = (sys.argv[sys.argv.index("--scripts") + 1]
+            if "--scripts" in sys.argv[1:-1] else os.path.join(os.path.dirname(HERE), "scripts"))
+SCRIPT = os.path.join(os.path.abspath(_SCRIPTS), "handoff-envelope.py")
 ENV_VAR = "PLANNING_SUPERVISOR_ID_CMD"
 SID = "sup-session_01"
 HID = "h-" + "c" * 20

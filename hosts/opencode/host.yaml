@@ -83,9 +83,6 @@ rulings:
 exclude:
   # No Stop hook can hold an OpenCode turn, so a plan does not continue by itself.
   - hooks/plan-continue.sh
-  # The supervisor's side of the handoff protocol: no supervisor reads an OpenCode envelope
-  # yet. handoff-envelope.py itself ships, for its block writer (checkpoint).
-  - references/handoff-protocol.md
   # The status-line bar's installer and chain: OpenCode runs no status-line command; its
   # bar is the package's TUI slot, src/tui.tsx.
   - skills/executing-plans/scripts/statusline-install.py
