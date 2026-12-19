@@ -31,7 +31,7 @@ returns the original receipt.
 | A stage gate runs | `transition` | `{"phase": "gate", "stage": 2}` |
 | A remediation round starts, is verified, ends | `begin-round`, `record-verification`, `complete-round` | see the contract; the gate must first be named in a `transition` `gate` field |
 | A Stop condition halts execution | `set-blocker` | `disposition`, `prevented_operation`, `evidence`, `dependency`, `remaining_work` (contract) |
-| A handoff at a gate | `set-blocker` | the five Stop-condition fields with disposition `handoff`, plus the measured `reason` (no `handoff_id`: OpenCode ships no handoff envelope to mint one) |
+| A handoff at a gate | `set-blocker` | the five Stop-condition fields with disposition `handoff`, plus the measured `reason` and the `handoff_id` minted by `handoff-envelope.py new-id` |
 | Close-out starts | `transition` | `{"phase": "closeout"}` |
 | Close-out's last step | `finish` | `{"evidence": "<the Completed line and its commit>"}` |
 

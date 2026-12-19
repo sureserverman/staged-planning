@@ -263,8 +263,8 @@ a fresh run: `init` one with the run's original owner source and scope — on th
 when it runs in this repository, on the closing sub-plan when it runs in another repository —
 then `set-blocker` it with disposition handoff and publish `ready` (without
 `--sub-plan-boundary` for the first, with it for the second). That `init` archives the
-finished run into `.claude/plan-state-archive/`. Holding the finished run instead is refused, and `ready` prints
-`run-not-runnable`.
+finished run into `.claude/plan-state-archive/`. Holding the finished run instead is refused: `set-blocker` exits 4,
+"terminal run cannot be mutated".
 
 
 ## Answering a pending request after completion

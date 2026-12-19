@@ -19,7 +19,7 @@ skills/architecting-projects/SKILL.md:
 skills/executing-plans/SKILL.md:
   base_sha256: 019e309e4bd3ba927870309c174f0391ab2b953fb83ffa9ff4c052af49584a04
 skills/executing-plans/references/close-out.md:
-  base_sha256: 9d544a96e235527866c3654f20b37cd588726823249a986bec58a0ac2c0d58de
+  base_sha256: 05e2c16a84f3791218acdd08618e681680dd95044b855ca43ad8ce44d2cc49b1
 skills/executing-plans/references/dispatch-fidelity.md:
   base_sha256: 173690694f0efeccf1b929ba4f5821f503912e45a9031505e9129071356df538
 skills/executing-plans/references/dispatch.md:
@@ -31,7 +31,7 @@ skills/executing-plans/references/gate-failure-procedure.md:
 skills/executing-plans/references/integration.md:
   base_sha256: 2a2568da9eccea44531bb979ef6a8aa29d6c7798ff4f3b20988283f82c6c3116
 skills/executing-plans/references/master-plans.md:
-  base_sha256: 0080711185f263b2418e1240fea12f7f8c7888dfbf64b7c07664c9e7bb4bbe93
+  base_sha256: 4e50cf09e22ba731d0dbbaef599d6680902ffcde0bacc5e8d72352743bfc8d30
 skills/executing-plans/references/plan-continue-hook.md:
   base_sha256: 0541f7d8e1817bd4bb00418fc1cdd347698a753a0063a6322e6a670dafc253f5
 skills/executing-plans/references/preflight-checks.md:
@@ -39,13 +39,13 @@ skills/executing-plans/references/preflight-checks.md:
 skills/executing-plans/references/progress-state-file.md:
   base_sha256: c5d9425f4dd5768ad56e6921a01259a375d7927a14ee9208f839032a44e06094
 skills/executing-plans/references/session-handoff.md:
-  base_sha256: d882f3ceeb672909e009411eed54d4e46c6a09f2d2ee152fed473d9b80c8fff1
+  base_sha256: ccf46c7d0c1a5a7cf86fa0df24824ecb920df691ae2b4d3028f8fa60196e0513
 skills/executing-plans/references/stack-routing.md:
   base_sha256: 388352abe5176adfca594472192dfdc0705f1d9cdefe8d133a961c80bc6f3f43
 skills/executing-plans/references/stage-gate.md:
   base_sha256: 422c4f1efb8a73f2e6bb6a2ed77004e83f668abac3a8cc458c5264598e5d1410
 skills/executing-plans/references/task-execution.md:
-  base_sha256: 07fd77ab4dd6cc9cace669efb512579fa55600c6fd0cdcb449c60bee5c273fa4
+  base_sha256: db2dc2765783b633959239b242fad97d2b698ae24757d768ca1dcf6b9614f560
 skills/executing-plans/scripts/context-usage.py:
   base_sha256: bd09ef97dfbf71e9cfe3729531ceb644c58d9083e1e3dbd36048e59cd0ebf703
   host_fact: 'OpenCode keeps no transcript file and sets no session id in a shell''s environment: it records each model call''s token use in its SQLite session store (opencode.db in its data directory) and each model''s context limit in its config or the store''s model catalog, so the fork reads those, newest top-level session for the working directory unless --session names one; the rollover-request rule and the sidecar writer go with the handoff envelope and the planning mod, which OpenCode does not ship.'

@@ -900,8 +900,8 @@ def write_checkpoint(args, notes_text):
             raise DestinationError("no-executable-work")
         if os.path.realpath(d["root"]) == root and os.path.realpath(d["plan"]) != plan:
             print(f"refused: the next work is {d['plan']} in this same root; write the block "
-                  f"there, on the run held on that plan (session-handoff.md § Version-2 "
-                  f"publication and adoption)", file=sys.stderr)
+                  f"there, on the run held on that plan (session-handoff.md § On `handoff`, "
+                  f"step 1)", file=sys.stderr)
             raise DestinationError("state-ownership")
     except DestinationError as exc:
         return 3, exc.code, sys.stdout
@@ -1058,8 +1058,8 @@ def main(argv=None):
         else:
             p.add_argument('--handoff-root', help='source channel root; never changes cwd')
     p = sub.add_parser("checkpoint", help="write the plan's RESUME HERE block, last in the file",
-                       example=f"{h} checkpoint --root <repo> {hid} --plan <plan> --next 'Task 1.2' "
-                               f"--reason '<the reason: line>' --notes - < notes")
+                       example=f"echo '**Decisions in force:** none' | {h} checkpoint --root <repo> {hid} "
+                               f"--plan <plan> --next 'Task 1.2' --reason '<the reason: line>' --notes -")
     p.add_argument("--root", required=True)
     p.add_argument("--handoff-id", required=True, type=handoff_id_arg)
     p.add_argument("--plan", required=True)

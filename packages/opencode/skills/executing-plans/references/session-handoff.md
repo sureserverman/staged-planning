@@ -50,8 +50,7 @@ the baseline, so no cost spans one. `last_stage_cost` is the most recent stage's
 
 Evaluated in this order. Rules 1–3 are the script's, and it names the rule that fired and its numbers in `reason:`; rule 4, the dated wait, is the executor's.
 The core's first rule, an owner's rollover request through a supervisor (`rule requested`), is not carried on
-OpenCode: no supervisor rolls an OpenCode session over, and the handoff envelope it reads
-does not ship.
+OpenCode: no supervisor rolls an OpenCode session over, so none writes the request it reads.
 
 1. **Sub-plan boundary** (master plans, `--sub-plan-boundary`): handoff, unless the context is
    under 25% of the window. A sub-plan boundary is the natural reset point; below 25% the fresh
@@ -110,33 +109,38 @@ handoff.
    python3 <planning-plugin>/skills/executing-plans/scripts/handoff-envelope.py new-id --root <repo root>
    ```
 
-1. Run `checkpoint`, which writes the `RESUME HERE` block; never write it by hand:
+1. First, stop every background shell, monitor and agent this run started,
+   whether or not its result was used (on OpenCode by `kill` of its pid or process group —
+   `task-execution.md` § Waiting on background work). Then run `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`
+   and stop each agent it lists (exit 1) the same way. The notes' `running:` line then reads
+   `running: none`; with no log (exit 3), `running: NOT RUN` beside the ids noted at launch,
+   each stopped. Work that still has to finish is a reason not to hand off yet, never a
+   reason to leave it running.
+
+   Then run `checkpoint`, which writes the `RESUME HERE` block; never write it by hand:
 
    ```
    python3 <planning-plugin>/skills/executing-plans/scripts/handoff-envelope.py checkpoint \
      --root <repo root> --handoff-id <id> --plan <absolute plan path> \
-     --next 'Task <N.M>' --title '<title>' --reason '<the script's reason: line, verbatim>' \
-     --notes <a file holding the notes>
+     --next 'Task <N.M>' --title '<title>' --reason "<the verdict line's text after reason:>" \
+     --notes - <<'NOTES'
+   <the notes>
+   NOTES
    ```
 
    It appends the block as the plan's last, one field per line, turns every older block
    heading into `**Earlier RESUME HERE (`, and reads the result back before it writes, so the
    next session finds this block and no older one. The notes are the gate report's
-   `dispatch:`, `review:` and `residuals:` lines, verbatim, the `running:` line below, and
+   `dispatch:`, `review:` and `residuals:` lines, verbatim, the `running:` line above, and
    `**Decisions in force:** <IDs>`. At a sub-plan boundary in this same root, the block goes in
    the next sub-plan: the plan the held run is on (`close-out.md` § Last step, every
-   close-out). `checkpoint` refuses any other plan there with `state-ownership` and names the
-   right one. In another root the block goes in the closing sub-plan, with
-   `--sub-plan-boundary`. Exit 3 prints what is wrong: fix it and run it again.
-
-   Before writing it, stop every background shell, monitor and agent this run started,
-   whether or not its result was used (on OpenCode by `kill` of its pid or process group —
-   `task-execution.md` § Waiting on background work). Then run `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`
-   and stop each agent it lists (exit 1) the same way. The block's `running:` line then reads
-   `running: none`; with no log (exit 3), `running: NOT RUN` beside the ids noted at launch,
-   each stopped. Work that still has to finish is a reason not to hand off yet, never a
-   reason to leave it running: a leftover holds the session open at its `/exit`, and the
-   supervisor's stop of the predecessor never answers that question.
+   close-out). Run on the closing sub-plan, `checkpoint` refuses `locator-mismatch`, since
+   `--next` names no open task there; on the master it refuses `plan-metadata`. Given
+   `--sub-plan-boundary --current-subplan <N>`, either refusal is `state-ownership` instead,
+   and stderr names the plan the block belongs in. In another root the block goes in the
+   closing sub-plan, with those boundary flags. Exit 3 prints what is wrong: fix it and run it
+   again. Exit 2 is a refused notes line, notes file or `--reason`; exit 1 means the plan file
+   could not be rewritten.
 2. Commit it as its own `"Stage N handoff"` commit, whose body carries the same `reason:`
    line — the gate commit is already made, since the script runs after it. When the plan
    lives outside the repo, `checkpoint` writes the block at the plan's absolute path; make the

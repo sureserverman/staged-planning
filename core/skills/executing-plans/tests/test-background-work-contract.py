@@ -11,11 +11,11 @@ executor and a dispatched agent read them, using the shared negation screening
      notification, `wait <pid>`, or a sentinel file the job writes last), and says why
      a process-name search is not that: `pgrep -f` matches the shell whose command line
      holds the pattern.
-  2. close-out.md and session-handoff.md § On `handoff` both carry the reap step: list
-     what this run started — by the id each launch result and completion notification
-     carried, not by a listing tool (Claude Code ships `TaskStop` and no
-     `TaskList`) — stop each whose result was used (`TaskStop`), and name any still
-     running in the report.
+  2. close-out.md and session-handoff.md § On `handoff` both carry the reap step: stop
+     every background shell, monitor and agent this run started, whether or not its result
+     was used, by the id each launch result and completion notification carried, not by a
+     listing tool (Claude Code ships `TaskStop` and no `TaskList`). Since 2026-12-19 none is
+     left running and named instead.
   3. The return-clean clause — an agent returns only after its own background work has
      finished or been stopped, and says which — stands in all three places a dispatched
      agent is briefed: the dispatch template's `## Return` block, and stage-gate.md's
@@ -172,19 +172,21 @@ def main():
     closeout = read(CLOSEOUT)
     handoff = section(read(HANDOFF), r"^## On `handoff`", r"^## ")
     for name, text in (("close-out", closeout), ("handoff", handoff)):
-        check(f"{name}: lists what the run started, by the ids its launches returned",
-              affirms_claim(text, ws(r"list the background tasks and agents this run started"))
-              and affirms_claim(text, ws(r"by the id each launch result")),
-              "'list the background tasks and agents this run started … by the id each launch "
-              "result' absent")
+        check(f"{name}: stops every background task this run started, used or not",
+              # plain search: "whether or not" is the rule, and its "not" is no negation
+              re.search(ws(r"whether or not its result was used"), text) is not None
+              and all(re.search(ws(w), text) for w in ("shell", "monitor", "agent")),
+              "'whether or not its result was used' with shells, monitors and agents absent")
+        check(f"{name}: by the ids its launches returned",
+              re.search(ws(r"by the id each launch result"), text) is not None,
+              "'by the id each launch result' absent")
         check(f"{name}: does not send the executor to a TaskList tool the host lacks",
               "TaskList" not in text, "TaskList named as the listing tool")
-        check(f"{name}: stops each whose result was used with `TaskStop`",
-              "`TaskStop`" in text and affirms_claim(text, ws(r"stop each whose result was used")),
-              "'stop each whose result was used' + `TaskStop` absent")
-        check(f"{name}: names any still running in the report",
-              affirms_claim(text, ws(r"name each one still running")),
-              "'name each one still running' absent or negated")
+        check(f"{name}: stops with `TaskStop`", "`TaskStop`" in text, "`TaskStop` absent")
+        check(f"{name}: leaves none running to be named instead",
+              not re.search(ws(r"stop each whose result was used"), text)
+              and not re.search(ws(r"name each one still running"), text),
+              "the used-result exception is back")
 
     # --- 3. return-clean in the three briefs --------------------------------------------
     ret = section(read(DISPATCH), r"^## Return", r"^```")

@@ -111,13 +111,25 @@ the owner's request. A supervisor must resolve its project directory to the same
    ```
 
    (`../scripts/handoff-envelope.py`; it prints `h-` and 20 hex characters.)
-1. Run `checkpoint`, which writes the `RESUME HERE` block; never write it by hand:
+1. First, stop every background shell and monitor and collect every agent this run
+   started, whether or not its result was used, by the id each launch returned (a
+   background job's pid, a spawned agent's id from `spawn_agent`): on Codex, `kill <pid>`
+   for a background shell job; a spawned agent, which Codex cannot stop early, is
+   collected with `wait_agent`. Then run `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`
+   and collect each agent it lists (exit 1) the same way. The notes' `running:` line then reads
+   `running: none`; with no log (exit 3), `running: NOT RUN` beside the ids noted at launch,
+   each stopped or collected. Work that still has to finish is a reason not to hand off yet, never a
+   reason to leave it running.
+
+   Then run `checkpoint`, which writes the `RESUME HERE` block; never write it by hand:
 
    ```
    python3 <planning-plugin>/skills/executing-plans/scripts/handoff-envelope.py checkpoint \
      --root <repo root> --handoff-id <id> --plan <absolute plan path> \
-     --next 'Task <N.M>' --title '<title>' --reason '<the script's reason: line, verbatim>' \
-     --notes <a file holding the notes>
+     --next 'Task <N.M>' --title '<title>' --reason "<the verdict line's text after reason:>" \
+     --notes - <<'NOTES'
+   <the notes>
+   NOTES
    ```
 
    It appends the block as the plan's last, one field per line (`handoff_id:`, `reason:`,
@@ -126,23 +138,17 @@ the owner's request. A supervisor must resolve its project directory to the same
    writes: a successor's `handoff-envelope.py verify` reads the plan's last block and checks
    its `handoff_id:`, `cwd:` and `branch:` against the handoff. The notes are the gate
    report's `dispatch:`, `review:` and `residuals:` lines, verbatim, the `running:` line
-   below, and `**Decisions in force:** <IDs>`; a notes line that is a heading, a fence or one
-   of the six fields is refused. At a sub-plan boundary in this same root, the block goes in
-   the next sub-plan: the plan the held run is on (`close-out.md` § Last step, every
-   close-out). `checkpoint` refuses any other plan there with `state-ownership` and names the
-   right one. In another root the block goes in the closing sub-plan, written with the
-   boundary flags (§ Version-2 publication and adoption). Exit 3 prints the code the
-   successor would refuse with: fix what it names and run it again.
-
-   Before writing it, stop every background shell, monitor and agent this run started,
-   whether or not its result was used, by the id each launch returned (a background job's
-   pid, a spawned agent's id from `spawn_agent`): on Codex, `kill <pid>` for a background
-   shell job; a spawned agent is collected with `wait_agent`. Then run `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`
-   and stop each agent it lists (exit 1) the same way. The block's `running:` line then reads
-   `running: none`; with no log (exit 3), `running: NOT RUN` beside the ids noted at launch,
-   each stopped. Work that still has to finish is a reason not to hand off yet, never a
-   reason to leave it running: a leftover holds the session open at its `/exit`, and the
-   supervisor's stop of the predecessor never answers that question.
+   above, and `**Decisions in force:** <IDs>`; a notes line that is a heading, a fence or one
+   of the six fields is refused (exit 2, as is an unreadable notes file or a `--reason` of
+   more than one line). At a sub-plan boundary in this same root, the block goes in the next
+   sub-plan: the plan the held run is on (`close-out.md` § Last step, every close-out). Run
+   on the closing sub-plan, `checkpoint` refuses `locator-mismatch`, since `--next` names no
+   open task there; on the master it refuses `plan-metadata`. Given `--sub-plan-boundary
+   --current-subplan <N>`, either refusal is `state-ownership` instead, and stderr names the
+   plan the block belongs in. In another root the block goes in the closing sub-plan, written
+   with those boundary flags (§ Version-2 publication and adoption). Exit 3 prints the code
+   the successor would refuse with: fix what it names and run it again. Exit 1 means the plan
+   file could not be rewritten; stderr says why.
 2. Commit it as its own `"Stage N handoff"` commit, whose body carries the same `reason:`
    line — the gate commit is already made, since the script runs after it. When the plan
    lives outside the repo, `checkpoint` writes the block at the plan's absolute path; make the
@@ -233,8 +239,9 @@ command and its exit, and runs no task. Before step 5 it writes no state file.
    as they stand now, not as the block remembers them.
 5. **Own, then accept.** Resume the run through the owned state API, with
    dependency-resolution evidence. In the source's own root the held run is still
-   `handoff`, and `accept` refuses that as `run-not-runnable`: resume it with
-   `plan-state.py set-blocker` and disposition `working`. In another root, `init` the run
+   `handoff`: resume it with `plan-state.py set-blocker` and disposition `working` before
+   `accept`. A version-2 `accept` refuses a run still held as `run-not-runnable`; a
+   version-1 `accept` does not read the run, so this order is yours to keep. In another root, `init` the run
    for that plan and task (or migrate an evidenced legacy run). Then accept:
 
    ```
@@ -287,8 +294,10 @@ next locator agree with it; paths may contain spaces. Keep the measured handoff 
 python3 <planning-plugin>/skills/executing-plans/scripts/handoff-envelope.py ready --root SOURCE --handoff-id ID --plan SOURCE_PLAN --next 'Task N.M' --sub-plan-boundary --current-subplan N
 ```
 
-Omit boundary flags within a sub-plan. `--current-subplan` is mandatory only when
-SOURCE_PLAN is the master; optional `--subplan N` selects among executable entries.
+Omit boundary flags within a sub-plan. SOURCE_PLAN is the plan the held run is on: at a
+sub-plan boundary into another root, the closing sub-plan (`close-out.md` § Last step). In
+another root the block goes in the closing sub-plan. `--current-subplan` is mandatory only
+when SOURCE_PLAN is the master; optional `--subplan N` selects among executable entries.
 **When the next sub-plan runs in this same root, SOURCE_PLAN is that next sub-plan.**
 Finish the closed run, then init and hold one on the next sub-plan
 (`close-out.md` § Last step, every close-out). At a sub-plan boundary in this same root, the

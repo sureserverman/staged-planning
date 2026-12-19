@@ -136,7 +136,8 @@ used, before the report or the handoff's block (`close-out.md`, `session-handoff
 The list is kept from what the launches returned: a background shell job's pid, and a
 dispatched agent's child session id (below, for what stopping each means on OpenCode).
 No tool lists them afterwards, so note each id when it is
-launched — in the gate report, and in the `RESUME HERE` block's `running:` line at a handoff,
+launched — in the gate report, and at a handoff in the `running:` line of the notes
+`checkpoint` writes into the `RESUME HERE` block, each marked stopped,
 since a successor session has no transcript to recover them from. For agents,
 `review-ledger-check.py --unstopped` lists those the dispatch log saw start and never stop.
 A background subagent's own commands keep running after the subagent returns, so a result in

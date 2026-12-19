@@ -125,6 +125,48 @@ Date: 2026-12-19
 """
 
 
+TWO_MASTER = """# Master Plan: Boundary
+Date: 2026-12-19
+
+## Sub-plans
+
+### Sub-plan 1: One
+- **Status:** [x]
+- **Plan:** ./sub-01-plan.md
+- **Depends on:** none
+- **Blocks:** Sub-plan 2
+
+**Gate:**
+- [x] `true`
+
+### Sub-plan 2: Two
+- **Status:** [ ]
+- **Plan:** ./sub-02-plan.md
+- **Depends on:** Sub-plan 1
+- **Blocks:** none
+
+**Gate:**
+- [ ] `true`
+"""
+
+DONE_SUB = """# Project Plan: One
+Date: 2026-12-19
+Master: ./master-plan.md
+
+## Stage 1: Work
+### Task 1.1: First
+- **Status:** [x]
+- **Test:** `true`
+
+### Stage 1 Gate
+- [x] `true`
+
+**Completed:** 2026-12-19 — commits: abc1234
+"""
+
+OPEN_SUB = (DONE_SUB.replace("# Project Plan: One", "# Project Plan: Two").replace("[x]", "[ ]")
+            .replace("\n**Completed:** 2026-12-19 — commits: abc1234\n", ""))
+
 def headings(text):
     """(live, demoted, fenced) counts of block headings at column 0."""
     live = demoted = fenced_n = 0
@@ -270,8 +312,37 @@ def main_cases(mod):
                                             .replace("Date: 2026-12-19", "Date: 2026-12-19\nMaster: ./master-plan.md"))
     mbefore = master.read_bytes()
     rc, out, err = run(checkpoint_args(root, str(master), "Task 1.2", "h-" + "e" * 20), cwd=root)
-    check(rc == 3 and out != "" and master.read_bytes() == mbefore,
-          f"a master plan in the same root is refused (rc={rc}, out={out!r}) and unchanged")
+    check(rc == 3 and out == "plan-metadata" and master.read_bytes() == mbefore,
+          f"a master plan in the same root, without boundary flags, is refused plan-metadata "
+          f"(rc={rc}, out={out!r}) and unchanged")
+
+    print("at a same-root sub-plan boundary the block goes in the next sub-plan (session-handoff.md step 1)")
+    bdir = records / "boundary"
+    bdir.mkdir()
+    (bdir / "master-plan.md").write_text(TWO_MASTER)
+    closing = bdir / "sub-01-plan.md"
+    closing.write_text(DONE_SUB)
+    nxt = bdir / "sub-02-plan.md"
+    nxt.write_text(OPEN_SUB)
+    cbefore = closing.read_bytes()
+    bhid = "h-" + "b" * 20
+    for label, plan_path, extra, want_out, names_next in (
+            ("the closing sub-plan, no flags", closing, [], "locator-mismatch", False),
+            ("the master, no flags", bdir / "master-plan.md", [], "plan-metadata", False),
+            ("the closing sub-plan, boundary flags", closing,
+             ["--sub-plan-boundary", "--current-subplan", "1"], "state-ownership", True),
+            ("the master, boundary flags", bdir / "master-plan.md",
+             ["--sub-plan-boundary", "--current-subplan", "1"], "state-ownership", True)):
+        pb = plan_path.read_bytes()
+        rc, out, err = run(checkpoint_args(root, str(plan_path), "Task 1.1", bhid) + extra, cwd=root)
+        check(rc == 3 and out == want_out and plan_path.read_bytes() == pb
+              and (str(nxt) in err) == names_next,
+              f"{label}: refused {want_out}{', stderr naming the next sub-plan' if names_next else ''} "
+              f"(rc={rc}, out={out!r}, err={err[-160:]!r}), plan unchanged")
+    rc, out, err = run(checkpoint_args(root, str(nxt), "Task 1.1", bhid), cwd=root, stdin=notes)
+    check(rc == 0 and mod.block_field(mod.last_block(nxt.read_text()) or [], "handoff_id") == bhid
+          and closing.read_bytes() == cbefore,
+          f"the next sub-plan, no flags: the block is written there and the closing one is untouched (rc={rc}, err={err[-120:]!r})")
 
 
 ROUND_PLAN = """# Project Plan: Round trip

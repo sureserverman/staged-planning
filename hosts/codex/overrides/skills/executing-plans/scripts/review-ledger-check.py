@@ -96,7 +96,7 @@ plan lets an older plan's commit open it, and a log left behind by a plan whose
 close-out never ran satisfies Stage 1 claims.
 
 UNSTOPPED MODE (--unstopped). Lists every agent with a `start` line and no `stop`
-line — an agent still running after the run that started it used its result.
+line — an agent still running, which close-out and a handoff stop before they end.
 
 EXIT CODES:
   0  every claim matched / no agent left running

@@ -40,8 +40,9 @@ gate and surfaces only at the master close-out — the most expensive place to f
    (its id, `RESUME HERE` block and envelope) and stop, naming the plan the block is in for the
    fresh session. At a sub-plan boundary in this same root, the block goes in the next
    sub-plan, the plan the run is then held on; in another root it goes in the closing
-   sub-plan, with the boundary flags. `checkpoint` writes it and refuses a plan in this root
-   other than the next sub-plan; `continue` →
+   sub-plan, with the boundary flags. `checkpoint` writes it and refuses the closing
+   sub-plan or the master in this root (`session-handoff.md` § On `handoff`, step 1);
+   `continue` →
    open the next sub-plan now (`session-handoff.md`). The master
    file — register `Status` flips plus its handoff notes — is the cross-session handoff
    artifact; a fresh session needs the master, the next sub-plan, and nothing else.

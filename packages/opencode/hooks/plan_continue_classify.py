@@ -157,8 +157,9 @@ def handoff_reason(state, phase, context_usage_path, limit=MAX_FIELD):
         "executing-plans § Context resets / session-handoff.md: a handoff is a legal stop "
         "only on context-usage.py's verdict. Run it now, in its own Bash call:\n"
         "  python3 %s --plan <plan> --next-stage <N>\n"
-        "On `handoff`, paste its reason: line into the RESUME HERE block verbatim and "
-        "stop. On `continue` or `unknown`, delete the block and start the next stage now."
+        "On `handoff`, follow session-handoff.md § On `handoff`: `handoff-envelope.py "
+        "checkpoint` writes the RESUME HERE block with its reason, then stop. On `continue` "
+        "or `unknown`, start the next stage now."
     ) % (clean(state.get("plan"), "the plan", limit), _where(state, phase, limit),
          clean(context_usage_path, "context-usage.py", limit))
 

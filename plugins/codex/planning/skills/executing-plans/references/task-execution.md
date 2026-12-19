@@ -141,7 +141,8 @@ The list is kept from the ids the launches returned: a background job's pid, not
 was launched, and each spawned agent's id from `spawn_agent`. On Codex a background job is
 stopped with `kill <pid>`; a spawned agent, which Codex cannot stop early, is collected with
 `wait_agent` before the report or the handoff. No tool lists them afterwards, so note each id when it is
-launched — in the gate report, and in the `RESUME HERE` block's `running:` line at a handoff,
+launched — in the gate report, and at a handoff in the `running:` line of the notes
+`checkpoint` writes into the `RESUME HERE` block, each marked stopped,
 since a successor session has no transcript to recover them from. For agents,
 `review-ledger-check.py --unstopped` lists those the dispatch log saw start and never stop.
 A background subagent's own commands keep running after the subagent returns, so a result in

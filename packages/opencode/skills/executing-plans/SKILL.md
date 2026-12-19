@@ -215,7 +215,7 @@ consequence when it widens the diff into a risk-listed area: `references/bug-is-
 ## Phase 1 — Load and critique
 
 1. Read the plan file in full. A supervised handoff (`--adopt-handoff <id>`) is not carried
-   on OpenCode: this package ships no handoff envelope, so a run always starts from the plan
+   on OpenCode: no supervisor reads its envelopes, so a run always starts from the plan
 2. Verify the structure: Research Summary, Preflight, Stages with the expected fields. **For
    a light plan those first two and the Risk / Rollback / Blocks / Dispatch fields are
    correctly absent — do not flag it**; verify instead a single stage of 2–5 tasks, each with

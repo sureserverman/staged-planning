@@ -41,8 +41,8 @@ run ends on purpose and how the next reader learns why.
   (`progress-state-file.md`).
 - Hand off on **`context-usage.py`'s `handoff` verdict**: a `RESUME HERE` block carrying the
   script's `reason:` line, and the handoff recorded in the state
-  (`session-handoff.md` § On `handoff`). There is no handoff id on OpenCode: the supervised
-  handoff envelope is not shipped.
+  (`session-handoff.md` § On `handoff`). The block is written by `checkpoint`; no
+  supervisor reads an OpenCode `ready` envelope, so none is written.
 
 Saying what you are waiting on also ends the turn cleanly — but on OpenCode nothing comes
 back on its own, so say it only when the wait is the user's.

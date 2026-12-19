@@ -286,7 +286,7 @@ blocked-gate section is one a reader working an unblocked plan never reaches.
 finished run cannot be held, so a handoff at its boundary (`master-plans.md` step 2) holds
 a fresh run: when the next sub-plan runs in this repository, `init` its run with the original
 owner source and scope, then `set-blocker` it with disposition handoff, and the successor
-resumes that run. When it runs in another repository there is nothing to hold here: this host
-ships no handoff envelope, so the successor's own `init` there starts its run. That `init`
+resumes that run. When it runs in another repository there is nothing to hold here: no
+supervisor reads an OpenCode `ready` envelope, so the successor's own `init` there starts its run. That `init`
 archives the finished run into `.claude/plan-state-archive/`. Holding the finished run instead is refused ("terminal
 run cannot be mutated").
