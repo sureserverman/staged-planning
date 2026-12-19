@@ -496,7 +496,10 @@ class EnvelopeDestinations(unittest.TestCase):
         self.assertFalse(self.envelope('accepted').exists())
         self.state(self.b, self.plans[2])
         before = (self.b / '.claude/plan-progress.json').read_bytes()
+        published = self.envelope('failed').read_bytes()
         self.run_writer('accept', root=self.b, source=self.a, plan=self.plans[1], sid='successor', expected=3)
+        # The first refusal is this id's one outcome; the same refusal again changes nothing.
+        self.assertEqual(self.envelope('failed').read_bytes(), published)
         self.assertEqual((self.b / '.claude/plan-progress.json').read_bytes(), before)
 
     def test_one_outcome_and_correlated_failure_preserves_source(self):
@@ -574,6 +577,55 @@ class EnvelopeDestinations(unittest.TestCase):
                         more=('--next', 'Task 1.1', '--reason', 'requested'))
         self.run_writer('ready', root=root, plan=local, more=('--next', 'Task 1.1'))
         self.run_writer('verify', root=root, plan=local)
+
+    def test_refused_accept_publishes_its_refusal(self):
+        # 2026-12-10: accept exited 3 state-ownership and wrote nothing, so the supervisor
+        # waited 30 minutes for an outcome that never came.
+        self.ready()
+        p = self.run_writer('accept', root=self.b, source=self.a, plan=self.plans[1], sid='successor', expected=3)
+        self.assertEqual(p.stdout.strip(), 'state-ownership')
+        failed = json.loads(self.envelope('failed').read_text())
+        self.assertEqual((failed['event'], failed['failure_code'], failed['managed_session_id']),
+                         ('HANDOFF_FAILED', 'state-ownership', 'successor'))
+        before = self.envelope('failed').read_bytes()
+        self.state(self.b, self.plans[1])
+        self.run_writer('accept', root=self.b, source=self.a, plan=self.plans[1], sid='successor', expected=1)
+        self.run_writer('fail', root=self.b, source=self.a, plan=self.plans[1], sid='successor',
+                        more=('--code', 'cwd-mismatch'), expected=1)
+        self.assertEqual(self.envelope('failed').read_bytes(), before)
+        self.assertFalse(self.envelope('accepted').exists())
+
+    def test_refused_same_root_accept_publishes_run_not_runnable(self):
+        root = self.repo('same-root-held')
+        plan = self.records / 'held-plan.md'
+        plan.write_text(self.subplan().replace('Master: ./journey-master-plan.md\n', ''))
+        self.checkpoint(plan, self.hid, root, plan)
+        self.state(root, plan)
+        self.hold(root, self.hid)
+        self.run_writer('ready', root=root, plan=plan, more=('--next', 'Task 1.1'))
+        p = self.run_writer('accept', root=root, plan=plan, sid='successor', expected=3)
+        self.assertEqual(p.stdout.strip(), 'run-not-runnable')
+        failed = json.loads(self.envelope('failed', root=root).read_text())
+        self.assertEqual(failed['failure_code'], 'run-not-runnable')
+
+    def test_accept_refused_for_who_or_where_it_runs_publishes_nothing(self):
+        # Only the frozen destination's own successor may publish an outcome; an accept
+        # refused before the supervisor identity resolves publishes nothing either.
+        self.ready()
+        for kw, code in (({'root': self.b, 'source': self.a, 'sid': 'predecessor'}, 'session-mismatch'),
+                         ({'root': self.b, 'source': self.a, 'cwd': self.a, 'sid': 'successor'}, 'cwd-mismatch')):
+            p = self.run_writer('accept', plan=self.plans[1], expected=3, **kw)
+            self.assertEqual(p.stdout.strip(), code)
+            self.assertFalse(self.envelope('failed').exists(), code)
+            self.assertFalse((self.a / '.claude/handoffs' / ('.' + self.hid + '.claim')).exists(), code)
+        env = {k: v for k, v in os.environ.items() if not k.startswith('PLANNING_')}
+        env['PLANNING_HANDOFF_VERSIONS'] = '1,2'
+        p = subprocess.run([sys.executable, str(self.writer), 'accept', '--root', str(self.b),
+                            '--handoff-root', str(self.a), '--handoff-id', self.hid,
+                            '--plan', str(self.plans[1])], cwd=str(self.b), env=env,
+                           text=True, capture_output=True, timeout=20)
+        self.assertEqual((p.returncode, p.stdout.strip()), (0, 'unsupervised'))
+        self.assertFalse(self.envelope('failed').exists())
 
     def test_same_root_accept_requires_resumed_task_and_latest_recorded_handoff(self):
         for defect, code in (('still-held', 'run-not-runnable'),

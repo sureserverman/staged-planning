@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -51,7 +52,7 @@ def env_for(sid=None, versions=None):
     env = {k: v for k, v in os.environ.items()
            if k not in (ENV_VAR, "PLANNING_HANDOFF_VERSIONS")}
     if sid is not None:
-        env[ENV_VAR] = f"{sys.executable} -c 'print({sid!r})'"
+        env[ENV_VAR] = shlex.join([sys.executable, "-c", f"print({sid!r})"])
     if versions is not None:
         env["PLANNING_HANDOFF_VERSIONS"] = versions
     return env
@@ -220,9 +221,121 @@ def main_cases(mod):
           f"a master plan in the same root is refused (rc={rc}, out={out!r}) and unchanged")
 
 
+ROUND_PLAN = """# Project Plan: Round trip
+Date: 2026-12-19
+
+## Stage 1: Work
+### Task 1.1: Work
+- **Status:** [ ]
+- **Test:** `true`
+
+**RESUME HERE (2026-12-18):**
+handoff_id: h-0000000000000000000a
+cwd: /an/older/root
+branch: old
+"""
+
+
+def plan_state(root, operation, revision, payload):
+    r = subprocess.run([sys.executable, os.path.join(os.path.dirname(SCRIPT), "plan-state.py"),
+                        operation, "--repo", str(root), "--expected-revision", str(revision),
+                        "--operation-id", f"round-{operation}-{revision}"],
+                       input=json.dumps(payload), capture_output=True, text=True, timeout=30)
+    return r.returncode == 0, r.stdout + r.stderr
+
+
+def outcomes(root, hid):
+    d = pathlib.Path(root) / ".claude" / "handoffs"
+    return sorted(p.name for p in d.glob(f"{hid}.*.json") if not p.name.endswith(".ready.json"))
+
+
+def roundtrip(mod):
+    """checkpoint -> ready -> verify -> a refused accept, for v1 and v2: the plan the tool
+    wrote is the one the successor checks, and the refusal is the id's one outcome."""
+    tmp = tempfile.mkdtemp()
+    for version in ("1", "2"):
+        print(f"round trip, version {version}")
+        root = git_repo(tmp, f"src-v{version}", "feature")
+        plan = pathlib.Path(tmp) / f"plan-v{version}.md"
+        plan.write_text(ROUND_PLAN)
+        hid = "h-" + ("1" if version == "1" else "2") * 20
+        caps = "1" if version == "1" else "1,2"
+        if version == "2":
+            ok, out = plan_state(root, "init", 0, {"plan": str(plan), "source": "fixture owner",
+                                                   "scope": "fixture", "stage": 1, "task": "1.1"})
+            check(ok, f"v2: the source run starts ({out[-200:]!r})")
+            ok, out = plan_state(root, "set-blocker", 1, {
+                "disposition": "handoff", "prevented_operation": "next task",
+                "evidence": "fixture gate", "dependency": "fresh session",
+                "remaining_work": ["Task 1.1"], "reason": "rule requested: fixture", "handoff_id": hid})
+            check(ok, f"v2: the source run is held for {hid} ({out[-200:]!r})")
+        rc, out, err = run(["checkpoint", "--root", root, "--handoff-id", hid, "--plan", str(plan),
+                            "--next", "Task 1.1", "--reason", "reason: requested"], cwd=root)
+        check(rc == 0, f"v{version}: checkpoint ({rc}, {out!r}, {err!r})")
+        ready_args = ["ready", "--root", root, "--handoff-id", hid, "--plan", str(plan)]
+        if version == "2":
+            ready_args += ["--next", "Task 1.1"]
+        rc, out, err = run(ready_args, cwd=root, sid="predecessor", versions=caps)
+        published = pathlib.Path(root) / ".claude" / "handoffs" / f"{hid}.ready.json"
+        data = json.loads(published.read_text()) if published.is_file() else {}
+        check(rc == 0 and data.get("version") == int(version),
+              f"v{version}: ready publishes a version-{version} envelope ({rc}, {out!r}, {err!r})")
+        rc, out, err = run(["verify", "--root", root, "--handoff-id", hid, "--plan", str(plan)],
+                           cwd=root, versions=caps)
+        check(rc == 0, f"v{version}: the successor's verify passes ({rc}, {out!r})")
+        if version == "1":
+            other = git_repo(tmp, "elsewhere-v1", "feature")
+            accept = ["accept", "--root", other, "--handoff-root", root, "--handoff-id", hid,
+                      "--plan", str(plan)]
+            rc, out, err = run(accept, cwd=other, sid="successor", versions=caps)
+            code = "no-ready"
+        else:
+            # Same root, run still held: accept refuses run-not-runnable.
+            accept = ["accept", "--root", root, "--handoff-id", hid, "--plan", str(plan)]
+            rc, out, err = run(accept, cwd=root, sid="successor", versions=caps)
+            code = "run-not-runnable"
+        failed = pathlib.Path(root) / ".claude" / "handoffs" / f"{hid}.failed.json"
+        body = json.loads(failed.read_text()) if failed.is_file() else {}
+        check(rc == 3 and out == code and body.get("failure_code") == code,
+              f"v{version}: the refused accept exits 3 {code} and publishes it ({rc}, {out!r}, {body})")
+        first = failed.read_bytes() if failed.is_file() else b""
+        if version == "2":
+            raw = mod.read_handoff_file(root, f"{hid}.failed.json")
+            import handoff_v2
+            check(raw is not None and handoff_v2.schema(raw, root),
+                  f"v2: the published refusal reads back through the reader and its schema ({raw})")
+        rc2, _o, _e = run(accept, cwd=accept[2], sid="successor", versions=caps)
+        rc3, _o, _e = run(["fail", "--root", accept[2], "--handoff-root", root, "--handoff-id", hid,
+                           "--code", "cwd-mismatch", "--plan", str(plan)],
+                          cwd=accept[2], sid="successor", versions=caps)
+        check(rc2 == 3 and rc3 == 1 and outcomes(root, hid) == [f"{hid}.failed.json"]
+              and failed.read_bytes() == first,
+              f"v{version}: one outcome: a second accept repeats the refusal (3), a fail is refused (1), "
+              f"the bytes stay ({rc2}, {rc3}, {outcomes(root, hid)})")
+    print("an accept whose identity command is set but fails publishes nothing")
+    root = git_repo(tmp, "broken-id", "feature")
+    plan = pathlib.Path(tmp) / "plan-broken-id.md"
+    plan.write_text(ROUND_PLAN)
+    hid = "h-" + "3" * 20
+    run(["checkpoint", "--root", root, "--handoff-id", hid, "--plan", str(plan), "--next", "Task 1.1",
+         "--reason", "requested"], cwd=root)
+    run(["ready", "--root", root, "--handoff-id", hid, "--plan", str(plan)], cwd=root, sid="predecessor")
+    env = env_for()
+    env[ENV_VAR] = shlex.join([sys.executable, "-c", "import sys; sys.exit(4)"])
+    other = git_repo(tmp, "broken-id-dst", "feature")
+    r = subprocess.run([sys.executable, SCRIPT, "accept", "--root", other, "--handoff-root", root,
+                        "--handoff-id", hid, "--plan", str(plan)], capture_output=True, text=True,
+                       cwd=other, env=env, timeout=60)
+    check(r.returncode == 0 and r.stdout.strip() == "unsupervised" and outcomes(root, hid) == [],
+          f"identity command exits 4: unsupervised, no outcome ({r.returncode}, {r.stdout!r})")
+
+
 if __name__ == "__main__":
     mod = load()
-    main_cases(mod)
+    if "--roundtrip" in sys.argv[1:]:
+        roundtrip(mod)
+    else:
+        main_cases(mod)
     if FAILURES:
         print(f"\n{len(FAILURES)} failure(s)")
         sys.exit(1)

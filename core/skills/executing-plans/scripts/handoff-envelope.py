@@ -880,6 +880,55 @@ def write_checkpoint(args, notes_text):
     return 0, plan, sys.stdout
 
 
+def publish_refusal(args, source, ready, sid, code):
+    """Publish a refused `accept` as this id's one outcome, `<id>.failed.json` carrying
+    the refusal's code, so the supervisor learns at once instead of waiting out its
+    adoption bound (2026-12-10: `accept` exited 3 state-ownership and wrote nothing; the
+    supervisor waited 30 minutes). Only an outcome `fail` itself could write is written:
+    a v2 refusal goes through `fail`'s own checks (the frozen destination cwd, a session
+    other than the predecessor), so a predecessor or a session elsewhere publishes
+    nothing; a v1 refusal is published only by a session other than the one that wrote
+    the ready envelope, run in the root it names. A code outside the reader's set
+    (FAILURE_CODES + handoff_v2.ERRORS) is never written: the reader would reject the
+    file and the supervisor would hang as before. Every refusal published is final for
+    the id, a fixable one (an unreadable plan, a wrong checkout) included: the supervisor
+    shows it at once and the owner rolls over again under a new id, which is better than
+    a wait that ends in the same failure. A ready envelope that cannot be read authorises
+    no write, so a refusal against one is printed, not published. The claim keeps it one
+    outcome per id; a write refused for any reason (another outcome exists, a link) is
+    reported on stderr and changes nothing."""
+    from handoff_v2 import ERRORS
+    if code not in FAILURE_CODES + ERRORS:
+        return False
+    import copy
+    failing = copy.copy(args)
+    failing.cmd, failing.code = 'fail', code
+    if ready['version'] == 2:
+        from handoff_v2 import outcome
+        from handoff_destination import DestinationError
+        try:
+            body = outcome(sys.modules[__name__], failing, source, ready, sid)
+        except DestinationError:
+            return False
+    else:
+        if (sid == ready.get('managed_session_id')
+                or os.path.realpath(os.getcwd()) != os.path.realpath(args.root)):
+            return False
+        body = envelope("HANDOFF_FAILED", args.handoff_id, sid, args.plan, code)
+    name = f"{args.handoff_id}.failed.json"
+    raw = (json.dumps(body, separators=(',', ':')) + "\n").encode("utf-8")
+    if len(raw) > MAX_READ_BYTES:
+        return False
+    why = []
+    if not write_handoff_file(source, name, raw, f".{args.handoff_id}.claim", why=why):
+        print(f"refused: could not publish this refusal as {name}: {why[0] if why else 'unknown'}",
+              file=sys.stderr)
+        return False
+    print(f"published {os.path.join(os.path.abspath(source), CLAUDE_DIR, HANDOFF_DIR, name)}",
+          file=sys.stderr)
+    return True
+
+
 def handoff_id_arg(text):
     if not valid_handoff_id(text):
         raise argparse.ArgumentTypeError(f"not a handoff id (^h-[0-9a-f]{{20}}$): {text!r}")
@@ -1075,9 +1124,13 @@ def main(argv=None):
             try:
                 body = outcome(sys.modules[__name__], args, source, ready, sid)
             except DestinationError as exc:
+                if args.cmd == 'accept':
+                    publish_refusal(args, source, ready, sid, exc.code)
                 print(exc.code)
                 return 3
         elif os.path.realpath(source) != os.path.realpath(args.root) and args.cmd == 'accept':
+            if ready:
+                publish_refusal(args, source, ready, sid, 'no-ready')
             print('no-ready')
             return 3
     name = f"{args.handoff_id}.{suffix}.json"

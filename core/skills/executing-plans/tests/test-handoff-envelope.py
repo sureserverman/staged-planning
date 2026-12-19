@@ -500,6 +500,42 @@ try:
                        cwd=str(rr))
     check(rc == 0, f"and the successor's verify exits 0 ({rc}, {out!r})")
 
+    print("a refused v1 accept publishes its refusal")
+    src = git_repo(tmp, "accept-src", "feat")
+    dst = git_repo(tmp, "accept-dst", "feat")
+    aid = "h-" + "6" * 20
+    rc, out, err = run(["ready", "--root", str(src), "--handoff-id", aid, "--plan", valid_plan(src, aid)],
+                       sid=SID, cwd=str(src))
+    check(rc == 0, f"fixture v1 ready in the source ({rc}, {err!r})")
+    rc, out, err = run(["accept", "--root", str(dst), "--handoff-root", str(src), "--handoff-id", aid,
+                        "--plan", str(src / "p.md")], sid="successor-1", cwd=str(dst))
+    hdir_s = src / ".claude" / "handoffs"
+    try:
+        refused = json.loads((hdir_s / f"{aid}.failed.json").read_text())
+    except (OSError, ValueError):
+        refused = {}
+    check(rc == 3 and out == "no-ready" and refused.get("failure_code") == "no-ready"
+          and refused.get("managed_session_id") == "successor-1",
+          f"an accept from another root on a v1 ready exits 3 no-ready and publishes failed "
+          f"no-ready in the source channel (red if nothing is written) ({rc}, {out!r}, {refused})")
+    for label, who, where in (("the predecessor itself", SID, dst), ("a session outside the root it names", "successor-2", src)):
+        bid = "h-" + ("a1" if who == SID else "b2") * 10
+        run(["ready", "--root", str(src), "--handoff-id", bid, "--plan", valid_plan(src, bid, f"p-{bid}.md")],
+            sid=SID, cwd=str(src))
+        rc, out, err = run(["accept", "--root", str(dst), "--handoff-root", str(src), "--handoff-id", bid,
+                            "--plan", str(src / f"p-{bid}.md")], sid=who, cwd=str(where))
+        check(rc == 3 and out == "no-ready" and not (hdir_s / f"{bid}.failed.json").exists()
+              and not (hdir_s / f".{bid}.claim").exists(),
+              f"a refused v1 accept by {label} publishes nothing and claims nothing ({rc}, {out!r})")
+    before_f = (hdir_s / f"{aid}.failed.json").read_bytes() if refused else b""
+    rc2, _o, _e = run(["accept", "--root", str(src), "--handoff-id", aid, "--plan", str(src / "p.md")],
+                      sid="successor-1", cwd=str(src))
+    rc3, _o, _e = run(["fail", "--root", str(src), "--handoff-id", aid, "--code", "cwd-mismatch"],
+                      sid="successor-1", cwd=str(src))
+    check(rc2 == 1 and rc3 == 1 and not (hdir_s / f"{aid}.accepted.json").exists()
+          and (hdir_s / f"{aid}.failed.json").read_bytes() == before_f,
+          f"one outcome per id: a later accept or fail is refused and changes nothing ({rc2}, {rc3})")
+
     print("verify")
     plans = pathlib.Path(tmp) / "plans"
     plans.mkdir()
