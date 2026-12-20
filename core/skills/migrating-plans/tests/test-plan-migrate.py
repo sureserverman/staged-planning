@@ -1452,6 +1452,27 @@ def _(tmp):
           f"a clean check names its repo: {r.stdout[-300:]}")
 
 
+@case("inspect-master: a run the owner cancelled is stopped, not in flight")
+def _(tmp):
+    plan = write(tmp, "plans/2026-12-01-base-plan.md", CURRENT)
+    repo = Path(tmp) / "repo"
+    run_state(repo, {"schema_version": 2, "run_id": "11111111-2222-3333-4444-555555555555",
+                     "plan": str(plan), "disposition": "awaiting_owner_decision", "phase": "blocked",
+                     "blocker": {"disposition": "awaiting_owner_decision", "cancelled": True,
+                                 "owner_source": "stop it", "cancel_authorization_id": "a"}})
+    rc, d, r = inspect(plan, "--repo", repo)
+    check(d is not None and d["action"] == "regenerate", f"a cancelled run does not refuse: {d and d['action']}")
+    check((d or {}).get("run", {}).get("state") == "stopped"
+          and "11111111-2222-3333-4444-555555555555" in json.dumps(d), f"the report names the stopped run: {d and d.get('run')}")
+    r = run("inspect", "--repo", repo, plan)
+    check("stopped" in r.stdout and "cancelled" in r.stdout, f"the text report says the run is stopped: {r.stdout[-200:]}")
+    run_state(repo, {"schema_version": 2, "run_id": "11111111-2222-3333-4444-555555555555",
+                     "plan": str(plan), "disposition": "awaiting_owner_decision", "phase": "blocked",
+                     "blocker": {"disposition": "awaiting_owner_decision", "cancelled": False}})
+    rc, d, r = inspect(plan, "--repo", repo)
+    check(d is not None and d["action"] == "refuse", f"a run only waiting on the owner still refuses: {d and d['action']}")
+
+
 # --- Task 3.1: skill-contract -----------------------------------------------------------
 
 SKILL_MD = SKILL / "SKILL.md"

@@ -55,7 +55,9 @@ Each row's action decides what happens to that file:
   through its sub-plans' rows; it then takes `in-place`. No answer: that file is not written.
 - **`refuse`**: a run is in flight for the plan, a legacy run state names it, a register
   link is missing, or the run state cannot be read. Any `refuse` row stops the whole run
-  before any write. Name the run id to finish or stop, or the link to fix.
+  before any write. Name the run id to finish or stop, or the link to fix. The owner stops a
+  run by cancelling it: `plan-state.py set-blocker` with `cancelled: true` and their words as
+  `owner_source`, in that run's repo and branch. A stopped run no longer refuses.
 
 A legacy run state (no `schema_version`) is a run from an earlier version: the report gives
 its `plan-state.py migrate` command, which brings it under today's tools so the owner can

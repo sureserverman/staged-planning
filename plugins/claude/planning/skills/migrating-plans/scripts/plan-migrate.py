@@ -543,6 +543,11 @@ def run_of(repo, paths):
         return {"state": "legacy", "plan": named, "command": legacy_command(state, repo)}
     if state.get("disposition") == "complete" or state.get("terminal"):
         return {}
+    blocker = state.get("blocker")
+    if isinstance(blocker, dict) and blocker.get("cancelled") is True:
+        # The owner stopped it (plan-state.py set-blocker, cancelled): it resumes only on a
+        # fresh `authorize`, so it no longer works from the plan.
+        return {"state": "stopped", "plan": named, "run_id": state.get("run_id")}
     return {"state": "in-flight", "plan": named, "run_id": state.get("run_id"),
             "disposition": state.get("disposition")}
 
@@ -712,6 +717,9 @@ def render(doc, out):
     elif run and run["state"] == "in-flight":
         out.write(f"  a run is in flight for {run['plan']} (run {run['run_id']}, "
                   f"{run['disposition']}): finish or stop it before migrating\n")
+    elif run and run["state"] == "stopped":
+        out.write(f"  run {run['run_id']} for {run['plan']} is stopped (cancelled by the owner); "
+                  f"it resumes only on a fresh authorize\n")
     elif run:
         out.write(f"  the run state {run['file']} cannot be read: fix it before migrating\n")
     elif doc.get("run_checked"):

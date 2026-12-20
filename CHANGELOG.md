@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.2.1 — 2026-12-20
+
+- **`migrating-plans`: a run you cancelled no longer blocks a migration.** `inspect --repo`
+  refused every run that was not `complete`, so a run stopped with `plan-state.py
+  set-blocker` (`cancelled: true`) still refused, while the message said "finish or stop
+  it". A cancelled run resumes only on a fresh `authorize`, so it is now reported `stopped`
+  and the migration goes ahead. A run only waiting on you, not cancelled, still refuses.
+  The skill says how to stop a run.
+
 ## 5.2.0 — 2026-12-20
 
 - **New skill: `migrating-plans`.** It brings a plan written by an earlier version of this
