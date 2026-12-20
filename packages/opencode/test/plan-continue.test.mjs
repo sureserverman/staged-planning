@@ -1,6 +1,7 @@
-// plan-continue.ts: with OPENCODE_PLAN_CONTINUE=1, an `experimental.idle` turn end of a session
-// whose owned plan run is in flight and records no stop admits one synthetic message carrying
-// the reason the core classifier returns. A recorded stop, a finished run, no run, the cap, an
+// plan-continue.ts: with OPENCODE_PLAN_CONTINUE=1, an `experimental.idle` turn end of the
+// session driving a plan run (the one whose shell command last wrote the run's state) whose
+// owned run is in flight and records no stop admits one synthetic message carrying the reason
+// the core classifier returns. Another session, a side chat, is never continued. A recorded stop, a finished run, no run, the cap, an
 // interrupted turn, a child session, pending background work, the variable unset, or a missing
 // or crashing classifier admits nothing, and the hook never throws. The count survives a
 // server restart: it lives in the repo's .claude/.
@@ -42,7 +43,15 @@ function repoAt(how = "working") {
 
 const said = (text) => ({ type: "assistant", content: [{ type: "text", text }], finish: "stop" });
 
-async function plugin({ repo, pkg = makePackage(), on = "1", max, messages = [said("Task 1.1 is done.")], session, others = {} } = {}) {
+/** The `shell` tool's execute.after for a completed command run by `sessionID`. */
+const ran = (command, sessionID = SID, status = "completed") => ({
+  tool: "shell", sessionID, agent: "build", messageID: "msg_1", id: `call_${++op}`, codemode: false,
+  input: { command, description: "run it" }, status, result: { output: "", content: [], metadata: {} },
+});
+const TRANSITION = `echo '{"phase":"task"}' | python3 ${STATE} transition --repo . --expected-revision 2 --operation-id t1`;
+const drive = (rec, sessionID = SID, command = TRANSITION) => fire(rec, "tool.execute.after", ran(command, sessionID));
+
+async function plugin({ repo, pkg = makePackage(), on = "1", max, messages = [said("Task 1.1 is done.")], session, others = {}, driven = true } = {}) {
   if (on === null) delete process.env.OPENCODE_PLAN_CONTINUE; else process.env.OPENCODE_PLAN_CONTINUE = on;
   if (max === undefined) delete process.env.OPENCODE_PLAN_CONTINUE_MAX; else process.env.OPENCODE_PLAN_CONTINUE_MAX = max;
   const { ctx, rec } = recordingCtx({ directory: repo });
@@ -50,6 +59,7 @@ async function plugin({ repo, pkg = makePackage(), on = "1", max, messages = [sa
   if (session) rec.sessions[SID] = session;
   for (const [id, msgs] of Object.entries(others)) rec.messages[id] = msgs;
   assert.equal(await call(pluginOf(await loadIndex(pkg)).setup, ctx), "ok");
+  if (driven) assert.equal(await drive(rec), "ok");
   return rec;
 }
 const idle = (rec, extra = {}) => fire(rec, "session.experimental.idle", { sessionID: SID, background: [], ...extra });
@@ -138,24 +148,47 @@ test("a missing or crashing classifier admits nothing, and the hook does not thr
   }
 });
 
-test("one session drives a run: another session in the repo is not continued until the run records a stop", async () => {
+test("only the session whose command wrote the run's state is continued: a side chat is not", async () => {
   const repo = repoAt("working");
-  const rec = await plugin({ repo, others: { ses_other: [said("unrelated chat")] } });
+  const rec = await plugin({ repo, driven: false, others: { ses_chat: [said("I'll look at that next.")] } });
+  assert.equal(await fire(rec, "session.experimental.idle", { sessionID: "ses_chat", background: [] }), "ok");
   assert.equal(await idle(rec), "ok");
-  assert.equal(rec.synthetics.length, 1);
-  assert.equal(await fire(rec, "session.experimental.idle", { sessionID: "ses_other", background: [] }), "ok");
-  assert.equal(rec.synthetics.length, 1, "red if a second session is pushed to continue the run");
-  // The run records a stop and is resumed (a handoff adopted by the next session): the
-  // driving session's next idle releases it, and the next session's idle takes it over.
-  state(repo, "set-blocker", 2, { disposition: "handoff", prevented_operation: "Task 1.1", evidence: "gate",
-                                  dependency: "fresh session", remaining_work: ["Task 1.1"], reason: "rule context: test",
-                                  handoff_id: "h-0123456789abcdef0123" });
+  assert.equal(rec.synthetics.length, 0, "red if a session that never wrote the run's state is continued");
+  assert.equal(await drive(rec), "ok");
+  assert.equal(await fire(rec, "session.experimental.idle", { sessionID: "ses_chat", background: [] }), "ok");
+  assert.equal(rec.synthetics.length, 0, "red if the side chat is continued once another session drives");
   assert.equal(await idle(rec), "ok");
-  state(repo, "set-blocker", 3, { disposition: "working", prevented_operation: "Task 1.1", evidence: "adopted",
-                                  dependency: "none", remaining_work: ["Task 1.1"] });
-  assert.equal(await fire(rec, "session.experimental.idle", { sessionID: "ses_other", background: [] }), "ok");
-  assert.equal(rec.synthetics.length, 2, "red if the run stays bound to the session that stopped");
-  assert.equal(rec.synthetics[1].sessionID, "ses_other");
+  assert.equal(rec.synthetics.length, 1, "red if the driving session is not continued");
+  assert.equal(rec.synthetics[0].sessionID, SID);
+});
+
+test("a successor that accepts the handoff takes the run over, though the predecessor never idles again", async () => {
+  const repo = repoAt("working");
+  const rec = await plugin({ repo, others: { ses_next: [said("Task 1.1 is done.")] } });   // SID drove, then died
+  const accept = `python3 /pkg/skills/executing-plans/scripts/handoff-envelope.py accept --root . --handoff-id h-0123456789abcdef0123`;
+  assert.equal(await drive(rec, "ses_next", accept), "ok");
+  assert.equal(await fire(rec, "session.experimental.idle", { sessionID: "ses_next", background: [] }), "ok");
+  assert.equal(rec.synthetics.length, 1, "red if a dead predecessor's record locks the successor out");
+  assert.equal(rec.synthetics[0].sessionID, "ses_next");
+  assert.equal(await idle(rec), "ok");
+  assert.equal(rec.synthetics.length, 1, "red if the predecessor still drives");
+});
+
+test("a read-only or failed plan command, or another tool, does not make a session the driver", async () => {
+  const repo = repoAt("working");
+  const rec = await plugin({ repo, driven: false });
+  for (const ev of [ran(`python3 ${STATE} show --repo .`), ran(TRANSITION, SID, "error"),
+                    { ...ran(TRANSITION), tool: "subagent" }, ran("echo plan-state.py is a file name; transition")]) {
+    assert.equal(await fire(rec, "tool.execute.after", ev), "ok");
+    assert.equal(await idle(rec), "ok");
+  }
+  assert.equal(rec.synthetics.length, 0, "red if any of these makes the session the driver");
+});
+
+test("an idle that reports no background list admits nothing", async () => {
+  const rec = await plugin({ repo: repoAt("working") });
+  assert.equal(await fire(rec, "session.experimental.idle", { sessionID: SID }), "ok");
+  assert.equal(rec.synthetics.length, 0, "red if a missing background list counts as none pending");
 });
 
 test("a turn whose last message is not the assistant's (a newer user message) admits nothing", async () => {
@@ -165,11 +198,21 @@ test("a turn whose last message is not the assistant's (a newer user message) ad
   assert.equal(rec.synthetics.length, 0, "red if a turn the owner already answered is continued");
 });
 
+test("the owner writing while the classifier runs: nothing is admitted over the newer message", async () => {
+  const rec = await plugin({ repo: repoAt("working") });
+  const turn = said("Task 1.1 is done.");
+  let reads = 0;
+  Object.defineProperty(rec.messages, SID, { get: () => (++reads === 1 ? [turn] : [turn, { type: "user", text: "wait" }]) });
+  assert.equal(await idle(rec), "ok");
+  assert.ok(reads >= 2, "the hook reads the session again before admitting");
+  assert.equal(rec.synthetics.length, 0, "red if a turn the owner answered meanwhile is continued");
+});
+
 test("a count that cannot be stored admits nothing (no loop guard)", async () => {
   const repo = repoAt("working");
+  const rec = await plugin({ repo });
   chmodSync(join(repo, ".claude"), 0o500);
   try {
-    const rec = await plugin({ repo });
     assert.equal(await idle(rec), "ok");
     assert.equal(rec.synthetics.length, 0, "red if it admits without a stored count");
   } finally {

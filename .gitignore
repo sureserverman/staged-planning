@@ -39,6 +39,9 @@ plans/
 # Proof records name the plan that produced them, by its absolute path. A project whose
 # plans are kept outside the repo keeps its proof records local too.
 proof/
+# A live probe's recorded run (scripts/probes/*-probe.py --evidence) carries the machine's
+# paths and session ids: it stays local, as proof records do. The commit cites where it is.
+evidence/
 
 # A project's backlog and decisions live in its records home, not in this repo.
 docs/backlog.md

@@ -113,8 +113,10 @@ and end the turn — on a host that re-invokes you when it lands. **On OpenCode 
 re-invokes the session:** a `subagent` call returns only when its subagent finishes, so a
 dispatched reviewer or evaluator is waited on inside the turn, and a background shell job is
 waited on with `wait <pid>` or its sentinel file before the turn ends. End a turn on a wait
-only when the wait is the user's. Naming the thing you are waiting for is what separates a
-legitimate pause from an abandoned promise (`plan-continue-hook.md`).
+only when the wait is the user's, and name it: naming the thing you are waiting for is what
+separates a legitimate pause from an abandoned promise. With the idle hook on, an owned run
+still `working` is continued over that wait; record it with `set-blocker` first
+(`plan-continue-hook.md`).
 
 ## Waiting on background work
 

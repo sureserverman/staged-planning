@@ -16,32 +16,36 @@
  * cannot:
  *   - opt-in: nothing unless the server was started with OPENCODE_PLAN_CONTINUE=1, as
  *     CODEX_PLAN_CONTINUE and GROK_PLAN_CONTINUE;
- *   - one session drives a run: OPENCODE_PLAN_CONTINUE is the server's, and one OpenCode
- *     server hosts many sessions, so the first session continued on a run is recorded as its
- *     driver (in the repo's .claude/), and another session's idle is refused while it holds
- *     it. The driver releases the run on its first idle after the run records a stop (a
- *     blocker, a handoff, a finish), so the session that resumes it takes it over;
- *   - a subagent's session (one with a parentID), a turn waiting on background work, and a
- *     session whose last message is not the assistant's (the owner already wrote again) are
- *     never continued;
- *   - an interrupted turn is never continued: OpenCode records Esc as the last assistant
- *     message's `error` (`{"type": "aborted"}`), and any errored turn is left to the owner;
+ *   - only the session executing the run is continued. OPENCODE_PLAN_CONTINUE is the
+ *     server's, and one OpenCode server hosts many sessions, so the hook watches the `shell`
+ *     tool: the session whose completed command last changed the run's state (plan-state.py
+ *     init, transition, set-blocker and the other writes, or handoff-envelope.py accept) is
+ *     recorded as the run's driver in the repo's .claude/. Its idle alone is continued. A
+ *     side chat never runs those, and a successor that adopts a handoff takes the run over
+ *     with its first write, whether or not the predecessor is still alive;
+ *   - a subagent's session (one with a parentID), a turn with background work pending or not
+ *     reported, and a session whose last message is not the assistant's (the owner already
+ *     wrote again, checked once more just before admitting) are never continued;
+ *   - an interrupted turn is never continued: OpenCode 2.6.4 records Esc as the last assistant
+ *     message's `error` (`{"type": "aborted"}`, seen in the TUI at the Stage 2 gate's demo),
+ *     and any turn ending in an `error` or `finish: "error"` is left to the owner;
  *   - the no-progress cap, OPENCODE_PLAN_CONTINUE_MAX continuations (default 25, as Codex)
- *     at one phase|stage|task, counted per session in the repo's .claude/, so a server
- *     restart does not reset it.
+ *     at one position of the run (the classifier's counter key), counted per session in the
+ *     repo's .claude/, so a server restart does not reset it.
  *
  * On a legacy state file (no schema_version) the classifier continues only a turn that ends
  * on a promise or an approval question, where the Codex fork continues every stop: OpenCode
  * hands the hook the turn's last message, so the classifier's own reading applies.
  *
- * It FAILS OPEN: a missing or crashing classifier, an unreadable count, a count that cannot
- * be stored, or any error of its own admits nothing, and the hook never throws.
+ * It FAILS OPEN: no driver record, a missing or crashing classifier, a count that cannot be
+ * stored, or any error of its own admits nothing, and the hook never throws. (An unreadable
+ * count file counts from 0; the cap still bounds the run from there.)
  *
  * Erasable TypeScript only, as in proof-guard.ts.
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, constants, openSync, readSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, constants, openSync, readSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -136,6 +140,39 @@ function writeJson(path: string, value: unknown): boolean {
   }
 }
 
+/** A completed shell command that writes the run's state: plan-state.py's writes, or accept. */
+const STATE_WRITE = /\bplan-state\.py\b[^|;&\n]*?\s(?:init|transition|begin-round|record-verification|complete-round|authorize|set-blocker|strategy-review|migrate|finish|recover|resolve-recovery)\b/;
+const ACCEPT = /\bhandoff-envelope\.py\b[^|;&\n]*?\saccept\b/;
+export const writesRunState = (command: string): boolean => STATE_WRITE.test(command) || ACCEPT.test(command);
+
+/** Records the session that ran `event`'s command as the driver of the run it wrote. */
+export async function recordDriver(ctx: any, event: any, opts: ContinueOptions = {}): Promise<void> {
+  if (event?.tool !== "shell" || event?.status !== "completed") return;
+  const command = event?.input?.command;
+  const sessionID = event?.sessionID;
+  if (typeof command !== "string" || !writesRunState(command)) return;
+  if (typeof sessionID !== "string" || !sessionID) return;
+  const session = await ctx.session.get({ sessionID });
+  if (!session || typeof session !== "object" || session.parentID) return;
+  const base = session.location?.directory ?? ctx?.location?.directory;
+  if (typeof base !== "string" || !base) return;
+  const workdir = event.input.workdir;
+  const cwd = typeof workdir === "string" && workdir ? resolve(base, workdir) : base;
+  const env = opts.env ?? process.env;
+  const classifier = resolve(opts.hooksDir ?? DEFAULT_HOOKS, "plan_continue_classify.py");
+  const inputs = await runPython(classifier, ["--inputs"],
+                                 { cwd, max: env.OPENCODE_PLAN_CONTINUE_MAX ?? DEFAULT_MAX }, opts.timeoutMs ?? 30000);
+  if (!inputs || typeof inputs.root !== "string" || !inputs.state) return;
+  writeJson(driverPath(inputs.root), { run: runOf(inputs.state), session: sessionID });
+}
+
+const runOf = (state: any): string => String(state?.run_id ?? state?.plan ?? "");
+
+const sameMessage = (a: any, b: any): boolean =>
+  !!a && !!b && (a.id !== undefined || b.id !== undefined
+    ? a.id === b.id
+    : JSON.stringify(a.time ?? null) === JSON.stringify(b.time ?? null));
+
 /** The session's last message when it is the assistant's: the turn that just ended. */
 const lastAssistant = (messages: unknown): any => {
   if (!Array.isArray(messages) || messages.length === 0) return undefined;
@@ -153,12 +190,12 @@ export async function continuation(ctx: any, event: any, opts: ContinueOptions =
   const env = opts.env ?? process.env;
   const sessionID = event?.sessionID;
   if (typeof sessionID !== "string" || !sessionID) return "";
-  if (Array.isArray(event?.background) && event.background.length > 0) return "";
+  if (!Array.isArray(event?.background) || event.background.length > 0) return "";
   const session = await ctx.session.get({ sessionID });
-  if (session?.parentID) return "";
+  if (!session || typeof session !== "object" || session.parentID) return "";
   const last = lastAssistant(await ctx.session.context({ sessionID }));
   if (!last || last.error || last.finish === "error") return "";
-  const cwd = session?.location?.directory ?? ctx?.location?.directory;
+  const cwd = session.location?.directory ?? ctx?.location?.directory;
   if (typeof cwd !== "string" || !cwd) return "";
 
   const classifier = resolve(opts.hooksDir ?? DEFAULT_HOOKS, "plan_continue_classify.py");
@@ -166,27 +203,16 @@ export async function continuation(ctx: any, event: any, opts: ContinueOptions =
   const inputs = await runPython(classifier, ["--inputs"],
                                  { cwd, max: env.OPENCODE_PLAN_CONTINUE_MAX ?? DEFAULT_MAX }, timeoutMs);
   if (!inputs || typeof inputs.root !== "string" || !inputs.state || typeof inputs.key !== "string") return "";
-  const run = String(inputs.state.run_id ?? inputs.state.plan ?? "");
   const driver = readJson(driverPath(inputs.root));
-  const driven = driver?.run === run && typeof driver?.session === "string";
-  if (driven && driver.session !== sessionID) return "";     // another session drives this run
+  if (driver?.run !== runOf(inputs.state) || driver?.session !== sessionID) return "";   // not the run's driver
   const path = counterPath(inputs.root, sessionID);
   const count = readCount(path, inputs.key);
   const result = await runPython(classifier, [], {
     state: inputs.state, last_text: textOf(last) || ".", count, max: inputs.max, check_updated: true,
   }, timeoutMs);
-  if (!result) return "";
-  const block = result.decision === "block" && typeof result.reason === "string" && result.reason;
-  if (!block) {
-    // The run is not one to continue now. A recorded stop releases it for the session that
-    // resumes it; the guard releasing a turn (system_message) keeps it, so the loop stays
-    // bounded and the driver stays the driver.
-    if (driven && typeof result.system_message !== "string") {
-      try { unlinkSync(driverPath(inputs.root)); } catch { /* already gone */ }
-    }
-    return "";
-  }
-  if (!driven && !writeJson(driverPath(inputs.root), { run, session: sessionID })) return "";
+  if (!result || result.decision !== "block" || typeof result.reason !== "string" || !result.reason) return "";
+  // The owner may have written while the classifier ran: admit only over the same last turn.
+  if (!sameMessage(lastAssistant(await ctx.session.context({ sessionID })), last)) return "";
   // A count that cannot be stored leaves no loop guard: admit nothing.
   if (!writeJson(path, { key: inputs.key, count: count + 1 })) return "";
   return result.reason;
@@ -195,6 +221,13 @@ export async function continuation(ctx: any, event: any, opts: ContinueOptions =
 export function createPlanContinue(opts: ContinueOptions = {}) {
   return async (ctx: any): Promise<void> => {
     if ((opts.env ?? process.env).OPENCODE_PLAN_CONTINUE !== "1") return;
+    await ctx.tool.hook("execute.after", async (event: any): Promise<void> => {
+      try {
+        await recordDriver(ctx, event, opts);
+      } catch {
+        // records nothing; the command's result is never touched
+      }
+    });
     await ctx.session.hook("experimental.idle", async (event: any): Promise<void> => {
       try {
         const reason = await continuation(ctx, event, opts);

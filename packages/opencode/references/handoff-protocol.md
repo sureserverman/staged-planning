@@ -106,8 +106,7 @@ reads `request.json` first and runs the command only when a valid request is the
 1. At a gate, the session handing off mints an id, writes it into the plan's
    `RESUME HERE` block and `.claude/plan-progress.json`, then writes `<id>.ready.json`.
 2. The supervisor starts a fresh session in the same project and sends it the
-   executing-plans skill's adopt-handoff entry with `<id>` (on Claude Code,
-   `/planning:executing-plans --adopt-handoff <id>`).
+   executing-plans skill's adopt-handoff entry with `<id>` (on OpenCode, a request to run `executing-plans` with `--adopt-handoff <id>`).
 3. The fresh session checks the handoff (`verify`): the `ready` envelope exists for this
    id, the plan is readable, the plan's last `RESUME HERE` block names this id, its `cwd:`
    is the handoff root and its `branch:` is the current branch. It then writes `accepted`,

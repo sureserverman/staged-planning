@@ -12,7 +12,7 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRIPTS = os.path.join("skills", "executing-plans", "scripts")
-CODE = ("handoff-envelope.py", "handoff_v2.py", "handoff_destination.py")
+CODE = ("handoff-envelope.py", "handoff_v2.py", "handoff_destination.py", "handoff_finished.py")
 BUILDS = {
     "codex": os.path.join(REPO, "plugins", "codex", "planning"),
     "grok": os.path.join(REPO, "plugins", "grok", "planning"),

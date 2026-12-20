@@ -59,7 +59,14 @@ These are OpenCode 2's tables; a store holding only version 1's (`session`, `mes
 this fork does not recognise is skipped, and a session with no usage is `unknown`.
 
 Verdicts: `handoff` when pct > 50, else `continue`; `unknown` for anything the
-script cannot prove. Every verdict carries a `reason` naming the rule and numbers.
+script cannot prove. An owner's rollover request — the supervisor's request file,
+naming the id the supervisor's identity command gives this session, read only by handoff-envelope.py's
+reader (no second parser) — is `handoff` whatever else holds (rule requested); the
+executor runs this script only at a gate, so the request still lands at one. The
+request is looked up at the git top level, else the state root, else cwd — the one
+handoff root the handoff protocol names, where the supervisor writes it. A reader that
+cannot load says so on stderr and changes no verdict. Every verdict carries a `reason`
+naming the rule and numbers.
 An `unknown` verdict never stops a run: exit 0. Exit 2 only on bad CLI usage.
 
 Stdlib only.
@@ -726,7 +733,8 @@ def main(argv=None):
     ap.add_argument("--next-stage", type=positive_int,
                     help="stage about to open (default: last stage green here + 1)")
     ap.add_argument("--sub-plan-boundary", action="store_true",
-                    help="a master plan's sub-plan just closed: handoff unless pct < 25")
+                    help="a master plan's sub-plan just closed: handoff unless pct < 25, "
+                         "or always when --plan's next sub-plan runs in another repository")
     args = ap.parse_args(argv)
 
     res = build(args, os.environ, os.getcwd(), os.path.expanduser("~"))

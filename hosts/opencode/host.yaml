@@ -96,7 +96,11 @@ rewrites:
     pattern: '\$\{CLAUDE_PLUGIN_ROOT\}'
     replace: '<planning-plugin>'
   # A skill is invoked by its bare name (rulings.names), not /planning:<skill>. Every core
-  # file that writes /planning:<skill> is overridden or excluded, so no rule rewrites it.
+  # file that writes /planning:<skill> is overridden or excluded, except the handoff
+  # protocol's one Claude Code example, which the next rule rewrites to OpenCode's form.
+  - glob: references/handoff-protocol.md
+    pattern: '\(on Claude Code,\s+`/planning:executing-plans --adopt-handoff <id>`\)'
+    replace: '(on OpenCode, a request to run `executing-plans` with `--adopt-handoff <id>`)'
   # This package's agents are registered by their bare file names.
   - glob: '**/*.md'
     pattern: '\bplanning:(code-reviewer|architecture-researcher|design-handoff-reproducer|claim-verifier)\b'

@@ -507,9 +507,10 @@ So the boundary is not a decision point:
   dependency and remaining work (legacy: `phase: "blocked"`). Trailing off
   into a summary is neither.
 
-On OpenCode there is no backstop for when this rule is read and still not followed: no Stop
-hook can hold or resume a turn, and this package ships no `plan-continue` hook
-(`plan-continue-hook.md`). The rule is the whole control.
+On OpenCode the backstop for when this rule is read and still not followed is opt-in: with
+`OPENCODE_PLAN_CONTINUE=1` the package's idle hook sends the run's driving session the reason
+to continue when its turn ends while the run is `working` (`plan-continue-hook.md`). It adds
+input and never holds a turn. Without it, the rule is the whole control.
 
 ## If the gate fails
 

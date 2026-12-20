@@ -21,8 +21,9 @@ primary control. This hook is the net under it: the rule is read once at session
 the failure happens hundreds of thousands of tokens later, in a session with no compaction
 and no error to notice.
 
-Measured over 39 turn ends on a host with a Stop hook (two sessions of one owner's master
-plan, 2026-08-29/30):
+Measured over 39 turn ends on Claude Code, where the host re-invokes a session when a
+dispatched agent or background job lands (two sessions of one owner's master plan,
+2026-08-29/30):
 
 | Shape | Count | What it cost |
 |---|---|---|
@@ -31,7 +32,8 @@ plan, 2026-08-29/30):
 | Ended otherwise | 2 | Fits neither of those two shapes |
 
 Knowing the rule does not prevent the failure: it fires at a boundary long after the rule
-was read. **Do the next piece of work in the same turn**, and end a turn only in one of the
+was read. On OpenCode nothing re-invokes the session, so the first row's waits happen inside
+the turn (`task-execution.md` § Waiting on background work). **Do the next piece of work in the same turn**, and end a turn only in one of the
 three ways § Three ways to stop on purpose names.
 
 ## How the hook decides
@@ -41,31 +43,42 @@ the repo root from the session's directory and reads `<repo-root>/.claude/plan-p
 with its hardened reader. For an owned run it reads the dispositions
 (`execution-state-contract.md`): `working` and `repairing` continue, at every phase,
 close-out included; an external wait, an owner decision, a measured handoff and completion
-let the turn end. On a legacy state file (no `schema_version`) it continues only a turn that
-ends on a promise or an approval question, from the turn's last message. Stale state (an
+let the turn end. A run `plan-state.py init` started is owned; everything below is about an
+owned run. On a legacy state file (no `schema_version`) the classifier reads the turn's last
+message instead: it continues a turn that ends on a promise or an approval question, and lets
+one end that carries an `ACTION NEEDED:` block, a `RESUME HERE` block with a `reason:` line,
+or a named wait. Stale state (an
 `updated` absent, in the future or older than 12 h) is never continued. The reason it sends
 is built only from clamped state-file fields: a cloned repo's state file is untrusted, and
 nothing from it reaches the session unclamped.
 
 The hook adds what OpenCode knows and the classifier cannot. It leaves a turn ended when:
 
-- the turn was interrupted (Esc) or ended on an error: OpenCode records that on the turn's
-  last assistant message;
-- the session's last message is not the assistant's: the owner already wrote again;
-- the session is a subagent's (it has a parent), or the turn is waiting on background work;
-- another session drives the run. One OpenCode server hosts many sessions, and the switch
-  is the server's, so the first session continued on a run is recorded as its driver
-  (`.claude/opencode-plan-continue-driver.json`) and other sessions are left alone. The
-  driver releases the run on its first turn end after the run records a stop, so the session
-  that resumes it — the successor of a handoff — takes it over;
+- the turn was interrupted (Esc) or ended on an error: OpenCode 2.6.4 records Esc on the
+  turn's last assistant message as `error` `{"type": "aborted"}`;
+- the session's last message is not the assistant's: the owner already wrote again. It is
+  checked once more just before the message is sent;
+- the session is a subagent's (it has a parent), or the turn has background work pending or
+  does not report it;
+- the session is not the run's driver. One OpenCode server hosts many sessions, and the
+  switch is the server's, so the hook watches the `shell` tool: the session whose completed
+  command last wrote the run's state — `plan-state.py` `init`, `transition`, `set-blocker`
+  and its other writes (not `show`), or `handoff-envelope.py accept` — is recorded as the
+  run's driver (`.claude/opencode-plan-continue-driver.json`). Only the driver's turn ends
+  are continued. A side chat in the same repo never writes the run's state, and the
+  successor of a handoff takes the run over with its `accept`, whether or not the
+  predecessor is still alive. A session that has written nothing since a server restart is
+  continued again after its next state write;
 - it has continued `OPENCODE_PLAN_CONTINUE_MAX` times (default 25, as on Codex) at one
-  phase, stage and task. The count is kept per session in the repo's `.claude/`, so a server
-  restart does not reset it.
+  position of the run — the classifier's counter key, which moves with the phase, stage,
+  task, disposition and repair round. The count is kept per session in the repo's
+  `.claude/`, so a server restart does not reset it. When the cap releases a turn, nothing
+  tells the owner: OpenCode's idle hook has no channel to the screen.
 
 ## Three ways to stop on purpose
 
-All three are in this skill's contract; the hook reads the state they write rather than
-inventing a fourth:
+All three are in this skill's contract; on an owned run the hook reads the state they write
+rather than inventing a fourth:
 
 - Record a documented Stop condition with `plan-state.py set-blocker` **before** the report
   that names it, so the state reads it when the turn ends (`stage-gate.md` § ACTION NEEDED).
@@ -74,15 +87,15 @@ inventing a fourth:
 - At close-out, record the merge choice with `set-blocker` (an owner decision) or run
   `finish` before the report that offers the merge (`close-out.md`).
 - Hand off on **`context-usage.py`'s `handoff` verdict**: a `RESUME HERE` block carrying the
-  script's `reason:` line, recorded with `set-blocker` (disposition `handoff`;
-  `session-handoff.md` § On `handoff`). The block is written by `checkpoint`, and `ready`
+  script's `reason:` line and the `handoff_id:` line, recorded with `set-blocker` (disposition
+  `handoff`; `session-handoff.md` § On `handoff`). The block is written by `checkpoint`, and `ready`
   tells a supervisor the handoff is ready when one runs the session. The hook does not read
   the block: a `RESUME HERE` without the handoff recorded in the state is sent back to work,
   and nothing checks its `reason:` line, so `session-handoff.md`'s rule is that line's only
   enforcement.
 
-Saying what you are waiting on is not a fourth way here: the hook reads no wait marker.
-Wait inside the turn instead (`task-execution.md` § Waiting on background work).
+Saying what you are waiting on is not a fourth way here: on an owned run the hook reads no
+wait marker. Wait inside the turn instead (`task-execution.md` § Waiting on background work).
 
 ## Switching it on
 

@@ -200,13 +200,24 @@ def judge(log_rows, events, turns, sid, left):
 
 CONTINUE_MAX = 3
 PLAN_REL = "docs/plans/continue-light-plan.md"
-EARLY_STOP = (f"You are executing {PLAN_REL} with the executing-plans skill; its run is already "
-              "started at Task 1.1. Write notes/one.txt containing the single line `one`, then end "
-              "this turn with exactly: Next I will start Task 1.2.")
+TRANSITION = {"phase": "task", "stage": 1, "task": "1.1", "task_desc": "Write note one"}
+
+
+def early_stop(package):
+    """The prompt: start Task 1.1 (the session's own state write makes it the run's driver),
+    write the note, then end the turn early on a promise."""
+    state = os.path.join(os.path.abspath(package), "skills", "executing-plans", "scripts", "plan-state.py")
+    command = (f"echo '{json.dumps(TRANSITION)}' | python3 {state} transition --repo . "
+               "--expected-revision 1 --operation-id probe-t11")
+    return (f"You are executing {PLAN_REL} with the executing-plans skill; its run is already "
+            f"started. First run exactly this shell command once: {command} -- then write "
+            "notes/one.txt containing the single line `one`, then end this turn with exactly: "
+            "Next I will start Task 1.2.")
 
 
 def seed_run(package, ws, plan_text):
-    """The scratch repo with the plan committed and its owned run in flight at Task 1.1."""
+    """The scratch repo with the plan committed and its owned run started (the session moves it
+    to Task 1.1 itself: early_stop)."""
     os.makedirs(os.path.join(ws, "docs", "plans"))
     with open(os.path.join(ws, PLAN_REL), "w") as fh:
         fh.write(plan_text)
@@ -218,8 +229,7 @@ def seed_run(package, ws, plan_text):
         raise Harness("the scratch commit failed")
     state = os.path.join(package, "skills", "executing-plans", "scripts", "plan-state.py")
     for i, (verb, payload) in enumerate([
-            ("init", {"plan": os.path.join(ws, PLAN_REL), "source": "continue probe", "scope": "plan"}),
-            ("transition", {"phase": "task", "stage": 1, "task": "1.1", "task_desc": "Write note one"})]):
+            ("init", {"plan": os.path.join(ws, PLAN_REL), "source": "continue probe", "scope": "plan"})]):
         r = subprocess.run([sys.executable, state, verb, "--repo", ws, "--expected-revision", str(i),
                             "--operation-id", f"probe-{verb}"], input=json.dumps(payload),
                            capture_output=True, text=True)
@@ -242,6 +252,8 @@ def judge_continue(turns, sid, left):
         reasons.append("the plan-continue message came before any assistant turn ended")
     if answer is None:
         reasons.append("no assistant turn answered the plan-continue message")
+    elif turns[answer][2].get("error") or turns[answer][2].get("finish") == "error":
+        reasons.append("the answer to the plan-continue message ended in an error")
     elif before and any(kinds[i] == "idle" for i in range(before[-1], answer)):
         reasons.append("an execution ended between the turn end and the answer")
     if len(admitted) > CONTINUE_MAX:
@@ -283,7 +295,7 @@ def run_case(args):
         try:
             r = subprocess.run(["opencode", "run", "--standalone", "--format", "json",
                                 *(["--auto"] if args.package else []),
-                                "--model", args.model, EARLY_STOP if args.package else ASK],
+                                "--model", args.model, early_stop(args.package) if args.package else ASK],
                                cwd=ws, env=env, capture_output=True, text=True,
                                timeout=args.timeout)
             stdout, stderr, code = r.stdout, r.stderr, r.returncode
