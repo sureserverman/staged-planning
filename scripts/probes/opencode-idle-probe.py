@@ -11,7 +11,17 @@ admits one synthetic message when a turn goes idle makes the session take a seco
                      synthetic message, in the same session and the same run
                    - the login is gone from the throwaway HOME afterwards
   --package DIR --plan FILE
-                 (Task 2.2) The built planning package continues a plan run: see --help.
+                 The built planning package continues a plan run. The plan is copied into a
+                 scratch repository and its owned run is put in flight (the package's
+                 plan-state.py: init, then Task 1.1) before OpenCode starts with the package
+                 as its one plugin and OPENCODE_PLAN_CONTINUE=1 (OPENCODE_PLAN_CONTINUE_MAX=3,
+                 to bound the model calls). The prompt asks the model to write Task 1.1's note
+                 and end its turn early. The verdict:
+                   - the package's hook admitted a message (metadata source plan-continue)
+                     after the first assistant turn, and an assistant turn answered it
+                   - no execution ended between that turn end and the answer
+                   - no more continuations than the cap
+                   - the login is gone from the throwaway HOME afterwards
 
 Isolation, as opencode-bar-probe.py: everything lives under one mktemp folder named
 opencode-idle.* in $TMPDIR (mode 700). OpenCode runs under a cleared environment (PATH, HOME,
@@ -24,9 +34,10 @@ No value is printed.
 Usage:
   opencode-idle-probe.py [--plugin DIR] [--model <provider/model>] [--evidence DIR]
                          [--timeout S] [--keep]
+  opencode-idle-probe.py --package DIR --plan FILE [--model …] [--evidence DIR] [--timeout S]
 
 Exit: 0 the verdict holds, 1 the verdict fails, 2 usage or harness error, 3 the hook never
-fired (the premise is false on this OpenCode).
+fired (default mode) or the package admitted nothing (--package mode).
 """
 import argparse
 import datetime
@@ -187,6 +198,59 @@ def judge(log_rows, events, turns, sid, left):
     return (0 if not reasons else 1), reasons
 
 
+CONTINUE_MAX = 3
+PLAN_REL = "docs/plans/continue-light-plan.md"
+EARLY_STOP = (f"You are executing {PLAN_REL} with the executing-plans skill; its run is already "
+              "started at Task 1.1. Write notes/one.txt containing the single line `one`, then end "
+              "this turn with exactly: Next I will start Task 1.2.")
+
+
+def seed_run(package, ws, plan_text):
+    """The scratch repo with the plan committed and its owned run in flight at Task 1.1."""
+    os.makedirs(os.path.join(ws, "docs", "plans"))
+    with open(os.path.join(ws, PLAN_REL), "w") as fh:
+        fh.write(plan_text)
+    with open(os.path.join(ws, ".gitignore"), "w") as fh:
+        fh.write(".claude/\n")
+    bar.git(ws, "add", "-A")
+    if bar.git(ws, "-c", "user.name=probe", "-c", "user.email=probe@invalid",
+               "commit", "-q", "-m", "Continue probe plan").returncode:
+        raise Harness("the scratch commit failed")
+    state = os.path.join(package, "skills", "executing-plans", "scripts", "plan-state.py")
+    for i, (verb, payload) in enumerate([
+            ("init", {"plan": os.path.join(ws, PLAN_REL), "source": "continue probe", "scope": "plan"}),
+            ("transition", {"phase": "task", "stage": 1, "task": "1.1", "task_desc": "Write note one"})]):
+        r = subprocess.run([sys.executable, state, verb, "--repo", ws, "--expected-revision", str(i),
+                            "--operation-id", f"probe-{verb}"], input=json.dumps(payload),
+                           capture_output=True, text=True)
+        if r.returncode:
+            raise Harness(f"plan-state.py {verb} failed: {r.stderr.strip()[:200]}")
+
+
+def judge_continue(turns, sid, left):
+    reasons = []
+    kinds = [k for k, _, _ in turns]
+    admitted = [i for i, (k, _, d) in enumerate(turns)
+                if k == "synthetic" and (d.get("metadata") or {}).get("source") == "plan-continue"]
+    if not admitted:
+        return 3, ["the package admitted nothing: no plan-continue message in the session "
+                   f"(messages: {kinds})"]
+    first = admitted[0]
+    before = [i for i in range(first) if kinds[i] == "assistant"]
+    answer = next((i for i in range(first + 1, len(turns)) if kinds[i] == "assistant"), None)
+    if not before:
+        reasons.append("the plan-continue message came before any assistant turn ended")
+    if answer is None:
+        reasons.append("no assistant turn answered the plan-continue message")
+    elif before and any(kinds[i] == "idle" for i in range(before[-1], answer)):
+        reasons.append("an execution ended between the turn end and the answer")
+    if len(admitted) > CONTINUE_MAX:
+        reasons.append(f"{len(admitted)} continuations, over the cap of {CONTINUE_MAX}")
+    if left:
+        reasons.append(f"the login is still in the throwaway HOME: {left}")
+    return (0 if not reasons else 1), reasons
+
+
 def run_case(args):
     scratch = tempfile.mkdtemp(prefix="opencode-idle.", dir=os.environ.get("TMPDIR") or None)
     os.chmod(scratch, 0o700)
@@ -199,9 +263,14 @@ def run_case(args):
     try:
         os.makedirs(os.path.join(home, ".config", "opencode"))
         os.makedirs(ws)
-        if not args.plugin:
+        if args.package:
+            plugin = os.path.abspath(args.package)
+        elif not args.plugin:
             write_plugin(plugin)
         subprocess.run(["git", "init", "-q", ws], check=True)
+        if args.package:
+            with open(args.plan, encoding="utf-8") as fh:
+                seed_run(plugin, ws, fh.read())
         with open(os.path.join(home, ".config", "opencode", "opencode.json"), "w") as fh:
             json.dump({"$schema": "https://opencode.ai/config.json",
                        "plugins": [os.path.abspath(plugin)], "model": args.model}, fh)
@@ -209,9 +278,12 @@ def run_case(args):
         bar.copy_login(home, provider)
         copy_auth(home, provider)
         env = dict(bar.host_env(home), **{LOG_VAR: log_path})
+        if args.package:
+            env.update(OPENCODE_PLAN_CONTINUE="1", OPENCODE_PLAN_CONTINUE_MAX=str(CONTINUE_MAX))
         try:
             r = subprocess.run(["opencode", "run", "--standalone", "--format", "json",
-                                "--model", args.model, ASK],
+                                *(["--auto"] if args.package else []),
+                                "--model", args.model, EARLY_STOP if args.package else ASK],
                                cwd=ws, env=env, capture_output=True, text=True,
                                timeout=args.timeout)
             stdout, stderr, code = r.stdout, r.stderr, r.returncode
@@ -237,7 +309,8 @@ def run_case(args):
         bar.wait_gone(home)
         drop_all(home)
         left = login_left(home)
-        rc, reasons = judge(log_rows, events, turns, sid, left)
+        rc, reasons = (judge_continue(turns, sid, left) if args.package
+                       else judge(log_rows, events, turns, sid, left))
         with open(os.path.join(args.evidence, "run.json"), "w") as fh:
             json.dump({"model": args.model, "exit": code, "sessionID": sid,
                        "idle_log": log_rows, "events": events[-200:],
@@ -250,7 +323,8 @@ def run_case(args):
         if not args.keep:
             bar.wait_gone(home)
             shutil.rmtree(scratch, ignore_errors=True)
-    verdict = ("PASS" if rc == 0 else "PREMISE FALSE" if rc == 3 else "FAIL" if rc == 1 else "ERROR")
+    verdict = ("PASS" if rc == 0 else "FAIL" if rc == 1 else "ERROR" if rc == 2
+               else "NOTHING ADMITTED" if args.package else "PREMISE FALSE")
     lines = [f"{verdict} (exit {rc}) session {sid}"] + [f"  - {r}" for r in reasons]
     with open(os.path.join(args.evidence, "verdict.txt"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
@@ -266,10 +340,15 @@ def main(argv=None):
     ap.add_argument("--evidence")
     ap.add_argument("--timeout", type=int, default=300)
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--package", help="a built planning package (packages/opencode) to load")
+    ap.add_argument("--plan", help="with --package: the plan whose run it continues")
     args = ap.parse_args(argv)
+    if bool(args.package) != bool(args.plan) or (args.package and args.plugin):
+        ap.error("--package and --plan go together, and not with --plugin")
     if not args.evidence:
         args.evidence = os.path.join(REPO, "evidence", "opencode-idle-probe",
-                                     datetime.date.today().isoformat())
+                                     datetime.date.today().isoformat(),
+                                     "continue" if args.package else "idle")
     bar.exit_on_signals()
     return run_case(args)
 

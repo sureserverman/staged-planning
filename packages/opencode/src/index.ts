@@ -53,6 +53,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDispatchLog } from "./dispatch-log.ts";
+import { createPlanContinue } from "./plan-continue.ts";
 import { createProofGuard } from "./proof-guard.ts";
 import { createCommitCheck } from "./commit-check.ts";
 
@@ -476,6 +477,7 @@ export default {
       ["proof-guard", (c: any) => createProofGuard()(c)],
       ["commit-check", (c: any) => createCommitCheck()(c)],
       ["dispatch-log", (c: any) => createDispatchLog()(c)],
+      ["plan-continue", (c: any) => createPlanContinue()(c)],
       ["replaced copies", async (c: any, _r: string, s: State) => watchReplaced(c, s)],
     ] as Array<[string, (ctx: any, root: string, st: State) => Promise<unknown>]>) {
       try {
