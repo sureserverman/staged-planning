@@ -104,6 +104,24 @@ def block(hid, cwd, branch, date="2026-10-05"):
     return "\n".join(lines)
 
 
+def valid_plan(root, hid, name="p.md", branch="feat"):
+    """A plan whose last block a successor in `root` accepts for `hid`, made the way
+    `checkpoint` writes it; `root` becomes a git repo on `branch` if it is not one.
+    For cases that test the writer's I/O, not the block: `ready` publishes only a block
+    its successor's verify accepts."""
+    root = pathlib.Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    if not (root / ".git").exists():
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "checkout", "-q", "-b", branch], check=True)
+    cur = subprocess.run(["git", "-C", str(root), "branch", "--show-current"],
+                         capture_output=True, text=True).stdout.strip()
+    plan = root / name
+    plan.write_text(f"# A plan\n\n**RESUME HERE (2026-12-19):**\nhandoff_id: {hid}\n"
+                    f"cwd: {os.path.realpath(root)}\nbranch: {cur}\n", encoding="utf-8")
+    return str(plan)
+
+
 def plan_with(path, *blocks):
     path.write_text("# A plan\n\n## Stage 1\n\nStatus: [x]\n\n" + "\n".join(blocks),
                     encoding="utf-8")
@@ -220,6 +238,7 @@ try:
         ("fail", ["--code", "cwd-mismatch", "--plan", plan_rel], "failed", "HANDOFF_FAILED",
          BASE_KEYS | {"failure_code"}),
     )
+    valid_plan(r2, hid, plan_rel)
     for cmd, extra, suffix, event, keys in cases:
         cid = fid if cmd == "fail" else hid
         rc, out, err = run([cmd, "--root", str(r2), "--handoff-id", cid, *extra], sid=SID,
@@ -344,7 +363,7 @@ try:
               f"(red if a broken supervisor setup is silent) ({err!r})")
     r3 = pathlib.Path(tmp) / "cmd-nonl"
     r3.mkdir()
-    rc, out, _err = run(["ready", "--root", str(r3), "--handoff-id", hid, "--plan", "p.md"],
+    rc, out, _err = run(["ready", "--root", str(r3), "--handoff-id", hid, "--plan", valid_plan(r3, hid)],
                         cmd=shlex.join([sys.executable, str(stub), "nonl"]))
     try:
         nonl = json.loads((r3 / ".claude" / "handoffs" / f"{hid}.ready.json").read_text())
@@ -430,13 +449,93 @@ try:
     victim = pathlib.Path(tmp) / "victim.txt"
     victim.write_text("keep", encoding="utf-8")
     (r4c / ".claude" / "handoffs" / f"{hid}.ready.json").symlink_to(victim)
-    rc, _out, _err = run(["ready", "--root", str(r4c), "--handoff-id", hid, "--plan", "p.md"],
+    rc, _out, _err = run(["ready", "--root", str(r4c), "--handoff-id", hid, "--plan", valid_plan(r4c, hid)],
                          sid=SID)
     check(rc == 0 and victim.read_text(encoding="utf-8") == "keep"
           and not (r4c / ".claude" / "handoffs" / f"{hid}.ready.json").is_symlink(),
           f"a link at the envelope's name is replaced; the file it named is untouched ({rc})")
 
     # 5 + 6. verify
+    print("ready refuses a handoff its successor would refuse, and publishes nothing")
+    rr = git_repo(tmp, "ready-checks", "feat")
+    rplan = pathlib.Path(tmp) / "ready-checks-plan.md"
+    TASKS = ("# A plan\n\n## Stage 1: Work\n### Task 1.1: Work\n- **Status:** [ ]\n"
+             "- **Test:** `true`\n\n")
+
+    def hand_block(hid, cwd, branch, extra=""):
+        return (f"**RESUME HERE (2026-12-19):**\nhandoff_id: {hid}\nreason: requested\n"
+                + (f"cwd: {cwd}\n" if cwd is not None else "")
+                + f"branch: {branch}\nplan: {rplan}\nnext: Task 1.1\n{extra}")
+
+    rid = "h-" + "7" * 20
+    for label, text, plan_arg, code in (
+            ("the last block names another id",
+             TASKS + hand_block(rid, rr, "feat") + "\n" + hand_block("h-" + "8" * 20, rr, "feat"),
+             rplan, "id-mismatch"),
+            ("the block has no cwd: line", TASKS + hand_block(rid, None, "feat"), rplan, "cwd-mismatch"),
+            ("the branch is another one", TASKS + hand_block(rid, rr, "other"), rplan, "branch-mismatch"),
+            ("the branch: value carries prose after the name",
+             TASKS + hand_block(rid, rr, "feat (to be created by the successor)"), rplan,
+             "branch-mismatch"),
+            ("the fields share one line",
+             TASKS + f"**RESUME HERE (2026-12-19):**\nhandoff_id: {rid}\n"
+                     f"plan: {rplan}   cwd: {rr}   branch: feat\n", rplan, "cwd-mismatch"),
+            ("the plan does not exist", TASKS, pathlib.Path(tmp) / "no-such-plan.md", "plan-missing")):
+        if text is not None:
+            rplan.write_text(text, encoding="utf-8")
+        rc, out, err = run(["ready", "--root", str(rr), "--handoff-id", rid, "--plan", str(plan_arg)],
+                           sid=SID, cwd=str(rr))
+        check(rc == 3 and out == code and not (rr / ".claude" / "handoffs" / f"{rid}.ready.json").exists(),
+              f"v1 ready: {label} -> exit 3 {code}, no ready.json ({rc}, {out!r}, {err[-160:]!r})")
+    rplan.write_text(TASKS + hand_block("h-" + "8" * 20, "/elsewhere", "old"), encoding="utf-8")
+    r = subprocess.run([sys.executable, SCRIPT, "checkpoint", "--root", str(rr), "--handoff-id", rid,
+                        "--plan", str(rplan), "--next", "Task 1.1", "--reason", "requested"],
+                       capture_output=True, text=True, input="", env=env_for(), cwd=str(rr), timeout=60)
+    check(r.returncode == 0, f"checkpoint writes the block ({r.returncode}, {r.stdout!r}, {r.stderr!r})")
+    rc, out, err = run(["ready", "--root", str(rr), "--handoff-id", rid, "--plan", str(rplan)],
+                       sid=SID, cwd=str(rr))
+    check(rc == 0 and (rr / ".claude" / "handoffs" / f"{rid}.ready.json").is_file(),
+          f"after checkpoint, v1 ready publishes ({rc}, {out!r}, {err!r})")
+    rc, out, err = run(["verify", "--root", str(rr), "--handoff-id", rid, "--plan", str(rplan)],
+                       cwd=str(rr))
+    check(rc == 0, f"and the successor's verify exits 0 ({rc}, {out!r})")
+
+    print("a refused v1 accept publishes its refusal")
+    src = git_repo(tmp, "accept-src", "feat")
+    dst = git_repo(tmp, "accept-dst", "feat")
+    aid = "h-" + "6" * 20
+    rc, out, err = run(["ready", "--root", str(src), "--handoff-id", aid, "--plan", valid_plan(src, aid)],
+                       sid=SID, cwd=str(src))
+    check(rc == 0, f"fixture v1 ready in the source ({rc}, {err!r})")
+    rc, out, err = run(["accept", "--root", str(dst), "--handoff-root", str(src), "--handoff-id", aid,
+                        "--plan", str(src / "p.md")], sid="successor-1", cwd=str(dst))
+    hdir_s = src / ".claude" / "handoffs"
+    try:
+        refused = json.loads((hdir_s / f"{aid}.failed.json").read_text())
+    except (OSError, ValueError):
+        refused = {}
+    check(rc == 3 and out == "no-ready" and refused.get("failure_code") == "no-ready"
+          and refused.get("managed_session_id") == "successor-1",
+          f"an accept from another root on a v1 ready exits 3 no-ready and publishes failed "
+          f"no-ready in the source channel (red if nothing is written) ({rc}, {out!r}, {refused})")
+    for label, who, where in (("the predecessor itself", SID, dst), ("a session outside the root it names", "successor-2", src)):
+        bid = "h-" + ("a1" if who == SID else "b2") * 10
+        run(["ready", "--root", str(src), "--handoff-id", bid, "--plan", valid_plan(src, bid, f"p-{bid}.md")],
+            sid=SID, cwd=str(src))
+        rc, out, err = run(["accept", "--root", str(dst), "--handoff-root", str(src), "--handoff-id", bid,
+                            "--plan", str(src / f"p-{bid}.md")], sid=who, cwd=str(where))
+        check(rc == 3 and out == "no-ready" and not (hdir_s / f"{bid}.failed.json").exists()
+              and not (hdir_s / f".{bid}.claim").exists(),
+              f"a refused v1 accept by {label} publishes nothing and claims nothing ({rc}, {out!r})")
+    before_f = (hdir_s / f"{aid}.failed.json").read_bytes() if refused else b""
+    rc2, _o, _e = run(["accept", "--root", str(src), "--handoff-id", aid, "--plan", str(src / "p.md")],
+                      sid="successor-1", cwd=str(src))
+    rc3, _o, _e = run(["fail", "--root", str(src), "--handoff-id", aid, "--code", "cwd-mismatch"],
+                      sid="successor-1", cwd=str(src))
+    check(rc2 == 1 and rc3 == 1 and not (hdir_s / f"{aid}.accepted.json").exists()
+          and (hdir_s / f"{aid}.failed.json").read_bytes() == before_f,
+          f"one outcome per id: a later accept or fail is refused and changes nothing ({rc2}, {rc3})")
+
     print("verify")
     plans = pathlib.Path(tmp) / "plans"
     plans.mkdir()
@@ -446,6 +545,8 @@ try:
     check(rc_b == "feat/handoff", f"fixture repo is on feat/handoff ({rc_b!r})")
     good = "h-" + "c" * 20
     other = "h-" + "d" * 20
+    valid_plan(repo, good)
+    os.replace(repo / "p.md", plans / "good.md")
     rc, _out, err = run(["ready", "--root", str(repo), "--handoff-id", good,
                          "--plan", str(plans / "good.md")], sid=SID)
     check(rc == 0, f"fixture ready written ({rc}, {err})")
@@ -596,7 +697,7 @@ try:
     gi = r8 / ".claude" / "handoffs" / ".gitignore"
     gi.write_text("", encoding="utf-8")         # an interrupted first write
     rc, _o, err = run(["ready", "--root", str(r8), "--handoff-id", "h-" + "a" * 20,
-                       "--plan", "p.md"], sid=SID)
+                       "--plan", valid_plan(r8, "h-" + "a" * 20)], sid=SID)
     check(rc == 0 and gi.read_text(encoding="utf-8") == "*\n",
           f"an empty .gitignore is rewritten to `*` (red if only created with O_EXCL) "
           f"({rc}, {gi.read_text(encoding='utf-8')!r})")
@@ -984,7 +1085,7 @@ try:
             return rc, None
 
     rc, log = logged(["ready", "--root", str(repo_b), "--handoff-id", "h-" + "1" * 20,
-                      "--plan", "p.md"])
+                      "--plan", valid_plan(repo_b, "h-" + "1" * 20, "p-1.md")])
     check(rc == 0 and log is not None and log["root"] == real_b,
           f"ready --root <repo B> run from repo A: the id command sees {ROOT_VAR}=realpath(B) "
           f"(red if the root is not passed) ({rc}, {log})")
@@ -993,14 +1094,14 @@ try:
     check(log is not None and log["cwd"] == real_a,
           f"and it runs in the writer's own working folder, not the root ({log and log['cwd']})")
     rc, log = logged(["ready", "--root", str(repo_b), "--handoff-id", "h-" + "2" * 20,
-                      "--plan", "p.md"], env=dict(env_for(cmd=rcmd), **{ROOT_VAR: str(repo_a)}))
+                      "--plan", valid_plan(repo_b, "h-" + "2" * 20, "p-2.md")], env=dict(env_for(cmd=rcmd), **{ROOT_VAR: str(repo_a)}))
     check(rc == 0 and log is not None and log["root"] == real_b,
           f"a {ROOT_VAR} already in the writer's environment is replaced by the call's root "
           f"({rc}, {log})")
     link_b = pathlib.Path(tmp) / "link-to-b"
     link_b.symlink_to(repo_b)
     rc, log = logged(["ready", "--root", str(link_b), "--handoff-id", "h-" + "3" * 20,
-                      "--plan", "p.md"])
+                      "--plan", valid_plan(repo_b, "h-" + "3" * 20, "p-3.md")])
     check(rc == 0 and log is not None and log["root"] == real_b,
           f"a root given through a symlink reaches the command resolved ({rc}, {log})")
     for cmd, extra in (("accept", ["--handoff-id", "h-" + "4" * 20, "--plan", "p.md"]),
@@ -1060,7 +1161,9 @@ try:
     for size, label in ((4000, "a 4000 B envelope"), (LIMIT, "an envelope exactly at the limit")):
         r10 = pathlib.Path(tmp) / f"within-{size}"
         r10.mkdir()
-        fit_plan = v1_plan_for(size, "HANDOFF_READY", over, SID)
+        valid_plan(r10, over)
+        fit_plan = str(deep_file(r10, len(v1_plan_for(size, "HANDOFF_READY", over, SID))))
+        os.replace(r10 / "p.md", fit_plan)
         rc, out, err = run(["ready", "--root", str(r10), "--handoff-id", over, "--plan", fit_plan],
                            sid=SID)
         written = r10 / ".claude" / "handoffs" / f"{over}.ready.json"

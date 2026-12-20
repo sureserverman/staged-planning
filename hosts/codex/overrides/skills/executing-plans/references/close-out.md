@@ -106,14 +106,13 @@ procedure. Work the steps in order.
    explicit user review.
    **Then, before the report — background work this run started.** List the background tasks
    and agents this run started, by the id each launch returned (a background job's pid, a spawned agent's
-   id from `spawn_agent`; `task-execution.md` § Waiting on background work), stop each whose result was
-   used (on Codex, `kill <pid>` for a background shell job; a spawned agent is collected with
-   `wait_agent`), and name each one still running in the report, the way a `[~]` gate is
-   named. Then, from the
+   id from `spawn_agent`; `task-execution.md` § Waiting on background work), and stop every
+   shell, monitor and agent among them, whether or not its result was used (on Codex, `kill
+   <pid>` for a background shell job; a spawned agent is collected with `wait_agent`). Then, from the
    repo root, run
    `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`.
-   It lists each agent the dispatch log shows starting and never stopping. Exit 1 → name each
-   one in the report by id and type, the way a `[~]` gate is named. Exit 3 (no log) → the
+   It lists each agent the dispatch log shows starting and never stopping. Exit 1 → stop each
+   one the same way, and name it in the report by id and type as stopped. Exit 3 (no log) → the
    report says `unstopped: NOT RUN`.
 
 9. Report to the user with:
@@ -282,8 +281,8 @@ a fresh run: `init` one with the run's original owner source and scope — on th
 when it runs in this repository, on the closing sub-plan when it runs in another repository —
 then `set-blocker` it with disposition handoff and publish `ready` (without
 `--sub-plan-boundary` for the first, with it for the second). That `init` archives the
-finished run into `.claude/plan-state-archive/`. Holding the finished run instead is refused, and `ready` prints
-`run-not-runnable`.
+finished run into `.claude/plan-state-archive/`. Holding the finished run instead is refused: `set-blocker` exits 4,
+"terminal run cannot be mutated".
 
 
 ## Answering a pending request after completion

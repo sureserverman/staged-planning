@@ -105,7 +105,8 @@ export function pluginOf(mod) {
 export function recordingCtx({ directory = "/", project = directory, agents = {}, skills = {}, commands = [] } = {}) {
   const subs = new Set();
   const rec = { agents: structuredClone(agents), skills: structuredClone(skills), commands: {},
-                hooks: {}, prompts: [], emit: (e) => { for (const s of subs) s(e); } };
+                hooks: {}, prompts: [], sessions: {}, messages: {}, synthetics: [],
+                emit: (e) => { for (const s of subs) s(e); } };
   for (const name of commands) rec.commands[name] = { name, description: "the user's own" };
   const reg = () => ({ dispose: async () => {} });
   const keyed = (store, make) => ({
@@ -152,7 +153,16 @@ export function recordingCtx({ directory = "/", project = directory, agents = {}
         }
       })();
     } },
-    session: { prompt: async (p) => { rec.prompts.push(p); return {}; } },
+    // session.get, session.context and session.synthetic as OpenCode 2.6.4 hands them to a
+    // plugin (probed live, 2026-12-19): get -> the session ({id, parentID?, location}),
+    // context -> its messages, oldest first; synthetic admits a message the session answers.
+    session: {
+      prompt: async (p) => { rec.prompts.push(p); return {}; },
+      hook: hook("session"),
+      get: async ({ sessionID }) => rec.sessions[sessionID] ?? { id: sessionID, location: { directory } },
+      context: async ({ sessionID }) => rec.messages[sessionID] ?? [],
+      synthetic: async (p) => { rec.synthetics.push(p); return {}; },
+    },
   };
   return { ctx, rec };
 }

@@ -293,4 +293,5 @@ hosts/opencode/overrides/skills/architecting-projects/SKILL.md 13500
 # Raised 65154 -> 65200 (3.0.0): a missing task agent sends its task inline instead of stopping, as on Codex (Stage 2 gate review).
 # Lowered 65200 -> 65189 (2026-12-11): the bar paragraph now says OpenCode draws it (Task 4.6, Stage 4 gate round 1).
 # Raised 65189 -> 65214 (4.0.0): OpenCode 2 renamed the `task` tool and permission to `subagent` and `bash` to `shell`; no new rule.
-hosts/opencode/overrides/skills/executing-plans/SKILL.md 65212
+# Lowered 65207 -> 65138 (2026-12-20): the run-to-completion paragraph says when OpenCode continues a turn (opt-in idle hook), shorter (Sub-plan 4 Task 2.3).
+hosts/opencode/overrides/skills/executing-plans/SKILL.md 65138

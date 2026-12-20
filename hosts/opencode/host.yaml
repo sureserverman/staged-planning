@@ -81,12 +81,9 @@ rulings:
 # the identity host). Skills keep their bare names (rulings.names); agents are the files
 # under agents/, each registered by its file name.
 exclude:
-  # No Stop hook can hold an OpenCode turn, so a plan does not continue by itself.
+  # Claude Code's command hook; OpenCode continues a run through src/plan-continue.ts on its
+  # experimental.idle session hook, deciding with the shipped plan_continue_classify.py.
   - hooks/plan-continue.sh
-  # The supervised handoff is not carried on OpenCode.
-  - skills/executing-plans/scripts/handoff-envelope.py
-  # Its prose: planning's side lives in handoff-envelope.py, excluded above.
-  - references/handoff-protocol.md
   # The status-line bar's installer and chain: OpenCode runs no status-line command; its
   # bar is the package's TUI slot, src/tui.tsx.
   - skills/executing-plans/scripts/statusline-install.py
@@ -99,7 +96,11 @@ rewrites:
     pattern: '\$\{CLAUDE_PLUGIN_ROOT\}'
     replace: '<planning-plugin>'
   # A skill is invoked by its bare name (rulings.names), not /planning:<skill>. Every core
-  # file that writes /planning:<skill> is overridden or excluded, so no rule rewrites it.
+  # file that writes /planning:<skill> is overridden or excluded, except the handoff
+  # protocol's one Claude Code example, which the next rule rewrites to OpenCode's form.
+  - glob: references/handoff-protocol.md
+    pattern: '\(on Claude Code,\s+`/planning:executing-plans --adopt-handoff <id>`\)'
+    replace: '(on OpenCode, a request to run `executing-plans` with `--adopt-handoff <id>`)'
   # This package's agents are registered by their bare file names.
   - glob: '**/*.md'
     pattern: '\bplanning:(code-reviewer|architecture-researcher|design-handoff-reproducer|claim-verifier)\b'
@@ -158,8 +159,8 @@ features:
     status: native
     note: 'every selected task is dispatched through the subagent tool before waiting on any; on 2.5.1 a subagent runs in the background and its call returns at once, so the dispatches overlap; not measured live'
   - id: stop-continue
-    status: absent
-    note: 'no blocking Stop: OpenCode has no hook that can hold or resume a turn, so plan-continue.sh does not ship; a turn that ends waits for the user, and the skill''s run-to-completion rule is the whole control'
+    status: equivalent
+    note: 'plan-continue.ts answers OpenCode''s experimental.idle session hook: when a turn ends while the owned run is working or repairing, it admits core''s classifier reason with ctx.session.synthetic and the session answers it in the same execution (probed on 2.6.4); the hook adds input and cannot veto a stop; opt-in with OPENCODE_PLAN_CONTINUE=1 on the server, capped by OPENCODE_PLAN_CONTINUE_MAX (default 25), one session driving a run'
   - id: proof-guard
     status: equivalent
     note: 'proof-guard.ts runs core''s proof-guard.sh from a permission evaluate hook on the shell action, fed the call''s full command from execute.before, and sets effect deny with the script''s reason, which the model sees; it fails open; the package''s node suite checks the deny, no live session has exercised it yet'
@@ -170,8 +171,8 @@ features:
     status: equivalent
     note: 'commit-check.ts runs core''s commit-check.sh from execute.after on the shell tool and adds what it says to the result the model reads (checked live on OpenCode 2.5.1)'
   - id: handoff-envelope
-    status: absent
-    note: 'handoff-envelope.py does not ship, and supervised handoff is waived on OpenCode: a handoff is the RESUME HERE block and phase handoff, and the next session is resumed by hand'
+    status: native
+    note: 'the writer learns its id from $PLANNING_SUPERVISOR_ID_CMD, as on every host'
   - id: plan-progress
     status: native
     note: 'the state file is written as on every host, and the build ships core''s plan-progress.py with its budget, stage-order and dispatch checks'
@@ -186,7 +187,7 @@ features:
     note: 'a local handoff pack only; DesignSync is a Claude Code connector that OpenCode does not have'
   - id: context-usage
     status: equivalent
-    note: 'a fork reads OpenCode 2''s SQLite session store (session_v2, session_message, session_part) and the window from opencode.json or the store''s model catalog instead of a transcript, with four stop rules: the supervisor''s rollover request goes with the handoff envelope; a store with only version 1 tables reads unknown'
+    note: 'a fork reads OpenCode 2''s SQLite session store (session_v2, session_message, session_part) and the window from opencode.json or the store''s model catalog instead of a transcript, with core''s five stop rules (the owner''s rollover request read through the shipped handoff-envelope.py); a store with only version 1 tables reads unknown'
   - id: commands
     status: equivalent
     note: 'the plugin''s setup registers backlog, decisions and project-maturity through ctx.command.transform, each a prompt that hands off to its skill; the server''s command list held all three (probe, 2.5.1); no statusline command, since the bar is the package''s TUI slot and needs no setup step'

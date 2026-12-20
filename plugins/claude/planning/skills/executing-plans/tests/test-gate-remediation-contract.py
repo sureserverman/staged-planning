@@ -1456,38 +1456,43 @@ def main():
                     _bounds) is not None,
           "a bare stop is no longer called illegal")
     _on_ho = section(_ho, r"## On `handoff`", r"\Z")
-    check("session-handoff: the RESUME HERE block carries reason: verbatim",
+    check("session-handoff: `checkpoint` writes the block with the verdict's reason",
           "RESUME HERE" in _on_ho
-          and re.search(_ws(r"reason: <the script's reason: line, verbatim>"), _on_ho) is not None,
+          and re.search(_ws(r"--reason \"<the verdict line's text after reason:>\""), _on_ho) is not None,
           "the handoff block no longer carries the script's reason verbatim")
     check('session-handoff: a handoff writes phase: "handoff"',
           'phase: "handoff"' in _on_ho, "the state-file phase is not named")
     # The handoff id rides the RESUME HERE block, the state file and the `ready`
-    # envelope. Position, not presence: `handoff-envelope.py
-    # verify` reads `handoff_id:` from the block, so a copy outside the template does not
-    # count. Read from the raw text — the fence is a line structure `flat` erases.
+    # envelope. Since 2026-12-19 the block is written by `handoff-envelope.py checkpoint`,
+    # never by hand: the documented command is run below and its block read back the way
+    # `verify` reads it. Read from the raw text — the fence is a line structure `flat` erases.
     _on_ho_raw = section(_ho_path.read_text(encoding="utf-8") if _ho_path.is_file() else "",
                          r"## On `handoff`", r"\Z")
-    _hdr = _on_ho_raw.find("**RESUME HERE (<YYYY-MM-DD>):**")
-    _fence_end = _on_ho_raw.find("```", _hdr) if _hdr >= 0 else -1
-    _hid = _on_ho_raw.find("handoff_id: <id>", _hdr) if _hdr >= 0 else -1
-    check("session-handoff: `handoff_id: <id>` sits inside the RESUME HERE block template",
-          _hdr >= 0 and _fence_end > _hdr and _hdr < _hid < _fence_end,
-          "the RESUME HERE template carries no `handoff_id: <id>` line between its heading "
-          "and its closing fence — a successor's verify would fail id-mismatch")
+    # `section` folds whitespace, so the command is cut from the file's own lines.
+    _ho_text = _ho_path.read_text(encoding="utf-8") if _ho_path.is_file() else ""
+    _ho_lines = _ho_text[max(_ho_text.find("## On `handoff`"), 0):]
+    _cp = _ho_lines.find("handoff-envelope.py checkpoint")
+    _cp_open = _ho_lines.rfind("```", 0, _cp) if _cp >= 0 else -1
+    _cp_close = _ho_lines.find("```", _cp) if _cp >= 0 else -1
+    _cmd = _ho_lines[_cp_open + 3:_cp_close] if 0 <= _cp_open < _cp < _cp_close else ""
+    _cp = _on_ho_raw.find("handoff-envelope.py checkpoint")
+    check("session-handoff: the `checkpoint` command carries `--handoff-id <id>`",
+          "--handoff-id <id>" in _cmd,
+          "the checkpoint command no longer passes the minted id — a successor's verify would "
+          "fail id-mismatch")
     _mint = _on_ho_raw.find("handoff-envelope.py new-id")
     check("session-handoff: step 0 mints the id with `handoff-envelope.py new-id`, before the block",
-          0 <= _mint < _hdr,
-          f"§ On `handoff` must mint the id before the RESUME HERE template (new-id@{_mint}, "
-          f"block@{_hdr})")
+          0 <= _mint < _cp,
+          f"§ On `handoff` must mint the id before `checkpoint` writes the block (new-id@{_mint}, "
+          f"checkpoint@{_cp})")
     _state = _on_ho_raw.find('`phase: "handoff"`')
     _ready = _on_ho_raw.find("handoff-envelope.py ready")
     check("session-handoff: the `ready` envelope is written after the state-file step",
           0 <= _state < _ready,
           f"§ On `handoff` must write `ready` after phase \"handoff\" (state@{_state}, "
           f"ready@{_ready})")
-    # The template parses as `verify` reads it: fill it, dedent it to column 0 as step 1
-    # says to write it, and run handoff-envelope.py's own block parser over it.
+    # Run the documented command as step 1 gives it, on a fixture, and read the block back
+    # with handoff-envelope.py's own parser.
     _he = None
     try:
         _spec = importlib.util.spec_from_file_location(
@@ -1496,16 +1501,43 @@ def main():
         _spec.loader.exec_module(_he)
     except Exception:  # noqa: BLE001 — reported by the check below
         _he = None
-    _tpl = _on_ho_raw[_hdr:_fence_end] if 0 <= _hdr < _fence_end else ""
-    _filled = "\n".join(l.strip() for l in _tpl.replace("<YYYY-MM-DD>", "2026-10-05")
-                         .replace("<id>", "h-" + "0" * 20).replace("<repo root>", "/r")
-                         .replace("<branch>", "feat/x").splitlines())
-    _blk = _he.last_block(_filled) if _he else None
-    check("session-handoff: the filled template parses as verify reads it",
+    _blk, _why = None, "the command was not found"
+    if _cmd and _he:
+        import shlex, subprocess, tempfile
+        _lines = [l.strip() for l in _cmd.strip().splitlines()]
+        _heredoc = next((i for i, l in enumerate(_lines) if "<<'NOTES'" in l), None)
+        _stdin = "\n".join(_lines[_heredoc + 1:-1]) + "\n" if _heredoc is not None else ""
+        _shell = " ".join(l.rstrip("\\").strip() for l in
+                          (_lines[:_heredoc + 1] if _heredoc is not None else _lines))
+        _shell = _shell.replace("<<'NOTES'", "")
+        with tempfile.TemporaryDirectory() as _tmp:
+            _root = os.path.join(_tmp, "repo")
+            os.mkdir(_root)
+            subprocess.run(["git", "init", "-q", "-b", "feat/x", _root], check=True)
+            _plan = os.path.join(_tmp, "plan.md")
+            with open(_plan, "w") as _f:
+                _f.write("# Project Plan: Fixture\nDate: 2026-12-19\n\n## Stage 1: Work\n"
+                         "### Task 1.1: First\n- **Status:** [x]\n- **Test:** `true`\n\n"
+                         "### Task 1.2: Second\n- **Status:** [ ]\n- **Test:** `true`\n")
+            _hid = "h-" + "0" * 20
+            _fill = {"<planning-plugin>": str(SKILL.parent.parent.parent), "<repo root>": _root,
+                     "<id>": _hid, "<absolute plan path>": _plan, "<N.M>": "1.2",
+                     "<title>": "Second", "<the verdict line's text after reason:>": "rule context: x"}
+            for _k, _v in _fill.items():
+                _shell = _shell.replace(_k, _v)
+            _stdin = _stdin.replace("<the notes>", "**Decisions in force:** none")
+            _words = shlex.split(_shell)
+            _r = subprocess.run([sys.executable if w == "python3" else w for w in _words],
+                                cwd=_root, input=_stdin, capture_output=True, text=True)
+            with open(_plan) as _f:
+                _blk = _he.last_block(_f.read())
+            _why = f"exit {_r.returncode}: {_r.stdout.strip()} {_r.stderr.strip()[-200:]}"
+    check("session-handoff: the documented `checkpoint` command writes a block verify reads",
           _blk is not None and _he.block_field(_blk, "handoff_id") == "h-" + "0" * 20
-          and _he.block_field(_blk, "cwd") == "/r" and _he.block_field(_blk, "branch") == "feat/x",
-          "handoff-envelope.py's block parser does not read handoff_id/cwd/branch from the "
-          "RESUME HERE template — a successor's verify would fail")
+          and _he.block_field(_blk, "branch") == "feat/x"
+          and "**Decisions in force:** none" in _blk,
+          f"step 1's command, run as written, gives no block carrying the id, the branch and "
+          f"the notes ({_why})")
     check("session-handoff: from the state-file step on, the session owns nothing",
           "owns nothing" in _on_ho,
           "the ownership-surrender rule is gone from § On `handoff`")

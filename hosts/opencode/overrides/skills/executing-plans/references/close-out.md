@@ -107,13 +107,13 @@ procedure. Work the steps in order.
    **Then, before the report — background work this run started.** List the background tasks
    and agents this run started, by the id each launch result and completion notification
    carried — on OpenCode the pid or child session id noted at launch
-   (`task-execution.md` § Waiting on background work) — stop each whose result was
-   used (on OpenCode by `kill` of its pid or process group), and name each one still running in the report, the way a `[~]` gate is
-   named. Then, from the
+   (`task-execution.md` § Waiting on background work) — and stop every shell, monitor and
+   agent among them, whether or not its result was used (on OpenCode by `kill` of its pid or
+   process group). Then, from the
    repo root, run
    `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`.
-   It lists each agent the dispatch log shows starting and never stopping. Exit 1 → name each
-   one in the report by id and type, the way a `[~]` gate is named. Exit 3 (no log) → the
+   It lists each agent the dispatch log shows starting and never stopping. Exit 1 → stop each
+   one the same way, and name it in the report by id and type as stopped. Exit 3 (no log) → the
    report says `unstopped: NOT RUN`.
 
 9. Report to the user with:
@@ -195,14 +195,16 @@ close-out carries no block and says what it did. What may never happen is a sepa
 form exists to forbid, out of two individually well-formed halves. Anything the user does not
 have to decide is not an `ACTION NEEDED:` item at all.
 
-**On OpenCode, record the state before the report, and do not finish early to force the
-stop.** No Stop hook runs on OpenCode, so nothing resumes the session over the block: the
-report ends the turn on its own and the ask stands. What the state write buys is the
-*record* — move the run to close-out with `plan-state.py transition` when close-out
-starts, so the next session, or the user coming back to the question, sees where the run
-stands rather than a `gate` phase that looks mid-flight. `plan-state.py finish` stays the
-last step: where the block asks something the user must answer before the merge, it waits
-until their answer has been acted on.
+**On OpenCode, record the state before the report.** With `OPENCODE_PLAN_CONTINUE=1` the
+package's idle hook continues an owned run whose disposition is `working` or `repairing`, at
+every phase, close-out included, so a run still `working` when it writes its report is sent
+back over its own merge offer. So make the close-out transition (`plan-state.py transition`)
+when close-out starts, and before the report that offers the merge, record the merge choice
+with `plan-state.py set-blocker` (`awaiting_owner_decision`) or, when nothing is left to ask,
+run `plan-state.py finish`. Do not finish early to force the stop: where the block asks
+something the user must answer before the merge, record the decision instead. With the hook
+off, nothing resumes the session over the block, and the record is what the next session, or
+the user coming back to the question, reads.
 
 **Tier: untiered.** This mandate costs a line of text, not an agent dispatch, so it
 runs at every review scope including `none` — named here because a new mandate states the
@@ -283,10 +285,27 @@ blocked or clean — it is a `##` section rather than a trailing line because a 
 blocked-gate section is one a reader working an unblocked plan never reaches.
 
 **A sub-plan of a master that hands off at its boundary still runs `finish` here.** A
-finished run cannot be held, so a handoff at its boundary (`master-plans.md` step 2) holds
-a fresh run: when the next sub-plan runs in this repository, `init` its run with the original
-owner source and scope, then `set-blocker` it with disposition handoff, and the successor
-resumes that run. When it runs in another repository there is nothing to hold here: this host
-ships no handoff envelope, so the successor's own `init` there starts its run. That `init`
-archives the finished run into `.claude/plan-state-archive/`. Holding the finished run instead is refused ("terminal
-run cannot be mutated").
+finished run cannot be held, so the boundary's handoff hold (`master-plans.md` step 2) goes on
+a fresh run: `init` one with the run's original owner source and scope — on the next sub-plan
+when it runs in this repository, on the closing sub-plan when it runs in another repository —
+then `set-blocker` it with disposition handoff and publish `ready` (without
+`--sub-plan-boundary` for the first, with it for the second). That `init` archives the
+finished run into `.claude/plan-state-archive/`. Holding the finished run instead is refused: `set-blocker` exits 4,
+"terminal run cannot be mutated".
+
+
+## Answering a pending request after completion
+
+After `plan-state.py finish`, run `python3 <planning-plugin>/skills/executing-plans/scripts/handoff-envelope.py finished --root <repo root> --plan <absolute plan path>`.
+It writes a v2 `HANDOFF_FINISHED` only for this session's pending v2 request and a
+terminal owned run whose whole single/master workflow has green tasks, gates and
+close-out markers. A sub-plan closing while its master has more work writes no
+success signal: continue the master's normal boundary procedure instead.
+`no-request` (exit 0) includes no request, another session's request and a legacy v1
+request; it creates no file. A refusal (exit 3) names the unmet condition and leaves
+state and existing outcomes intact. Retrying the same successful request reuses the
+immutable outcome. It never starts a successor or changes a failed/cancelled run.
+This command is the read-only state / channel publication exception after finish;
+no execution-state mutation follows a terminal run. A blocked-accepted close-out
+cannot answer as successful workflow completion. Completion consumption remains a
+separate supervisor integration obligation.

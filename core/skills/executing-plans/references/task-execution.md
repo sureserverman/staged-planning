@@ -125,13 +125,15 @@ unavoidable (a job some other process started, with no pid and no sentinel), exc
 searcher: match on a pattern its own command line cannot contain
 (`pgrep -f '[r]un-tests.sh'`).
 
-**What this run started, this run reaps.** At close-out and at a gate that hands off, list
-the background tasks and agents the run started, stop each whose result was used, and name
-each one still running in the report (`close-out.md`, `session-handoff.md` § On `handoff`).
+**What this run started, this run reaps.** At close-out and at a gate that hands off, stop
+every background shell, monitor and agent the run started, whether or not its result was
+used, before the report or the handoff's block (`close-out.md`, `session-handoff.md` § On
+`handoff`).
 The list is kept from the ids the launches returned: each background command's launch result
 and completion notification carry its task id, and `TaskStop` takes that id or an agent's id.
 No tool lists them afterwards, so note each id when it is
-launched — in the gate report, and in the `RESUME HERE` block's `running:` line at a handoff,
+launched — in the gate report, and at a handoff in the `running:` line of the notes
+`checkpoint` writes into the `RESUME HERE` block, each marked stopped,
 since a successor session has no transcript to recover them from. For agents,
 `review-ledger-check.py --unstopped` lists those the dispatch log saw start and never stop.
 A background subagent's own commands keep running after the subagent returns, so a result in

@@ -22,6 +22,9 @@ import base64
 import gzip
 import json
 import os
+import pathlib
+import shlex
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -110,11 +113,32 @@ class Store:
         self.con.close()
 
 
-def run(db, cwd, *args):
+def shipped_scripts(tmp):
+    """The fork in the folder it ships in: the built package's scripts, with this source's
+    context-usage.py over the built one, so the writer it imports sits beside it."""
+    package = os.path.join(REPO, "packages", "opencode")
+    folder = os.path.join(tmp, "package", "skills", "executing-plans", "scripts")
+    skip = shutil.ignore_patterns("__pycache__")
+    shutil.copytree(os.path.join(package, "skills", "executing-plans", "scripts"), folder,
+                    ignore=skip)
+    # handoff_destination.py loads the package's lib/plan_parser.py, three folders up.
+    shutil.copytree(os.path.join(package, "lib"), os.path.join(tmp, "package", "lib"), ignore=skip)
+    shutil.copy(SCRIPT, os.path.join(folder, "context-usage.py"))
+    return os.path.join(folder, "context-usage.py")
+
+
+SHIPPED = None
+SUPERVISOR_VARS = ("PLANNING_SUPERVISOR_ID_CMD", "PLANNING_HANDOFF_VERSIONS",
+                   "PLANNING_MANAGED_SESSION_ID", "PLANNING_HANDOFF_ROOT")
+
+
+def run(db, cwd, *args, **extra):
     env = {k: v for k, v in os.environ.items()
-           if k not in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME")}
+           if k not in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", *SUPERVISOR_VARS)}
     env["HOME"] = cwd
-    r = subprocess.run([sys.executable, SCRIPT, "--transcript", db, "--format", "json", *args],
+    env.update(extra)
+    r = subprocess.run([sys.executable, SHIPPED or SCRIPT, "--transcript", db, "--format",
+                        "json", *args],
                        cwd=cwd, env=env, capture_output=True, text=True)
     try:
         return r.returncode, json.loads(r.stdout)
@@ -123,7 +147,9 @@ def run(db, cwd, *args):
 
 
 def main():
+    global SHIPPED
     tmp = tempfile.mkdtemp(prefix="oc-ctx-")
+    SHIPPED = shipped_scripts(tmp)
     work = os.path.realpath(os.path.join(tmp, "work"))
     other = os.path.join(tmp, "other")
     os.makedirs(work)
@@ -273,6 +299,142 @@ def main():
     rc, out = run(os.path.join(tmp, "a.db"), other + "-none", "--window", "1000")
     check(out.get("verdict") == "unknown" and "directory" in str(out.get("reason")),
           f"unknown, naming the directory (got {out.get('reason')!r})")
+
+    print("a supervisor's request.json ends the run at the next gate (core's group 17)")
+    sup_sid = "12121212-3434-5656-7878-909090909090"
+    sup_cmd = shlex.join([sys.executable, "-c", f"print({sup_sid!r})"])
+    req_root = os.path.realpath(os.path.join(tmp, "reqwork"))
+    os.makedirs(os.path.join(req_root, ".claude", "handoffs"))
+    req = os.path.join(req_root, ".claude", "handoffs", "request.json")
+
+    def write_request(managed):
+        with open(req, "w", encoding="utf-8") as fh:
+            json.dump({"protocol": "planning-handoff", "version": 1,
+                       "managed_session_id": managed,
+                       "requested_at": "2026-10-05T10:00:00Z"}, fh)
+
+    db = os.path.join(tmp, "req.db")
+    s = Store(db)
+    s.session("ses_req", req_root, updated=5)
+    s.message("ses_req", "assistant", assistant(1000))
+    s.close()
+    empty = os.path.join(tmp, "none.db")
+    write_request(sup_sid)
+    rc, out = run(db, req_root, "--window", "100000", PLANNING_SUPERVISOR_ID_CMD=sup_cmd)
+    check(rc == 0 and out.get("verdict") == "handoff"
+          and str(out.get("reason")).startswith("rule requested: owner asked for a rollover"),
+          f"a request naming this session beats the first-stage rule (red if it reads continue) "
+          f"({out.get('verdict')}: {out.get('reason')})")
+    rc, out = run(empty, req_root, PLANNING_SUPERVISOR_ID_CMD=sup_cmd)
+    check(out.get("verdict") == "handoff" and "rule requested" in str(out.get("reason")),
+          f"a request beats an unknown reading ({out.get('verdict')}: {out.get('reason')})")
+    write_request("00000000-0000-0000-0000-000000000000")
+    rc, out = run(db, req_root, "--window", "100000", PLANNING_SUPERVISOR_ID_CMD=sup_cmd)
+    check(out.get("verdict") == "continue" and "rule requested" not in str(out.get("reason")),
+          f"a request naming another session is ignored ({out.get('verdict')})")
+    write_request(sup_sid)
+    rc, out = run(db, req_root, "--window", "100000")
+    check(out.get("verdict") == "continue",
+          f"with no supervisor id command no request can name this session ({out.get('verdict')})")
+    deep = os.path.join(req_root, "deep", "er")
+    os.makedirs(deep)
+    with open(os.path.join(req_root, ".claude", "plan-progress.json"), "w") as fh:
+        fh.write("{}")
+    rc, out = run(empty, deep, PLANNING_SUPERVISOR_ID_CMD=sup_cmd)
+    check(out.get("verdict") == "handoff",
+          f"cwd below the state root still finds the request there ({out.get('verdict')})")
+    os.remove(os.path.join(req_root, ".claude", "plan-progress.json"))
+    # The git top level comes first: a repo subfolder with no state file above it still
+    # reads the request under the repository root.
+    gitroot = os.path.realpath(os.path.join(tmp, "reqgit"))
+    os.makedirs(os.path.join(gitroot, ".claude", "handoffs"))
+    subprocess.run(["git", "init", "-q", gitroot], check=True)
+    shutil.copy(req, os.path.join(gitroot, ".claude", "handoffs", "request.json"))
+    sub = os.path.join(gitroot, "src", "pkg")
+    os.makedirs(sub)
+    rc, out = run(empty, sub, PLANNING_SUPERVISOR_ID_CMD=sup_cmd)
+    check(out.get("verdict") == "handoff" and "rule requested" in str(out.get("reason")),
+          f"cwd in a repo subfolder, no state file: the request at the git top level is read "
+          f"(red if the git step is dropped) ({out.get('verdict')}: {out.get('reason')})")
+
+    print("a next sub-plan in another repository always hands off (core's group 14b)")
+    cross = os.path.join(tmp, "cross")
+    roots = {n: os.path.realpath(os.path.join(cross, n)) for n in ("alder", "birch")}
+    for root in roots.values():
+        os.makedirs(root)
+        subprocess.run(["git", "init", "-q", "-b", "feature", root], check=True)
+        subprocess.run(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@t",
+                        "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+                        "commit", "-q", "--allow-empty", "-m", "t"], check=True)
+    records = pathlib.Path(cross) / "records"
+    records.mkdir()
+
+    def cross_plans(next_root):
+        (records / "m-master-plan.md").write_text(
+            "# Master Plan: m\n## Sub-plans\n"
+            "### Sub-plan 1: A\n- **Status:** [x]\n- **Plan:** ./one-plan.md\n"
+            "- **Depends on:** none\n**Gate:**\n- [x] done\n"
+            "### Sub-plan 2: B\n- **Status:** [ ]\n- **Plan:** ./two-plan.md\n"
+            "- **Depends on:** Sub-plan 1\n**Gate:**\n- [ ] later\n")
+        (records / "one-plan.md").write_text(
+            f"# Project Plan: one\nMaster: ./m-master-plan.md\nExecution root: `{roots['alder']}`\n"
+            "Execution branch: `feature`\n## Stage 1: W\n### Task 1.1: W\n- **Status:** [x]\n"
+            "### Stage 1 Gate\n- [x] done\n**Completed:** 2026-10-31 — done\n")
+        (records / "two-plan.md").write_text(
+            f"# Project Plan: two\nMaster: ./m-master-plan.md\nExecution root: `{next_root}`\n"
+            "Execution branch: `feature`\n## Stage 1: W\n### Task 1.1: W\n- **Status:** [ ]\n"
+            "### Stage 1 Gate\n- [ ] later\n")
+        return str(records / "one-plan.md")
+
+    db = os.path.join(tmp, "cross.db")
+    s = Store(db)
+    s.session("ses_cross", roots["alder"], updated=5)
+    s.message("ses_cross", "assistant", assistant(10000))
+    s.close()
+
+    def at_boundary(plan, versions="1,2", extra=("--sub-plan-boundary",)):
+        env = {} if versions is None else {"PLANNING_HANDOFF_VERSIONS": versions}
+        return run(db, roots["alder"], "--window", "100000", *extra, "--plan", plan, **env)
+
+    one = cross_plans(roots["birch"])
+    rc, out = at_boundary(one)
+    check(out.get("pct", 100) < 25 and out.get("verdict") == "handoff"
+          and "rule sub-plan boundary: the next sub-plan runs in another repository"
+          in str(out.get("reason")) and roots["birch"] in str(out.get("reason")),
+          f"next sub-plan in another root, under 25%, v2 reader -> handoff, core's reason "
+          f"(red if the floor rule decides) ({out.get('verdict')}: {out.get('reason')})")
+    rc, out = at_boundary(one, versions="1")
+    check(out.get("verdict") == "continue", f"no version 2 reader -> the floor rules ({out.get('verdict')})")
+    rc, out = at_boundary(one, extra=())
+    check("another repository" not in str(out.get("reason")),
+          f"not at a sub-plan boundary -> the rule does not fire ({out.get('reason')})")
+    rc, out = at_boundary(cross_plans(roots["alder"]))
+    check(out.get("verdict") == "continue", f"next sub-plan in this root -> the floor rules ({out.get('verdict')})")
+    rc, out = run(db, roots["alder"], "--window", "100000", "--sub-plan-boundary",
+                  PLANNING_HANDOFF_VERSIONS="1,2")
+    check(out.get("verdict") == "continue" and "was not checked (no --plan)" in str(out.get("reason")),
+          f"a v2 reader at a boundary with no --plan says the repository was not checked "
+          f"({out.get('reason')})")
+
+    print("a broken writer beside the fork fails open: said on stderr, the measurement decides")
+    writer = os.path.join(os.path.dirname(SHIPPED), "handoff-envelope.py")
+    kept = open(writer, encoding="utf-8").read()
+    with open(writer, "w", encoding="utf-8") as fh:
+        fh.write("raise RuntimeError('broken on purpose')\n")
+    try:
+        env = {k: v for k, v in os.environ.items() if k not in SUPERVISOR_VARS}
+        env.update(HOME=req_root, PLANNING_SUPERVISOR_ID_CMD=sup_cmd)
+        r = subprocess.run([sys.executable, SHIPPED, "--transcript", os.path.join(tmp, "req.db"),
+                            "--format", "json", "--window", "100000"],
+                           cwd=req_root, env=env, capture_output=True, text=True)
+        verdict = json.loads(r.stdout or "{}").get("verdict")
+        check(r.returncode == 0 and verdict == "continue"
+              and "cannot load handoff-envelope.py" in r.stderr,
+              f"rc 0, the measured verdict, and one stderr line (red if it crashes or stays "
+              f"silent) ({r.returncode}, {verdict}, {r.stderr.strip()[:120]!r})")
+    finally:
+        with open(writer, "w", encoding="utf-8") as fh:
+            fh.write(kept)
 
     if FAILURES:
         print(f"\n{len(FAILURES)} FAILED")

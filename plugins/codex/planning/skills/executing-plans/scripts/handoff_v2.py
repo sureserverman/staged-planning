@@ -94,7 +94,8 @@ def owned(root, plan, *, adopting=False, locator=None, handoff_id=None):
     destination.require(state['disposition'] in (('working', 'repairing') if adopting else
                                                 ('handoff',)), 'run-not-runnable')
     if adopting:
-        destination.require(state['task'] == locator.removeprefix('Task '), 'state-ownership')
+        if locator is not None:
+            destination.require(state['task'] == locator.removeprefix('Task '), 'state-ownership')
     else:
         destination.require(state['blocker'].get('handoff_id') == handoff_id, 'id-mismatch')
     return state
@@ -134,14 +135,22 @@ def verify(wire, root, source, handoff_id, plan, ready, *, adopting=False):
         # Its current state cannot still be handoff. Prove that the latest saved
         # handoff in that same run is this one; never relax cross-root ownership.
         destination.require(Path(source).resolve() == Path(root).resolve(), 'state-ownership')
-        state = owned(source, ready['source_plan'], adopting=True,
-                      locator=ready['destination']['locator'])
+        state = owned(source, ready['source_plan'], adopting=True)
         holds = [row['receipt'] for row in state['receipts'].values()
                  if row['receipt'].get('operation') == 'set-blocker'
                  and row['receipt'].get('disposition') == 'handoff']
         latest = max(holds, key=lambda receipt: receipt['revision'], default={})
         destination.require((latest.get('blocker') or {}).get('handoff_id') == handoff_id,
                             'id-mismatch')
+        # The run names the handoff's next task, or nothing has moved it since that hold:
+        # a stage handoff leaves it on the predecessor's last task, and resuming (step 5,
+        # the one state write before accept) does not move it. A successor that moved the
+        # run to other work is refused (measured 2026-12-20, remote-agents live rollover).
+        moved = any(row['receipt'].get('operation') == 'transition'
+                    and row['receipt'].get('revision', 0) > latest.get('revision', 0)
+                    for row in state['receipts'].values())
+        locator = ready['destination']['locator'].removeprefix('Task ')
+        destination.require(state['task'] == locator or not moved, 'state-ownership')
     else:
         state = owned(source, ready['source_plan'], handoff_id=handoff_id)
     current = resolve(ready['source_plan'], source, ready['destination']['locator'],
@@ -211,9 +220,12 @@ def outcome(wire, args, source, data, sid):
                         == Path(data['destination']['root']), 'cwd-mismatch')
     destination.require(sid != data['predecessor_session_id'], 'session-mismatch')
     if args.cmd == 'accept':
-        verify(wire, args.root, source, args.handoff_id, args.plan, data,
-               adopting=Path(source).resolve() == Path(args.root).resolve())
-        state = owned(args.root, data['plan'], adopting=True, locator=data['destination']['locator'])
+        same_root = Path(source).resolve() == Path(args.root).resolve()
+        verify(wire, args.root, source, args.handoff_id, args.plan, data, adopting=same_root)
+        # In another root the successor inits its own run on the handoff's task; in the same
+        # root verify has already checked the resumed run's task against its hold.
+        state = owned(args.root, data['plan'], adopting=True,
+                      locator=None if same_root else data['destination']['locator'])
         # verify lets a branch absent here pass; the run accepting must own it by now.
         destination.require(state['owner']['branch'] == data['destination']['branch'],
                             'branch-mismatch')

@@ -95,10 +95,12 @@ to the `residuals:` line. This adds no third destination; `residuals:` keeps the
 **One block per report, or none.** Scattering asks through the narrative is the same defect
 with better manners: three asks in three paragraphs is three chances to miss one.
 
-**Record the halt in the state, even though nothing on OpenCode enforces it.** OpenCode runs
-no Stop hook, so nothing resumes the session past its own question: the block stops the run
-by itself. What the state adds is the record — run `plan-state.py set-blocker` with
-disposition `awaiting_owner_decision` before the report goes out (`progress-state-file.md`),
+**Record the halt in the state before the report.** With `OPENCODE_PLAN_CONTINUE=1` the
+package's idle hook continues a run whose state reads `working` — the disposition a gate
+report is written under — so a block written without the record is answered by the asker.
+With the hook off, nothing resumes the session past its own question. Either way run
+`plan-state.py set-blocker` with disposition `awaiting_owner_decision` before the report
+goes out (`progress-state-file.md`),
 so a fresh session, or the user coming back, reads "waiting on a decision" instead of a
 `gate` phase that looks mid-flight.
 
@@ -485,8 +487,8 @@ So the boundary is not a decision point:
 - **A green gate is a commit, not a question.** Commit the gate, write the handoff note, run
   `python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py` from the repo
   root in the next `shell` tool call, and — on `continue` or `unknown` — issue the next
-  stage's first tool call. On OpenCode nothing continues a turn that ends here: no Stop hook
-  runs, so a turn ended on a green gate waits for the user. No "should I continue?", no "ready to start Stage
+  stage's first tool call. On OpenCode a turn that ends here waits for the user unless the
+  idle hook is on (`OPENCODE_PLAN_CONTINUE=1`). No "should I continue?", no "ready to start Stage
   3", no summary offered in place of the work. Only its `handoff` verdict ends the turn
   (`session-handoff.md`).
 - **The announcement and the call ship together.** If you name the next task, the tool call
@@ -505,9 +507,10 @@ So the boundary is not a decision point:
   dependency and remaining work (legacy: `phase: "blocked"`). Trailing off
   into a summary is neither.
 
-On OpenCode there is no backstop for when this rule is read and still not followed: no Stop
-hook can hold or resume a turn, and this package ships no `plan-continue` hook
-(`plan-continue-hook.md`). The rule is the whole control.
+On OpenCode the backstop for when this rule is read and still not followed is opt-in: with
+`OPENCODE_PLAN_CONTINUE=1` the package's idle hook sends the run's driving session the reason
+to continue when its turn ends while the run is `working` (`plan-continue-hook.md`). It adds
+input and never holds a turn. Without it, the rule is the whole control.
 
 ## If the gate fails
 
@@ -574,7 +577,7 @@ few lines — a briefing, not a log. The `context:` line is the exception: it is
 that commit, so it is appended then and rides the next one (`session-handoff.md`).
 
 **A reset is measured, not suggested.** Whether the next stage runs in this session or a
-fresh one is `context-usage.py`'s verdict, under the four rules in `session-handoff.md` — not
+fresh one is `context-usage.py`'s verdict, under the five rules in `session-handoff.md` — not
 an impression of how noisy the stage was. The handoff note is what makes a reset safe; if you
 could not continue from it without the old transcript, the note was too thin, and that is the
 bug to fix.

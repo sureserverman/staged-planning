@@ -496,7 +496,10 @@ class EnvelopeDestinations(unittest.TestCase):
         self.assertFalse(self.envelope('accepted').exists())
         self.state(self.b, self.plans[2])
         before = (self.b / '.claude/plan-progress.json').read_bytes()
+        published = self.envelope('failed').read_bytes()
         self.run_writer('accept', root=self.b, source=self.a, plan=self.plans[1], sid='successor', expected=3)
+        # The first refusal is this id's one outcome; the same refusal again changes nothing.
+        self.assertEqual(self.envelope('failed').read_bytes(), published)
         self.assertEqual((self.b / '.claude/plan-progress.json').read_bytes(), before)
 
     def test_one_outcome_and_correlated_failure_preserves_source(self):
@@ -548,6 +551,82 @@ class EnvelopeDestinations(unittest.TestCase):
         self.assertEqual(state['owner']['root'], str(wt))
         self.run_writer('accept', root=wt, source=self.a, plan=self.plans[1], sid='successor')
 
+    def test_ready_refuses_what_its_successor_would_refuse(self):
+        # The successor's own checks run before publication: a block it would refuse
+        # is never published, and the refusal names the successor's code.
+        local = self.records / 'own-plan.md'
+        base = self.subplan().replace('Master: ./journey-master-plan.md\n', '')
+        local.write_text(base)
+        root = self.repo('own')
+        self.state(root, local)
+        self.hold(root, self.hid)
+        cases = (('id-mismatch', lambda: self.checkpoint(local, 'h-' + '9' * 20, root, local)),
+                 ('cwd-mismatch', lambda: self.checkpoint(local, self.hid, self.b, local)),
+                 ('branch-mismatch', lambda: self.checkpoint(local, self.hid, root, local, branch='other')),
+                 ('branch-mismatch', lambda: self.checkpoint(local, self.hid, root, local,
+                                                             branch='feature (to be created)')),
+                 ('plan-unreadable', lambda: local.unlink()))
+        for code, damage in cases:
+            local.write_text(base)
+            damage()
+            p = self.run_writer('ready', root=root, plan=local, more=('--next', 'Task 1.1'), expected=3)
+            self.assertEqual(p.stdout.strip(), code, p.stderr)
+            self.assertFalse(self.envelope(root=root).exists(), code)
+        local.write_text(base + '**RESUME HERE (2025-01-01):**\nhandoff_id: h-' + '8' * 20 + '\n')
+        self.run_writer('checkpoint', root=root, plan=local,
+                        more=('--next', 'Task 1.1', '--reason', 'requested'))
+        self.run_writer('ready', root=root, plan=local, more=('--next', 'Task 1.1'))
+        self.run_writer('verify', root=root, plan=local)
+
+    def test_refused_accept_publishes_its_refusal(self):
+        # 2026-12-10: accept exited 3 state-ownership and wrote nothing, so the supervisor
+        # waited 30 minutes for an outcome that never came.
+        self.ready()
+        p = self.run_writer('accept', root=self.b, source=self.a, plan=self.plans[1], sid='successor', expected=3)
+        self.assertEqual(p.stdout.strip(), 'state-ownership')
+        failed = json.loads(self.envelope('failed').read_text())
+        self.assertEqual((failed['event'], failed['failure_code'], failed['managed_session_id']),
+                         ('HANDOFF_FAILED', 'state-ownership', 'successor'))
+        before = self.envelope('failed').read_bytes()
+        self.state(self.b, self.plans[1])
+        self.run_writer('accept', root=self.b, source=self.a, plan=self.plans[1], sid='successor', expected=1)
+        self.run_writer('fail', root=self.b, source=self.a, plan=self.plans[1], sid='successor',
+                        more=('--code', 'cwd-mismatch'), expected=1)
+        self.assertEqual(self.envelope('failed').read_bytes(), before)
+        self.assertFalse(self.envelope('accepted').exists())
+
+    def test_refused_same_root_accept_publishes_run_not_runnable(self):
+        root = self.repo('same-root-held')
+        plan = self.records / 'held-plan.md'
+        plan.write_text(self.subplan().replace('Master: ./journey-master-plan.md\n', ''))
+        self.checkpoint(plan, self.hid, root, plan)
+        self.state(root, plan)
+        self.hold(root, self.hid)
+        self.run_writer('ready', root=root, plan=plan, more=('--next', 'Task 1.1'))
+        p = self.run_writer('accept', root=root, plan=plan, sid='successor', expected=3)
+        self.assertEqual(p.stdout.strip(), 'run-not-runnable')
+        failed = json.loads(self.envelope('failed', root=root).read_text())
+        self.assertEqual(failed['failure_code'], 'run-not-runnable')
+
+    def test_accept_refused_for_who_or_where_it_runs_publishes_nothing(self):
+        # Only the frozen destination's own successor may publish an outcome; an accept
+        # refused before the supervisor identity resolves publishes nothing either.
+        self.ready()
+        for kw, code in (({'root': self.b, 'source': self.a, 'sid': 'predecessor'}, 'session-mismatch'),
+                         ({'root': self.b, 'source': self.a, 'cwd': self.a, 'sid': 'successor'}, 'cwd-mismatch')):
+            p = self.run_writer('accept', plan=self.plans[1], expected=3, **kw)
+            self.assertEqual(p.stdout.strip(), code)
+            self.assertFalse(self.envelope('failed').exists(), code)
+            self.assertFalse((self.a / '.claude/handoffs' / ('.' + self.hid + '.claim')).exists(), code)
+        env = {k: v for k, v in os.environ.items() if not k.startswith('PLANNING_')}
+        env['PLANNING_HANDOFF_VERSIONS'] = '1,2'
+        p = subprocess.run([sys.executable, str(self.writer), 'accept', '--root', str(self.b),
+                            '--handoff-root', str(self.a), '--handoff-id', self.hid,
+                            '--plan', str(self.plans[1])], cwd=str(self.b), env=env,
+                           text=True, capture_output=True, timeout=20)
+        self.assertEqual((p.returncode, p.stdout.strip()), (0, 'unsupervised'))
+        self.assertFalse(self.envelope('failed').exists())
+
     def test_same_root_accept_requires_resumed_task_and_latest_recorded_handoff(self):
         for defect, code in (('still-held', 'run-not-runnable'),
                              ('wrong-task', 'state-ownership'), ('newer-handoff', 'id-mismatch')):
@@ -575,6 +654,55 @@ class EnvelopeDestinations(unittest.TestCase):
                 result = self.run_writer('accept', root=root, plan=plan, sid='successor', expected=3)
                 self.assertEqual(result.stdout.strip(), code)
                 self.assertFalse(self.envelope('accepted', root=root).exists())
+
+    def test_same_root_stage_successor_that_only_resumed_is_accepted(self):
+        # 2026-12-20, remote-agents' live OpenCode rollover: the predecessor ended its Stage 1
+        # gate on task 1.1 and handed off to Task 2.1; the successor resumed the run as step 5
+        # of session-handoff.md says, and accept refused state-ownership because the run still
+        # named 1.1. Resuming is the one state write step 5 allows before accept.
+        root = self.repo('same-root-next-stage')
+        plan = self.records / 'two-stage-plan.md'
+        plan.write_text(
+            '# Project Plan: synthetic work\n## Stage 1: Work\n### Task 1.1: Work\n'
+            '- **Status:** [x]\n### Stage 1 Gate\n- [x] synthetic check\n'
+            '## Stage 2: More\n**Depends on:** Stage 1 gate passing\n### Task 2.1: More\n'
+            '- **Status:** [ ]\n### Stage 2 Gate\n- [ ] synthetic check\n'
+            f'\n**RESUME HERE (2026-01-01):**\nhandoff_id: {self.hid}\ncwd: {root}\n'
+            f'branch: feature\nplan: {plan}\nnext: Task 2.1\n')
+        resume = {'disposition': 'working', 'prevented_operation': 'synthetic task',
+                  'evidence': 'synthetic verified handoff', 'dependency': 'synthetic adoption',
+                  'remaining_work': ['synthetic task']}
+        for moved, code in ((None, None), ('9.9', 'state-ownership'), ('2.1', None)):
+            with self.subTest(moved=moved):
+                here = self.repo('same-root-next-stage-' + str(moved))
+                text = plan.read_text().replace(f'cwd: {root}', f'cwd: {here}')
+                mine = self.records / f'two-stage-{moved}-plan.md'
+                mine.write_text(text.replace(f'plan: {plan}', f'plan: {mine}'))
+                self.state(here, mine)
+                self.state(here, mine, operation='transition', revision=1,
+                           payload={'phase': 'gate', 'stage': 1})
+                self.hold(here, self.hid, revision=2)
+                self.run_writer('ready', root=here, plan=mine, more=('--next', 'Task 2.1'))
+                self.state(here, mine, operation='set-blocker', revision=3, payload=resume)
+                if moved is not None:
+                    self.state(here, mine, operation='transition', revision=4, payload={
+                        'phase': 'task', 'stage': int(moved.split('.')[0]), 'task': moved})
+                result = self.run_writer('accept', root=here, plan=mine, sid='successor',
+                                         expected=3 if code else 0)
+                self.assertEqual(result.stdout.strip() if code else 'accepted', code or 'accepted')
+                self.assertEqual(self.envelope('accepted', root=here).exists(), code is None)
+
+    def test_cross_root_successor_run_on_another_task_is_refused(self):
+        # The successor in another root inits its own run; accept holds it to the
+        # handoff's next task (Task 1.1 here), which a same-root resume does not need.
+        self.ready()
+        self.state(self.b, self.plans[1], payload={
+            'plan': str(self.plans[1]), 'source': 'Fixture owner authorized synthetic work',
+            'scope': 'Synthetic fixture only', 'stage': 9, 'task': '9.9'})
+        result = self.run_writer('accept', root=self.b, source=self.a,
+                                 plan=self.plans[1], sid='successor', expected=3)
+        self.assertEqual(result.stdout.strip(), 'state-ownership')
+        self.assertFalse(self.envelope('accepted').exists())
 
     def test_cross_root_accept_still_requires_the_source_to_be_held(self):
         self.ready()

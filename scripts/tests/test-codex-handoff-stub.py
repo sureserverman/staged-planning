@@ -53,8 +53,12 @@ try:
     os.makedirs(root)
     subprocess.run(["git", "init", "-q", "--template=", root], check=True)
     plan = os.path.join(root, "p-plan.md")
+    branch = subprocess.run(["git", "-C", root, "branch", "--show-current"],
+                            capture_output=True, text=True, check=True).stdout.strip()
     with open(plan, "w") as fh:
-        fh.write("# Project Plan: stub\n")
+        # ready publishes only a block its successor's verify accepts.
+        fh.write(f"# Project Plan: stub\n\n**RESUME HERE (2026-12-19):**\nhandoff_id: {HANDOFF}\n"
+                 f"cwd: {os.path.realpath(root)}\nbranch: {branch}\n")
 
     def ready(env_cmd):
         env = {k: v for k, v in os.environ.items() if k != "PLANNING_SUPERVISOR_ID_CMD"}
