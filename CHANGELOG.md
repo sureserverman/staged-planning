@@ -1,5 +1,28 @@
 # Changelog
 
+## 5.1.0 — 2026-12-20
+
+- **The `RESUME HERE` block is written only by `handoff-envelope.py checkpoint`.** It puts
+  one field per line, last in the plan the run is on, and reads it back. Every host's docs
+  now tell the session to run it instead of writing the block by hand.
+- **`ready` publishes only a handoff its successor would accept.** It checks the block the
+  same way `accept` does, so a wrong id, folder, branch or plan stops the predecessor, not
+  the successor.
+- **A refused `accept` publishes its refusal** (`failed`, with the code), so a supervisor
+  stops waiting at once instead of timing out.
+- **A same-root stage successor that only resumed the run is accepted.** `accept` used to
+  require the run to name the handoff's next task, which resuming never sets; it now holds
+  the run to that task only once the successor has moved it.
+- **The session stops every background task before a handoff and at close-out.** The old
+  `running:` exception is gone.
+- **OpenCode carries the supervised handoff, as Claude Code, Codex and Grok do.**
+  `handoff-envelope.py` ships in the OpenCode package; its context check stops on the
+  owner's rollover request and before a sub-plan that runs in another repository; its docs
+  carry the handoff and adoption steps.
+- **OpenCode can keep a plan run going after an early end of turn.** Opt in with
+  `OPENCODE_PLAN_CONTINUE=1`: the package's `experimental.idle` hook continues an in-flight
+  run, bounded and fail-open, like Codex's and Grok's opt-in hooks.
+
 ## 5.0.0 — 2026-12-17
 
 - **The commit check is a plugin hook; nothing goes into your projects any more.** It used

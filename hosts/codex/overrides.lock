@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: 3f07aa2f2ac8065e4c8003819978563004936018d7858fad46442b8ffb69332e
+  base_sha256: c14850d44d0cefa8d08e1eb76408f183a13136966610b0dea21ebc95d751539d
 hooks/dispatch-log.sh:
   base_sha256: 9d0056efc4ac1263b6b7e69a0f11a0898552d85e4b27fd57b249b1d49ffea578
   host_fact: Codex sets no project-folder variable in a hook's environment and its spawn call carries no description or agent type a tool-use hook could log, so the fork takes the project from the payload's cwd, reading the payload once from stdin, and logs SubagentStart and SubagentStop only.
