@@ -43,8 +43,8 @@ the repo root from the session's directory and reads `<repo-root>/.claude/plan-p
 with its hardened reader. For an owned run it reads the dispositions
 (`execution-state-contract.md`): `working` and `repairing` continue, at every phase,
 close-out included; an external wait, an owner decision, a measured handoff and completion
-let the turn end. A run `plan-state.py init` started is owned; everything below is about an
-owned run. On a legacy state file (no `schema_version`) the classifier reads the turn's last
+let the turn end. A run `plan-state.py init` started is owned, and this page's rules are about
+an owned run. On a legacy state file (no `schema_version`) the classifier reads the turn's last
 message instead: it continues a turn that ends on a promise or an approval question, and lets
 one end that carries an `ACTION NEEDED:` block, a `RESUME HERE` block with a `reason:` line,
 or a named wait. Stale state (an
