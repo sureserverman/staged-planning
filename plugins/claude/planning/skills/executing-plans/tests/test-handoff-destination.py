@@ -655,6 +655,55 @@ class EnvelopeDestinations(unittest.TestCase):
                 self.assertEqual(result.stdout.strip(), code)
                 self.assertFalse(self.envelope('accepted', root=root).exists())
 
+    def test_same_root_stage_successor_that_only_resumed_is_accepted(self):
+        # 2026-12-20, remote-agents' live OpenCode rollover: the predecessor ended its Stage 1
+        # gate on task 1.1 and handed off to Task 2.1; the successor resumed the run as step 5
+        # of session-handoff.md says, and accept refused state-ownership because the run still
+        # named 1.1. Resuming is the one state write step 5 allows before accept.
+        root = self.repo('same-root-next-stage')
+        plan = self.records / 'two-stage-plan.md'
+        plan.write_text(
+            '# Project Plan: synthetic work\n## Stage 1: Work\n### Task 1.1: Work\n'
+            '- **Status:** [x]\n### Stage 1 Gate\n- [x] synthetic check\n'
+            '## Stage 2: More\n**Depends on:** Stage 1 gate passing\n### Task 2.1: More\n'
+            '- **Status:** [ ]\n### Stage 2 Gate\n- [ ] synthetic check\n'
+            f'\n**RESUME HERE (2026-01-01):**\nhandoff_id: {self.hid}\ncwd: {root}\n'
+            f'branch: feature\nplan: {plan}\nnext: Task 2.1\n')
+        resume = {'disposition': 'working', 'prevented_operation': 'synthetic task',
+                  'evidence': 'synthetic verified handoff', 'dependency': 'synthetic adoption',
+                  'remaining_work': ['synthetic task']}
+        for moved, code in ((None, None), ('9.9', 'state-ownership'), ('2.1', None)):
+            with self.subTest(moved=moved):
+                here = self.repo('same-root-next-stage-' + str(moved))
+                text = plan.read_text().replace(f'cwd: {root}', f'cwd: {here}')
+                mine = self.records / f'two-stage-{moved}-plan.md'
+                mine.write_text(text.replace(f'plan: {plan}', f'plan: {mine}'))
+                self.state(here, mine)
+                self.state(here, mine, operation='transition', revision=1,
+                           payload={'phase': 'gate', 'stage': 1})
+                self.hold(here, self.hid, revision=2)
+                self.run_writer('ready', root=here, plan=mine, more=('--next', 'Task 2.1'))
+                self.state(here, mine, operation='set-blocker', revision=3, payload=resume)
+                if moved is not None:
+                    self.state(here, mine, operation='transition', revision=4, payload={
+                        'phase': 'task', 'stage': int(moved.split('.')[0]), 'task': moved})
+                result = self.run_writer('accept', root=here, plan=mine, sid='successor',
+                                         expected=3 if code else 0)
+                self.assertEqual(result.stdout.strip() if code else 'accepted', code or 'accepted')
+                self.assertEqual(self.envelope('accepted', root=here).exists(), code is None)
+
+    def test_cross_root_successor_run_on_another_task_is_refused(self):
+        # The successor in another root inits its own run; accept holds it to the
+        # handoff's next task (Task 1.1 here), which a same-root resume does not need.
+        self.ready()
+        self.state(self.b, self.plans[1], payload={
+            'plan': str(self.plans[1]), 'source': 'Fixture owner authorized synthetic work',
+            'scope': 'Synthetic fixture only', 'stage': 9, 'task': '9.9'})
+        result = self.run_writer('accept', root=self.b, source=self.a,
+                                 plan=self.plans[1], sid='successor', expected=3)
+        self.assertEqual(result.stdout.strip(), 'state-ownership')
+        self.assertFalse(self.envelope('accepted').exists())
+
     def test_cross_root_accept_still_requires_the_source_to_be_held(self):
         self.ready()
         self.state(self.b, self.plans[1])
