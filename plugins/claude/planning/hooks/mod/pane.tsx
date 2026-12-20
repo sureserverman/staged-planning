@@ -18,7 +18,7 @@ import { atom, read } from 'claude-code'
 import type { On } from 'claude-code'
 
 import type { AgentRecord, PlanDetail, PlanGroup, PlanModelState, PlanSubplan, PlanTask, TailSpan } from '../../types'
-import { barCellsFor, layoutFor, rowSpans } from './band'
+import { barCellsFor, clip, layoutFor, rowSpans } from './band'
 import type { Span } from './band'
 import { PLAN_PANE, PLAN_PANE_TITLE, PLAN_PANES } from './pane-id'
 
@@ -40,11 +40,6 @@ function plain(s: unknown): string {
   return typeof s === 'string' ? s.replace(CONTROL, '') : ''
 }
 
-function clip(text: string, width: number): string {
-  const cells = [...text]
-  if (cells.length <= width) return text
-  return width <= 1 ? cells.slice(0, Math.max(0, width)).join('') : `${cells.slice(0, width - 1).join('')}…`
-}
 
 function counts(g: PlanGroup): string {
   return g.total > 0 ? ` ${g.done}/${g.total}` : ''

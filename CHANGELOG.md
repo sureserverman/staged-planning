@@ -1,5 +1,24 @@
 # Changelog
 
+## 5.2.0 — 2026-12-20
+
+- **New skill: `migrating-plans`.** It brings a plan written by an earlier version of this
+  plugin to the current format and keeps the work already done. One run takes one master
+  and its unfinished sub-plans, or one plan. A partly executed plan is rewritten in place; a
+  never-started one is planned again at the same path through `planning-projects`.
+  `plan-migrate.py inspect` reports each file's state, action and gaps; `snapshot` copies a
+  file to `.pre-migrate/<name>.orig` before any write; `verify` refuses a rewrite that
+  drops, un-ticks, moves or edits done work, or ticks work without the owner's quoted answer,
+  and holds the open part to today's rules. A run in flight, or a legacy run state, stops
+  the migration before any write.
+- **OpenCode: the progress bar has its own full-width line, directly above the prompt**
+  (the `session.composer.top` slot), and stretches to that width. It no longer shares the
+  footer row. It does not show on the home screen, which has no such slot.
+- **Bars count terminal cells, not characters.** Chinese, Japanese and Korean characters
+  and most emoji take two cells; the OpenCode line, the Claude Code band and the plan pane
+  now measure them so, and a plan name full of them no longer pushes the counts off the
+  line.
+
 ## 5.1.0 — 2026-12-20
 
 - **The `RESUME HERE` block is written only by `handoff-envelope.py checkpoint`.** It puts

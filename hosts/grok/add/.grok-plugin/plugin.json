@@ -26,6 +26,7 @@
     "regression-audit",
     "honest-gates",
     "verification",
-    "gate-integrity"
+    "gate-integrity",
+    "plan-migration"
   ]
 }

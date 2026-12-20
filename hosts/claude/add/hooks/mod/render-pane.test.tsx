@@ -159,6 +159,17 @@ test('no pane line is wider than the pane', async ($, on) => {
   }
 })
 
+test('a CJK plan is measured in cells: no pane line is wider than the pane', async ($, on) => {
+  const wide = (s: string) => [...s].reduce((n, c) => n + (/[\u4e00-\u9fff]/u.test(c) ? 2 : 1), 0)
+  const detail = { ...DETAIL, name: '计划'.repeat(10), stages: DETAIL.stages.map(s => ({ ...s, name: '阶段'.repeat(10) })) }
+  const groups = GROUPS.map(g => ({ ...g, name: '计划'.repeat(10) }))
+  const w = world(on, () => ran(JSON.stringify({ groups, detail })))
+  await seed($ as never, w.clock)
+  const ui = await $.ui.mount({ ...pane(40), surface: 'terminal' })
+  for (const t of await ui.findAll({ type: 'Text' })) expect(wide(t.text)).toBeLessThanOrEqual(40)
+  await ui.unmount()
+})
+
 test('an interactive start registers /plan-view; a -p start does not', async ($, on) => {
   world(on)
   const registered: string[] = []

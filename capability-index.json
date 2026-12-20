@@ -121,6 +121,16 @@
       "requires_enablement": true
     },
     {
+      "description": "Use to bring a plan written by an earlier version of this plugin up to the current format, keeping the work already done. Triggers on \"migrate this plan\", \"upgrade my old plans\", \"convert this plan to the new format\". One run takes one master and its unfinished sub-plans, or one plan.",
+      "disable_model_invocation": false,
+      "kind": "skill",
+      "model": null,
+      "name": "migrating-plans",
+      "path": "core/skills/migrating-plans/SKILL.md",
+      "plugin": "planning",
+      "requires_enablement": true
+    },
+    {
       "description": "Use when the user wants a plan for a project of any size. Triggers on \"roadmap\", \"break this down\", \"create a plan\", \"plan this\", \"how should I build\".",
       "disable_model_invocation": false,
       "kind": "skill",

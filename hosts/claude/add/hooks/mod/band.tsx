@@ -57,13 +57,28 @@ function plain(s: unknown): string {
   return typeof s === 'string' ? s.replace(CONTROL, '') : ''
 }
 
-const cells = (text: string): number => [...text].length
+// Terminal cells a character takes: 2 for East Asian wide and fullwidth characters and
+// for emoji drawn as emoji, 0 for combining marks and variation selectors, 1 otherwise
+// (the bar's own glyphs among them). A plan name or task in CJK counted one cell a
+// character overran the row by as many cells as it has characters.
+const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u
+const ZERO = /\p{M}|[\ufe00-\ufe0f]/u
+const cellOf = (c: string): number => (ZERO.test(c) ? 0 : WIDE.test(c) ? 2 : 1)
+export const cells = (text: string): number => [...text].reduce((n, c) => n + cellOf(c), 0)
 const width_ = (spans: Span[]): number => spans.reduce((n, s) => n + cells(s.text), 0)
 
-function clip(text: string, width: number): string {
-  const chars = [...text]
-  if (chars.length <= width) return text
-  return width <= 1 ? chars.slice(0, Math.max(0, width)).join('') : `${chars.slice(0, width - 1).join('')}…`
+// `text` cut to at most `width` cells, ending in … when anything was lost.
+export function clip(text: string, width: number): string {
+  if (cells(text) <= width) return text
+  const keep = width <= 1 ? Math.max(0, width) : width - 1
+  let out = ''
+  let used = 0
+  for (const c of text) {
+    if (used + cellOf(c) > keep) break
+    out += c
+    used += cellOf(c)
+  }
+  return width <= 1 ? out : `${out}…`
 }
 
 // The pinned row's context figure, ` · context 25%`, from the live window the
@@ -80,10 +95,9 @@ export function clipSpans(spans: Span[], width: number): Span[] {
   let room = Math.max(0, width)
   for (const s of spans) {
     if (room <= 0) break
-    const chars = [...s.text]
-    if (chars.length <= room) {
+    if (cells(s.text) <= room) {
       out.push(s)
-      room -= chars.length
+      room -= cells(s.text)
     } else {
       out.push({ ...s, text: clip(s.text, room) })
       room = 0

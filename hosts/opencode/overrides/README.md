@@ -1,6 +1,6 @@
 # opencode-staged-planning
 
-A ten-skill pipeline that turns a vague idea into executed work and keeps each
+An eleven-skill pipeline that turns a vague idea into executed work and keeps each
 project's contracts and records honest: brainstorm a design, write a plan whose stages end
 in runnable checks, execute it Red-Green with honest gates and code review, and keep a
 backlog and decisions. This is the OpenCode build of the planning plugin, one npm package.
@@ -46,6 +46,7 @@ OpenCode's matching of a request to a skill description is unreliable, so name t
 | `decisions` | the decision register and its reasons |
 | `workflow-spec` | behavior contracts and regression audits |
 | `project-maturity` | the ship-readiness checklist |
+| `migrating-plans` | an old plan brought to the current format, done work kept |
 
 Commands: `/backlog`, `/decisions` and `/project-maturity` take the operation as their
 first argument and hand off to the skill of the same name.

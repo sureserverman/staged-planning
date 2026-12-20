@@ -1,6 +1,6 @@
 # planning
 
-A ten-skill pipeline (v5.1.0) that turns a vague idea into executed work — including redesigning an app to a Claude Design handoff — and keeps each project's contracts and records honest. Each skill hands off to the next; they were designed as a unit.
+An eleven-skill pipeline (v5.2.0) that turns a vague idea into executed work — including redesigning an app to a Claude Design handoff — and keeps each project's contracts and records honest. Each skill hands off to the next; they were designed as a unit.
 
 ## Highlights
 
@@ -191,6 +191,12 @@ Scaffolds and audits a per-project `<records home>/MATURITY.md` checklist across
 
 **Triggers:** "scaffold maturity", "is this ready to publish", "ship-readiness", "init MATURITY.md".
 
+### `migrating-plans`
+
+Brings a plan written by an earlier version of this plugin to the current format, keeping the work already done. One run takes one master and its unfinished sub-plans, or one plan. `plan-migrate.py inspect` reads each file's state and its gaps against today's format (`references/format-generations.md`); a partly executed plan is rewritten in place, a never-started one is planned again through `planning-projects`. Every file it writes is first copied to `.pre-migrate/<name>.orig`, and `plan-migrate.py verify` must pass before a file is reported migrated: it refuses a rewrite that drops, un-ticks, moves or edits done work, or ticks work without the owner's quoted answer.
+
+**Triggers:** "migrate this plan", "upgrade my old plans", "convert this plan to the new format".
+
 The UI/UX icon auto-detector recognizes the WebExtension layout — an `icons/` dir holding `icon*.{png,svg}` beside a `manifest.json` (e.g. `mozilla/icons/`, `chrome/icons/`, or root `icons/`) — in addition to root-level `icon.*`/`app-icon.*` and Android `res/mipmap-*`.
 
 ## Agents
@@ -363,7 +369,7 @@ configured, or wherever a configured records resolver says
 
 ## Why a separate plugin
 
-All ten skills reference each other by name (handoffs from brainstorming → architecting-projects → planning-projects → executing-plans; executing-plans → applying-design-handoff for redesign tasks; planning-projects/executing-plans ↔ backlog, decisions and workflow-spec; and honest-gates binding every gate the pipeline reports). Splitting them across plugins would break the handoffs. They have no transitive runtime dependencies and can be installed alongside any other plugin without conflict.
+All eleven skills reference each other by name (handoffs from brainstorming → architecting-projects → planning-projects → executing-plans; executing-plans → applying-design-handoff for redesign tasks; planning-projects/executing-plans ↔ backlog, decisions and workflow-spec; migrating-plans → planning-projects for a plan written again; and honest-gates binding every gate the pipeline reports). Splitting them across plugins would break the handoffs. They have no transitive runtime dependencies and can be installed alongside any other plugin without conflict.
 
 ## Owned execution protocol (development contract)
 

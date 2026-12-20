@@ -46,6 +46,14 @@ rules; the reasons a rule exists are recorded here.
 - Codex `[agents]` configuration (Codex fork of this file): `max_threads` (concurrency cap,
   default 6) and `max_depth` 1 (a spawned agent cannot spawn).
 
+## migrating-plans
+
+- **Plugin Determinism Boundary** (the owner's pattern note): mechanical, verifiable work goes
+  in a script (`plan-migrate.py` reads, snapshots and verifies), judgment in the skill (the
+  rewrite). The script decides nothing by judgment.
+- **Copy before write, verify after** — the same rule as a database migration's backup and
+  post-check; a records home outside git has no other history, so the snapshot is it.
+
 ## workflow-spec
 
 - **Behavior-as-contract** — Bertrand Meyer, *Object-Oriented Software Construction* (1997); preconditions/postconditions/invariants as the unit of specification, lifted from code to docs.

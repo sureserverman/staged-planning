@@ -22,7 +22,12 @@
 # plan has two tasks, one done, and a run the built plan-state.py started: the built
 # Claude plugin plus statusline-install-grok.py for Grok, the built Codex plugin from
 # this repo's marketplace, and packages/opencode. A tool prints `<tool>: bar shown` when
-# its pane shows `1/2 (50%)`.
+# its pane shows `1/2 (50%)`. OpenCode draws its bar in session.composer.top, which exists
+# in a session only, so --built opens one (one short prompt) and reads where the bar sits:
+# `opencode: bar shown, own line above the prompt, <N> cells` when the line holding
+# `1/2 (50%)` is the last non-blank line above the prompt's box and as wide as the box
+# (within 2 cells), does not hold the location shown under the box, and its `▐…▌` run is
+# wider than the 20 cells a bar without a measured width gets.
 #
 # Isolation. Everything lives under one mktemp folder: GROK_HOME, CODEX_HOME, a HOME for
 # OpenCode (run under env -i with PATH, HOME and TERM only, and --standalone so it starts
@@ -345,19 +350,20 @@ EOF
     fi
     $TM new-session -d -s oc -x 170 -y 45 -c "$WS" \
       "env -i PATH='$PATH' HOME='$OH' TERM=xterm-256color opencode --standalone"
-    wait_for oc "$MARK" 40 && break
+    # Built: the bar is drawn in a session only, so wait for the prompt instead.
+    wait_for oc "$( [ "$BUILT" = 1 ] && echo 'Ask anything' || echo "$MARK")" 40 && break
     show oc 10
     $TM kill-session -t oc 2>/dev/null
     [ "$BUILT" = 0 ] && echo "opencode import $spec: setup $( [ -s "$SCR/oc.log" ] && echo ran || echo 'did not run')"
   done
+  if [ "$BUILT" = 1 ]; then
+    oc_built_verdict "$1" "$model"; $TM kill-session -t oc 2>/dev/null; return
+  fi
   if ! pane oc | grep -qF -- "$MARK"; then
     VERDICTS+=("opencode: $1 — '$MARK' not on screen within 40 s of start")
     return
   fi
-  [ "$BUILT" = 0 ] && echo "opencode import: $spec (setup ran); ./tui is a .tsx source, loaded with no build step"
-  if [ "$BUILT" = 1 ]; then
-    show oc 6; VERDICTS+=("opencode: bar shown"); $TM kill-session -t oc 2>/dev/null; return
-  fi
+  echo "opencode import: $spec (setup ran); ./tui is a .tsx source, loaded with no build step"
   if [ -n "$model" ]; then
     $TM send-keys -t oc -l 'Reply with the single word ok.'; sleep 0.5; $TM send-keys -t oc Enter
     wait_for oc 'session.composer.top' 60 || wait_for oc 'sidebar.content' 5
@@ -375,6 +381,54 @@ EOF
   echo "opencode timer redraw: $a -> $b ($( [ -n "$a" ] && [ "$a" != "$b" ] && echo redraws || echo 'no redraw'))"
   VERDICTS+=("opencode: draws")
   $TM kill-session -t oc 2>/dev/null
+}
+
+# oc_built_verdict <no-verdict> <model>: opens a session in the running `oc` pane and
+# reads where the shipped bar sits in it.
+oc_built_verdict() {
+  local no="$1" model="$2"
+  if ! pane oc | grep -qF 'Ask anything'; then
+    VERDICTS+=("opencode: $no — the prompt was not on screen within 40 s of start"); return
+  fi
+  if [ -z "$model" ]; then
+    VERDICTS+=("opencode: $no — no model given and none in the user's config, so no session (the bar's slot) opened"); return
+  fi
+  $TM send-keys -t oc -l 'Reply with the single word ok.'; sleep 0.5; $TM send-keys -t oc Enter
+  if ! wait_for oc "$MARK" 60; then
+    show oc 45; VERDICTS+=("opencode: $no — '$MARK' not on screen within 60 s of opening a session"); return
+  fi
+  sleep 3
+  show oc 45
+  VERDICTS+=("opencode: $($TM capture-pane -p -t oc | python3 -I -c '
+import sys
+mark, no = sys.argv[1], sys.argv[2]
+rows = sys.stdin.read().split("\n")
+at = [i for i, r in enumerate(rows) if mark in r]
+ends = [i for i, r in enumerate(rows) if r.strip().startswith("\u2579")]
+if not at or not ends:
+    sys.exit(print(f"{no} — " + ("the bar" if not at else "the prompt box") + " is gone from the pane"))
+i, end = at[0], ends[-1]
+top = end
+while top > 0 and rows[top - 1].strip().startswith("\u2503"):
+    top -= 1
+loc = (rows[end + 1].split() or [""])[0] if end + 1 < len(rows) else ""
+row = rows[i]
+box = len(rows[end].strip())
+if i >= top:
+    print(f"{no} — the bar is in the prompt box or the row under it (line {i}; the box starts at line {top})")
+elif any(r.strip() for r in rows[i + 1:top]):
+    print(f"{no} — the bar is not the line directly above the prompt box (line {i}; the box starts at line {top})")
+elif abs(len(row.strip()) - box) > 2:
+    print(f"{no} — the bar line is {len(row.strip())} cells, the prompt box {box}")
+elif loc and loc in row:
+    print(f"{no} — the bar shares its line with the location {loc}")
+elif "\u2590" not in row or "\u258c" not in row:
+    print(f"{no} — the line holding {mark} has no bar")
+else:
+    s = row.index("\u2590"); n = row.index("\u258c", s) - s - 1
+    print(f"bar shown, own line above the prompt, {n} cells" if n > 20
+          else f"{no} — own line above the prompt, but the bar is only {n} cells")
+' "$MARK" "$no")")
 }
 
 if [ "$BUILT" = 1 ]; then NO="bar not shown"; else NO="does not draw"; fi

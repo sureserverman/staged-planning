@@ -71,6 +71,9 @@ rewrites:
   - glob: skills/workflow-spec/SKILL.md
     pattern: '\A(---\n(?:(?!---\n).*\n)*?)description:.*\n(?:[ \t]+\S.*\n|[ \t]*\n(?=[ \t]+\S))*'
     replace: '\1description: "Behavior contracts under docs/workflows/ with stable IDs; audit a diff against them for lost behavior."\n'
+  - glob: skills/migrating-plans/SKILL.md
+    pattern: '\A(---\n(?:(?!---\n).*\n)*?)description:.*\n(?:[ \t]+\S.*\n|[ \t]*\n(?=[ \t]+\S))*'
+    replace: '\1description: "Use to bring a plan from an earlier version of this plugin to the current format, keeping done work."\n'
   # Skills name the plugin root as <planning-plugin>; nothing substitutes it on Codex,
   # so each skill says where it is.
   - glob: skills/*/SKILL.md

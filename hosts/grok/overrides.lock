@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: c14850d44d0cefa8d08e1eb76408f183a13136966610b0dea21ebc95d751539d
+  base_sha256: da10f1fab491bd7a40de0bf7fa90d66f2cc200c646f24afd203134aea68a2496
 agents/code-reviewer.md:
   base_sha256: 53f272065e491fa4bddf92a4e857a05608d92a4fb404593f4a2e43eeacf0f981
 hooks/dispatch-log.sh:

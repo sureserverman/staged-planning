@@ -21,7 +21,8 @@
         "red-green",
         "honest-gates",
         "backlog",
-        "workflow-spec"
+        "workflow-spec",
+        "plan-migration"
       ]
     }
   ]

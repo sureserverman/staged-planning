@@ -67,6 +67,23 @@ test('no row is wider than bodyColumns at 40, 80 and 200', async ($, on) => {
   }
 })
 
+// Terminal cells: CJK ideographs and emoji take two each.
+const wide = (s: string) => [...s].reduce((n, c) => n + (/[\u4e00-\u9fff]|\p{Emoji_Presentation}/u.test(c) ? 2 : 1), 0)
+
+test('a CJK name is measured in cells: no row is wider than bodyColumns, the counts show', async ($, on) => {
+  const cjk = [group({ name: '计划'.repeat(12), role: 'pinned', depth: 0, tail: '▶ T1.3 写代码' })]
+  const w = world(on, answering(cjk))
+  await seed($ as never, w.clock)
+  for (const cols of [60, 100]) {
+    const ui = await $.ui.mount({ ...band(cols), surface: 'terminal' })
+    const rows = await rowsOf(ui)
+    expect(rows.length).toBe(1)
+    expect(wide(rows[0]!.text) + '[ Plan ]'.length + 1).toBeLessThanOrEqual(cols)
+    expect(rows[0]!.text).toContain('2/5')
+    await ui.unmount()
+  }
+})
+
 test('an empty model passes through to what is beneath', async ($, on) => {
   const w = world(on, answering([]))
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => {

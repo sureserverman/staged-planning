@@ -9,7 +9,7 @@ The `planning` plugin for coding agents. It turns a vague idea into executed wor
 - **honest-gates** keeps a "green" claim tied to a command that really ran.
 
 Around those, `backlog`, `decisions`, `workflow-spec` and `project-maturity` keep each
-project's records.
+project's records, and `migrating-plans` brings a plan from an earlier version up to date.
 
 It needs nothing set up. Plans and the other records go to `docs/` in the repo. Keeping
 them somewhere else is opt-in, through a records resolver: see

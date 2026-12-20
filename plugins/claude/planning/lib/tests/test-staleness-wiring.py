@@ -36,6 +36,7 @@ WIRED = [
     ("executing-plans", "owner-decision.py"),
     ("executing-plans", "prove-claim.py"),
     ("executing-plans", "review-ledger-check.py"),
+    ("migrating-plans", "plan-migrate.py"),
     ("project-maturity", "maturity-get.py"),
 ]
 

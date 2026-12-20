@@ -37,14 +37,23 @@ install_shape:
     # <config>/opencode/cli.json "plugins", and not from opencode.json (2026-12-11). The
     # built package, which also exports `.`, draws its bar from its one opencode.json
     # `plugins` entry with no cli.json: `1/2 (50%)` on screen 8 s after a bare
-    # `opencode --standalone` start over a scratch run (2026-12-15, no login, no model).
+    # `opencode --standalone` start over a scratch run (2026-12-15, no login, no model),
+    # then in the footer row's status slot, on the home screen.
     load: opencode-json-plugins
     # ./tui pointing at src/tui.tsx loaded with no build step.
     tsx_without_build: true
-    # On screen during a session, in this order of preference; prompt.footer.status also
-    # draws on the home screen.
-    slots_on_screen: [prompt.footer.status, session.composer.top, sidebar.content]
-    slot: prompt.footer.status
+    # On screen during a session on 2.5.1 (2026-12-15): the status slot of the prompt's
+    # footer row (also on the home screen), session.composer.top and sidebar.content. On
+    # 2.6.4 every slot of that footer row is laid out in one flex row with the location,
+    # the file slot and OpenCode's hints (read from the binary, 2026-12-20), which squeezed
+    # the bar into the row's left end. session.composer.top is a column of its own
+    # directly above the prompt, as wide as the session, so the bar goes there: in this
+    # order of preference. It exists in a session only, so the home screen shows no bar.
+    # Measured 2026-12-20 on 2.6.4 (statusline-surfaces-probe.sh --built, a 170x45 pane,
+    # one short prompt): the line sits directly above the prompt's box and is as wide as
+    # it, 124 cells, the bar 74 of them.
+    slots_on_screen: [session.composer.top, sidebar.content]
+    slot: session.composer.top
     # A setInterval updating a Solid signal redrew the slot each second.
     timer_redraw: true
 # Version 1 (2026-10-24), not re-measured on 2.5.1. Other tools' skill roots OpenCode also lists. ~/.claude/plugins/cache/<mkt>/<plugin>/<ver>/skills
@@ -178,7 +187,7 @@ features:
     note: 'the state file is written as on every host, and the build ships core''s plan-progress.py with its budget, stage-order and dispatch checks'
   - id: statusline
     status: equivalent
-    note: 'the package''s TUI part (src/tui.tsx, export ./tui) draws the bar in the prompt.footer.status slot, refreshed every 2 seconds, from the package''s one opencode.json plugins entry; it needs no dependencies, as OpenCode 2.5.1 serves @opencode/plugin/tui and solid-js itself. statusline-install.py and statusline-chain.sh do not ship'
+    note: 'the package''s TUI part (src/tui.tsx, export ./tui) draws the bar on its own full-width line directly above the prompt (the session.composer.top slot, so in a session only, not on the home screen), the bar stretched to the line''s width and refreshed every 2 seconds, from the package''s one opencode.json plugins entry; it needs no dependencies, as OpenCode 2.5.1 and 2.6.4 serve @opencode/plugin/tui and solid-js themselves. statusline-install.py and statusline-chain.sh do not ship'
   - id: band-pane-mod
     status: absent
     note: 'no band or plan pane: they are a Claude Code mod, and OpenCode has no mod API'

@@ -14,7 +14,8 @@
     "./skills/workflow-spec",
     "./skills/project-maturity",
     "./skills/honest-gates",
-    "./skills/architecting-projects"
+    "./skills/architecting-projects",
+    "./skills/migrating-plans"
   ],
   "types": "./types/index.d.ts",
   "license": "MIT",
@@ -43,6 +44,7 @@
     "regression-audit",
     "honest-gates",
     "verification",
-    "gate-integrity"
+    "gate-integrity",
+    "plan-migration"
   ]
 }

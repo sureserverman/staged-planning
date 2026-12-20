@@ -1,6 +1,6 @@
 # planning (Grok Build)
 
-A ten-skill pipeline that turns a vague idea into executed work and keeps each
+An eleven-skill pipeline that turns a vague idea into executed work and keeps each
 project's contracts and records honest: brainstorm a design, write a plan whose stages end
 in runnable checks, execute it Red-Green with honest gates and code review, and keep a
 backlog and decisions. This is the Grok Build build of the plugin. Invoke a skill by its
@@ -42,6 +42,7 @@ and log its reviews. Run `/hooks-trust` once in the project, or start Grok there
 | `/decisions` | the decision register and its reasons |
 | `/workflow-spec` | behavior contracts and regression audits |
 | `/project-maturity` | the ship-readiness checklist |
+| `/migrating-plans` | an old plan brought to the current format, done work kept |
 
 The agents are `planning:code-reviewer`, `planning:claim-verifier`,
 `planning:architecture-researcher` and `planning:design-handoff-reproducer`. They carry no
