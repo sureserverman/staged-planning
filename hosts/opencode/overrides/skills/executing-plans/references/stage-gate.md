@@ -95,10 +95,12 @@ to the `residuals:` line. This adds no third destination; `residuals:` keeps the
 **One block per report, or none.** Scattering asks through the narrative is the same defect
 with better manners: three asks in three paragraphs is three chances to miss one.
 
-**Record the halt in the state, even though nothing on OpenCode enforces it.** OpenCode runs
-no Stop hook, so nothing resumes the session past its own question: the block stops the run
-by itself. What the state adds is the record — run `plan-state.py set-blocker` with
-disposition `awaiting_owner_decision` before the report goes out (`progress-state-file.md`),
+**Record the halt in the state before the report.** With `OPENCODE_PLAN_CONTINUE=1` the
+package's idle hook continues a run whose state reads `working` — the disposition a gate
+report is written under — so a block written without the record is answered by the asker.
+With the hook off, nothing resumes the session past its own question. Either way run
+`plan-state.py set-blocker` with disposition `awaiting_owner_decision` before the report
+goes out (`progress-state-file.md`),
 so a fresh session, or the user coming back, reads "waiting on a decision" instead of a
 `gate` phase that looks mid-flight.
 
@@ -485,8 +487,8 @@ So the boundary is not a decision point:
 - **A green gate is a commit, not a question.** Commit the gate, write the handoff note, run
   `python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py` from the repo
   root in the next `shell` tool call, and — on `continue` or `unknown` — issue the next
-  stage's first tool call. On OpenCode nothing continues a turn that ends here: no Stop hook
-  runs, so a turn ended on a green gate waits for the user. No "should I continue?", no "ready to start Stage
+  stage's first tool call. On OpenCode a turn that ends here waits for the user unless the
+  idle hook is on (`OPENCODE_PLAN_CONTINUE=1`). No "should I continue?", no "ready to start Stage
   3", no summary offered in place of the work. Only its `handoff` verdict ends the turn
   (`session-handoff.md`).
 - **The announcement and the call ship together.** If you name the next task, the tool call

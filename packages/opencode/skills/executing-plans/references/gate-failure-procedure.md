@@ -213,10 +213,10 @@ with nothing useful printed, which would otherwise read as budget left. So the p
 token decides — `budget_exhausted:` stops, `state_error:` is an instrument fault, and an
 exit 0 counts as budget left only when the command visibly ran.
 
-**A spent budget is a Stop condition, not a finding, and on OpenCode nothing enforces it
-but you.** Escalate with the residual list (`../SKILL.md` § Step 3.5) and record the
-halt with `plan-state.py set-blocker` before the report goes out
-(`progress-state-file.md`). OpenCode runs no Stop hook that could hold the session or
-resume it past the report, so the state write buys no mechanical stop: what it buys is that
-the next session, or the next reader of the state, sees the halt rather than a `gate` phase
+**A spent budget is a Stop condition, not a finding.** Escalate with the residual list
+(`../SKILL.md` § Step 3.5) and record the halt with `plan-state.py set-blocker` before the
+report goes out (`progress-state-file.md`). On OpenCode the idle hook, when it is on, reads
+that record and leaves the turn ended; a run still `working` when the report goes out would
+be sent back past its own escalation. Nothing holds the session either way, so the record is
+also what the next session, or the next reader of the state, sees instead of a `gate` phase
 that looks mid-flight. The report is the turn's last act; no further round starts after it.

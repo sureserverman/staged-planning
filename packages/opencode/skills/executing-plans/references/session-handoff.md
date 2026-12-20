@@ -95,9 +95,10 @@ rule has the same failure shape, so the same discipline applies here.
 - **No rule applies before a gate.** A handoff happens at a stage or sub-plan gate, after its
   commit — never mid-stage and never mid-task.
 - **A stop without the script's `reason:` line is not a legal stop.** "Context feels large"
-  is the eyeball call this rule replaces. On OpenCode this rule is the only enforcement:
-  the measurement reads OpenCode's own store and config, and no Stop hook runs that
-  could catch a `RESUME HERE` block lacking a `reason:` line (`plan-continue-hook.md`).
+  is the eyeball call this rule replaces. On OpenCode the idle hook, when it is on, reads
+  only the run's state: a `RESUME HERE` block written without the handoff recorded is sent
+  back to work, but nothing reads the block's `reason:` line, so this rule is its only
+  enforcement (`plan-continue-hook.md`).
 
 ## On `continue`
 

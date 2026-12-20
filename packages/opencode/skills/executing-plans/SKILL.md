@@ -51,7 +51,7 @@ the one you need rather than working from memory.
 | `references/close-out.md` | every stage is green — the close-out procedure |
 | `references/progress-state-file.md` | writing `.claude/plan-progress.json`, or the bar |
 | `references/session-handoff.md` | a stage or sub-plan gate has passed — whether to continue or hand off; or runs with `--adopt-handoff <id>` |
-| `references/plan-continue-hook.md` | you need to stop on purpose, or to know why nothing continues a turn on OpenCode |
+| `references/plan-continue-hook.md` | you need to stop on purpose, or to know when OpenCode continues a turn (opt-in idle hook) |
 | `../planning-projects/references/owner-decisions.md` | an owner decision's scope is in doubt — what each catalog point asks |
 | `references/integration.md` | routing to another skill or agent, or citing the opt-out rules |
 
@@ -131,13 +131,12 @@ impression that the session is degraded (§ Context resets at stage boundaries).
 nothing: the tool call opening the announced work goes in the **same turn** as the sentence,
 or instead of it — never in place of it (`references/stage-gate.md` § If the gate passes).
 
-**On OpenCode nothing continues a turn for you: there is no auto-continue at Stop.** OpenCode
-has no Stop hook that can hold a turn, so this package ships no plan-continue hook. When a
-turn ends, the run waits for the user, however much of the plan is left. This rule is the
-whole control. A state write — a recorded blocker, a spent budget, a close-out, a handoff —
-records where the run stands for the next reader; it does not hold or resume the session.
-So keep working in the same turn until a Stop condition, a measured handoff or close-out
-ends it, and end it on purpose (`references/plan-continue-hook.md`).
+**On OpenCode a turn that ends is continued only when the owner opted in.** With
+`OPENCODE_PLAN_CONTINUE=1` on the server, the package's idle hook sends the session the
+reason to continue while the owned run is `working` or `repairing`; without it, the run
+waits for the user. Either way this rule is the primary control: keep working in the same
+turn until a Stop condition, a measured handoff or close-out ends it, and record a stop
+(`set-blocker`, `finish`) before the report that names it (`references/plan-continue-hook.md`).
 
 ---
 
@@ -692,8 +691,9 @@ the printed token decides — `budget_exhausted:`, `state_error:`, or neither �
 status alone. V2 reads validated completed/active accounts:
 finish authorized active work at the ceiling; admit new work only via begin-round.
 `budget_exhausted` is a Stop condition: escalate the residual list. On OpenCode the state
-write that records the spent budget cannot hold the session — no Stop hook reads it — so
-the escalation is this turn's last act, and nothing after it starts another round. `state_error`
+write that records the spent budget is what stops the idle hook continuing the run, when it
+is on; it cannot hold the session, so the escalation is this turn's last act, and nothing
+after it starts another round. `state_error`
 requires instrument diagnosis, never permission or proof of exhaustion. Strategy
 assessment grants no round; original extensions survive restart. Mechanics:
 `references/execution-state-contract.md`; repair bounds: `references/gate-failure-procedure.md`.
@@ -887,9 +887,10 @@ What OpenCode does where this skill dispatches, asks, tracks or stops.
   `external_directory` read or write outside the repo is the known case — prints a preamble
   and still exits 0. Every check here that confirms something asserts on the returned
   content or on the file that should have been written, never on a zero exit.
-- **No auto-continue at Stop.** OpenCode has no Stop hook that can hold a turn, so nothing
-  resumes a run that ends its turn early; § Run to completion — don't stop until you have to is the whole control, and a
-  state write records a stop without enforcing it (`references/plan-continue-hook.md`).
+- **Continuing at a turn's end is opt-in.** OpenCode has no Stop hook; with
+  `OPENCODE_PLAN_CONTINUE=1` the package's idle hook continues a run whose owned state is in
+  flight. Without it, § Run to completion — don't stop until you have to is the whole control. Either way a state
+  write is what marks a stop as on purpose (`references/plan-continue-hook.md`).
 - **Progress.** A bar is under the prompt (`cli.json`); no band.
   The plan's `Status:` fields and the execution state are the record, mirrored in the `todowrite` list where this session has it.
 - **Asking the user.** OpenCode's `question` tool asks a structured question in an

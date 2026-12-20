@@ -195,14 +195,16 @@ close-out carries no block and says what it did. What may never happen is a sepa
 form exists to forbid, out of two individually well-formed halves. Anything the user does not
 have to decide is not an `ACTION NEEDED:` item at all.
 
-**On OpenCode, record the state before the report, and do not finish early to force the
-stop.** No Stop hook runs on OpenCode, so nothing resumes the session over the block: the
-report ends the turn on its own and the ask stands. What the state write buys is the
-*record* — move the run to close-out with `plan-state.py transition` when close-out
-starts, so the next session, or the user coming back to the question, sees where the run
-stands rather than a `gate` phase that looks mid-flight. `plan-state.py finish` stays the
-last step: where the block asks something the user must answer before the merge, it waits
-until their answer has been acted on.
+**On OpenCode, record the state before the report.** With `OPENCODE_PLAN_CONTINUE=1` the
+package's idle hook continues an owned run whose disposition is `working` or `repairing`, at
+every phase, close-out included, so a run still `working` when it writes its report is sent
+back over its own merge offer. So make the close-out transition (`plan-state.py transition`)
+when close-out starts, and before the report that offers the merge, record the merge choice
+with `plan-state.py set-blocker` (`awaiting_owner_decision`) or, when nothing is left to ask,
+run `plan-state.py finish`. Do not finish early to force the stop: where the block asks
+something the user must answer before the merge, record the decision instead. With the hook
+off, nothing resumes the session over the block, and the record is what the next session, or
+the user coming back to the question, reads.
 
 **Tier: untiered.** This mandate costs a line of text, not an agent dispatch, so it
 runs at every review scope including `none` — named here because a new mandate states the

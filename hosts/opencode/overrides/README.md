@@ -57,13 +57,18 @@ evaluator, runs on OpenCode's built-in `general` agent. The calling agent needs 
 permission; when it is denied, a plan run stops and says so rather than running the work
 inline.
 
-## No auto-continue at Stop
+## Continuing a run at the end of a turn
 
-OpenCode has no Stop hook that can hold a turn, so nothing continues a plan for you. The
-executor keeps going until the plan finishes or it stops on purpose: a recorded blocker, a
-spent remediation budget, or a measured handoff. Those stops are written to the plan's
-state for the next session to read; they cannot hold or resume the current one. To carry
-on after a stop, start a session and name `executing-plans` again.
+OpenCode has no Stop hook that can refuse a turn's end, so the package continues a run
+another way, and only when you switch it on. Start the OpenCode server with
+`OPENCODE_PLAN_CONTINUE=1` in its environment: when a session's turn ends while its plan's
+owned run is in flight and records no stop, the package's `experimental.idle` hook sends the
+session the reason to continue, and the session answers it in the same execution. The hook
+adds input; it never holds a turn. It leaves a turn ended at a recorded blocker, a measured
+handoff, a finished run, an interrupted turn, a subagent's session, a session other than the
+one driving the run, and after `OPENCODE_PLAN_CONTINUE_MAX` continuations (default 25) with
+no progress. Without the variable, a turn that ends waits for you: to carry on after a stop,
+start a session and name `executing-plans` again.
 
 ## Hooks
 
@@ -113,8 +118,8 @@ record landed where the records home says, and treat a missing one as a failed r
 
 ## What differs from the Claude Code build
 
-The progress bar draws under the prompt from the package's `plugins` entry. There is no band or plan pane, and no automatic continuation
-at Stop. A design handoff is read from a local export only: OpenCode has no design tool.
+The progress bar draws under the prompt from the package's `plugins` entry. There is no band or plan pane. Continuing a run at
+the end of a turn is opt-in (`OPENCODE_PLAN_CONTINUE=1`) and runs on OpenCode's idle hook. A design handoff is read from a local export only: OpenCode has no design tool.
 A handoff works as on every host: the same tool writes the `RESUME HERE` block and tells a
 supervisor (`ready`), and a session started with `--adopt-handoff <id>` verifies and accepts
 it. With no supervisor, `ready` writes nothing and the next session is started by hand. Context use is measured from OpenCode's own

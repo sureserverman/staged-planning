@@ -87,10 +87,10 @@ read by the next session and anyone who opens the file:
 
 ## Readers on OpenCode
 
-**No Stop hook reads it.** On a host with a Stop hook, `phase` decides whether a plan is in
-flight and the hook continues a run that ends its turn early. OpenCode has no such hook
-(`plan-continue-hook.md`), so a state write records where the run stands and never holds or
-resumes the session. The `phase` values stay a contract all the same — `blocked`,
+**The idle hook reads it, when it is on.** OpenCode has no Stop hook. With
+`OPENCODE_PLAN_CONTINUE=1` the package's `experimental.idle` hook reads the state when a turn
+ends and continues a run that is in flight (`plan-continue-hook.md`); a state write never
+holds the session. The `phase` values stay a contract all the same — `blocked`,
 `closeout` and `handoff` are what a stop on purpose looks like to the next reader, and a
 placeholder or hand-written `updated` misdates the run for that reader.
 
