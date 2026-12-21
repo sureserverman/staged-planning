@@ -238,7 +238,8 @@ SPAN_FORBIDDEN = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066
 def contract_problems(doc, groups):
     """The band's fields, on every group of every rendered fixture state: an
     8-hex `id` unique in the document, `details` keyed by exactly those ids,
-    `tail_spans` whose texts join to `tail`, and the `palette`."""
+    `tail_spans` whose texts join to `tail`, `line_spans` in the same span shape,
+    and the `palette`."""
     out = []
     ids = [g.get("id") if isinstance(g, dict) else None for g in groups]
     for i, gid in enumerate(ids):
@@ -272,7 +273,13 @@ def contract_problems(doc, groups):
         joined = "".join(str(sp.get("text")) for sp in spans)
         if joined != g.get("tail"):
             out.append(f"group {i} joined spans {joined!r} != tail {g.get('tail')!r}")
-        for sp in spans:
+        # `line_spans`, the whole line for a front end that draws no layout of its own,
+        # is held to the same span shape.
+        whole = g.get("line_spans")
+        if not isinstance(whole, list) or not whole or not all(isinstance(sp, dict) for sp in whole):
+            out.append(f"group {i} line_spans {whole!r} is not a non-empty list of objects")
+            whole = []
+        for sp in spans + whole:
             if not isinstance(sp.get("text"), str) or sp["text"] == "" or SPAN_FORBIDDEN.search(sp["text"]):
                 out.append(f"group {i} span text {sp.get('text')!r}")
             if not (sp.get("color") is None or (isinstance(sp.get("color"), str) and HEX_RE.match(sp["color"]))):
@@ -326,6 +333,14 @@ def json_parity(lines, json_text, where, rc=0):
             if child != (g.get("depth") == 1):
                 problems.append(f"line {i} tree glyph={child} vs json depth {g.get('depth')}")
             problems.extend(marker_disagreements(i, ln, g))
+            # `line_spans` is the text line itself, cut at its colour codes: OpenCode's
+            # slot and Codex's footer draw it piece for piece, so its texts must join
+            # to exactly what a terminal shows for this line, padding included.
+            whole = g.get("line_spans")
+            if isinstance(whole, list) and all(isinstance(sp, dict) for sp in whole):
+                joined = "".join(str(sp.get("text")) for sp in whole)
+                if joined != ANSI_RE.sub("", ln):
+                    problems.append(f"line {i} line_spans join to {joined!r}, the line shows {ANSI_RE.sub('', ln)!r}")
             # `tail` is what the line shows after its bar, as plain text: the band
             # draws it verbatim, so it must be exactly the text's own suffix.
             # A width-clipped line ("…") shows only part of it.

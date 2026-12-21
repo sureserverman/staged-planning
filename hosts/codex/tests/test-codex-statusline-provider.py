@@ -3,13 +3,14 @@
 
 It runs plugins/codex/planning/scripts/statusline-provider.py, so it reads the renderer
 the build ships beside it. A snapshot names the thread's folder in
-thread.workspace.cwd and the client in app.cli_version, as codex-cli 0.177.1 sends them.
+thread.workspace.cwd and the client in app.cli_version, as codex-cli sends them.
 SNAPSHOT is the rest of one codex-cli 0.177.3 sent, and the item line it expects is what
 that Codex drew itself for the same state (the account's ids and times left out).
 """
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ REPO = next(d for d in HERE.parents if (d / "core").is_dir() and (d / "hosts").i
 PLUGIN = REPO / "plugins" / "codex" / "planning"
 PROVIDER = PLUGIN / "scripts" / "statusline-provider.py"
 PLAN_STATE = PLUGIN / "skills" / "executing-plans" / "scripts" / "plan-state.py"
+RENDERER = PLUGIN / "skills" / "executing-plans" / "scripts" / "plan-progress.py"
 URI = "ui://planning/plan-progress"
 RAN, FAILURES = [], []
 PLAN = """# Project Plan: Provider
@@ -72,14 +74,14 @@ def check(name, ok, why):
 def converse(messages, timeout=20, home=None):
     """Send JSON-RPC lines; return (replies by id, raw stdout lines)."""
     stdin = "".join(json.dumps(m) + "\n" for m in messages)
-    env = dict(os.environ, HOME=str(home)) if home else None
+    env = dict({k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}, HOME=str(home)) if home else None
     r = subprocess.run([sys.executable, "-u", str(PROVIDER)], input=stdin, capture_output=True,
                        text=True, timeout=timeout, cwd=PLUGIN, env=env)
     lines = [l for l in r.stdout.splitlines() if l.strip()]
     return {json.loads(l).get("id"): json.loads(l) for l in lines}, lines
 
 
-def read(cwd, version="0.177.1", rid=2, snapshot=None):
+def read(cwd, version="0.178.0", rid=2, snapshot=None):
     state = json.loads(json.dumps(snapshot or {}))
     state.setdefault("thread", {}).update({"workspace": {"cwd": str(cwd)}, "id": "t"})
     if version is not None:
@@ -149,6 +151,61 @@ def main():
               f"tree {t!r}")
         check("a read answers inside Codex's 5-second deadline", took < 5, f"took {took:.1f} s")
 
+        # A row is the renderer's own text line: same characters, same colours.
+        # HOME is the scratch folder, as in converse(home=tmp): the owner's own records
+        # resolver, if one is configured there, must not move this repo's plans.
+        def renderer(cwd, *args):
+            env = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
+            r = subprocess.run([sys.executable, str(RENDERER), *args], cwd=cwd, text=True,
+                               input=json.dumps({"cwd": str(cwd)}), capture_output=True, check=True,
+                               env=dict(env, HOME=str(tmp)))
+            return r.stdout
+        want = re.sub(r"\x1b\[[0-9;]*m", "", renderer(repo)).splitlines()
+        rows = (t or {}).get("children") or []
+        check("the row reads as the status line reads, character for character",
+              [texts(r) for r in rows] == want and len(want) == 1 and want[0].startswith("\u2699 "),
+              f"rows {[texts(r) for r in rows]!r}, status line {want!r}")
+        palette = json.loads(renderer(repo, "--json"))["palette"]
+        kids = rows[0].get("children") if rows else []
+        coloured = {c["children"][0]: c["props"]["color"] for c in kids if isinstance(c, dict)}
+        fill = [v for k, v in coloured.items() if set(k) == {"\u2588"}]
+        name = [v for k, v in coloured.items() if k.startswith("\u2699 ")]
+        empty_cells = [v for k, v in coloured.items() if k.startswith("\u2591")]
+        check("the fill is the renderer's green, the running plan's name its cyan, the rest of the bar metadata",
+              fill == [palette["green"]] and name == [palette["cyan"]]
+              and empty_cells == ["status-metadata"],
+              f"pieces {coloured!r}")
+        check("a row keeps its spaces: one text element with preserveWhitespace and no clamp",
+              bool(rows) and all(r.get("type") == "text" and r.get("props") == {"preserveWhitespace": True}
+                                 for r in rows),
+              f"rows {rows!r}")
+
+        # A master and its sub-plans: tree glyphs, and every bar on one column.
+        tree_repo = tmp / "tree"
+        (tree_repo / "docs" / "plans").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", "--template=", "-b", "run", str(tree_repo)], check=True)
+        master = "2026-12-11-provider-master-plan.md"
+        subs = ["2026-12-11-provider-sub-01-first-plan.md", "2026-12-11-provider-sub-02-second-longer-name-plan.md"]
+        (tree_repo / "docs" / "plans" / master).write_text(
+            "# Master Plan: Provider\n\n## Sub-plans\n\n" + "".join(
+                f"### Sub-plan {n}: Part {n}\n- **Plan:** [{f}]({f})\n- **Status:** [ ]\n"
+                f"- **Depends on:** none\n- **Gate:** `true`\n\n" for n, f in enumerate(subs, 1)))
+        for f in subs:
+            (tree_repo / "docs" / "plans" / f).write_text(
+                PLAN.replace("\n", f"\n\nMaster: [{master}]({master})\n", 1))
+        subprocess.run(GIT + ["add", "-A"], cwd=tree_repo, check=True)
+        subprocess.run(GIT + ["commit", "-q", "-m", "plans"], cwd=tree_repo, check=True)
+        replies, _ = converse([init, read(tree_repo)], home=tmp)
+        t = tree(replies[2]) if 2 in replies and "result" in replies[2] else None
+        shown = [texts(r) for r in (t or {}).get("children") or []]
+        want = re.sub(r"\x1b\[[0-9;]*m", "", renderer(tree_repo)).splitlines()
+        starts = {line.index("\u2590") for line in shown if "\u2590" in line}
+        check("a master's sub-plans sit under it with tree glyphs, every bar on one column",
+              shown == want and len(shown) == 3 and shown[1].startswith("\u251c\u2500 \u2699 ")
+              and shown[2].startswith("\u2514\u2500 \u2699 ") and len(starts) == 1
+              and all(re.search("\u2590[\u2588\u2591]{20}\u258c", line) for line in shown),
+              f"rows {shown!r}, status line {want!r}")
+
         empty = tmp / "empty"
         empty.mkdir()
         subprocess.run(["git", "init", "-q", "--template=", str(empty)], check=True)
@@ -217,19 +274,19 @@ def main():
                                        "tail": "· S1 · T1.2 Second"} for i in range(40)]
         many = dict(SNAPSHOT, config={"statusline_items": [i for i in ITEMS] * 3})
         many["thread"] = dict(SNAPSHOT["thread"], workspace={"cwd": str(repo)})
-        many["app"] = {"cli_version": "0.177.3"}
+        many["app"] = {"cli_version": "0.178.0"}
         t = mod.render(many)
         n = mod.node_count(t)
         check("forty plans under a long item line stay inside Codex's 256 nodes",
               n <= 256 and texts(t["children"][-1]).endswith("more plans"),
               f"{n} nodes, last row {texts(t['children'][-1])!r}")
 
-        replies, _ = converse([init, read(repo, version=None, rid=2), read(repo, version="0.170.0", rid=3)])
+        replies, _ = converse([init, read(repo, version=None, rid=2), read(repo, version="0.177.3", rid=3)])
         a = tree(replies[2]) if 2 in replies else None
         b = tree(replies[3]) if 3 in replies else None
-        check("an unknown client version gets a literal string",
-              isinstance(a, str) and isinstance(b, str) and "0.177.1" in a,
-              f"no version -> {a!r}, 0.170.0 -> {b!r}")
+        check("an unknown or older client version gets a literal string",
+              isinstance(a, str) and isinstance(b, str) and "0.178.0" in a,
+              f"no version -> {a!r}, 0.177.3 -> {b!r}")
 
     print(f"assertions run ({len(RAN)})")
     for n in RAN:

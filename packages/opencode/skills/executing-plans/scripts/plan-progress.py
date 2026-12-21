@@ -847,16 +847,16 @@ def palette():
             "cyan": sgr_hex(CYAN), "purple": sgr_hex(PURPLE)}
 
 
-def tail_parts(raw):
-    """(`tail`, `tail_spans`) for the part of a line after its bar.
+def line_spans(raw):
+    """`raw` split at its own SGR codes into `[{text, color, dim}]`, spaces kept.
 
-    `tail` is the text plain and stripped. `tail_spans` is the same text split at
-    the line's own SGR codes into `{text, color, dim}`: `38;2;r;g;b` sets `color`
-    to `#rrggbb`, `2` sets `dim`, `0` (or an empty code) clears both. Each span's
-    text goes through plain(), so text from the plan or the state file reaches a
-    span with no control or hidden character, and the span texts join to `tail`.
-    Colours come from the escape codes themselves, so a front end drawing the
-    spans cannot drift from the status line.
+    `38;2;r;g;b` sets `color` to `#rrggbb`, `2` sets `dim`, `0` (or an empty code)
+    clears both. Each span's text goes through plain(), so text from the plan or
+    the state file reaches a span with no control or hidden character. Colours
+    come from the escape codes themselves, so a front end drawing the spans
+    cannot drift from the status line. Given a whole line, the texts join to the
+    line as a terminal shows it: the tree glyph, the padded name, the bar, the
+    counts and what follows, in the status line's own columns.
     """
     spans, color, dim, pos = [], None, False, 0
 
@@ -890,6 +890,16 @@ def tail_parts(raw):
                     break
             i += 1
     take(raw[pos:])
+    return spans
+
+
+def tail_parts(raw):
+    """(`tail`, `tail_spans`) for the part of a line after its bar.
+
+    `tail` is the text plain and stripped. `tail_spans` is line_spans() of the
+    same text, stripped at both ends, so the span texts join to `tail`.
+    """
+    spans = line_spans(raw)
     # The same .strip() as `tail`, applied at the ends of the span list.
     while spans and not spans[0]["text"].lstrip():
         spans.pop(0)
@@ -2069,6 +2079,9 @@ def build_model(cwd, with_detail=False):
         except Exception:
             continue
         row["line"] = prefix + row["line"]
+        # The whole line as spans: a front end that cannot print the text's colour
+        # codes draws these, and so shows the status line's own columns and glyphs.
+        row["fields"]["line_spans"] = line_spans(row["line"])
         if prefix:
             row["fields"]["depth"] = 1
             if row["fields"]["role"] == "other":
@@ -2122,7 +2135,9 @@ def render_json(cwd):
     that draws its own bar shows it verbatim instead of re-deriving the phase
     part and markers. `tail_spans` is that text split at the line's own colour
     codes, `[{text, color, dim}]` (see tail_parts()), and `id` is a short stable
-    id for the plan (plan_id()).
+    id for the plan (plan_id()). `line_spans` is the whole text line split the
+    same way, spaces kept (see line_spans()): a front end that draws it shows the
+    status line itself.
 
     The document also carries `palette`, the five role colours as hex, and
     `details`, every group's stage/task breakdown keyed by its `id`. `detail`

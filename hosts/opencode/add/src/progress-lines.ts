@@ -1,27 +1,37 @@
-// The plan progress bar as text lines, for the TUI slot in tui.tsx.
+// The plan progress bar as rows of coloured spans, for the TUI slot in tui.tsx.
 //
 // Everything that can be decided without a screen lives here, so Node's test runner
 // covers it: reading what plan-progress.py --json prints (the renderer every host ships)
-// and turning it into one line per plan in flight, with the bar, the counts and the
-// stage and task. No plan in flight, or a renderer that fails or is slow, gives no
-// lines, and the slot then draws nothing.
+// and turning each plan in flight into the row the slot draws. A row is the renderer's
+// own `line_spans`: the status line as Claude Code shows it, with the tree glyph under a
+// master, the names padded to one column, the 20-cell bar, the counts, and the stage and
+// task, each piece in the renderer's colour. Nothing is laid out again here, so the bar
+// is the same on every host. No plan in flight, or a renderer that fails or is slow,
+// gives no rows, and the slot then draws nothing.
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 
 export const BAR_WIDTH = 20;
-// Given the slot's width, the bar takes what the rest of the line leaves, down to this.
-export const MIN_BAR_WIDTH = 10;
 // plan-progress.py waits up to 3 s for a slow records home before drawing without it
 // (its CHILD_DEADLINE_S), so its callers allow 5 s, as statusline-chain.sh does.
 export const RENDER_TIMEOUT_MS = 5000;
 
-type Group = { name?: unknown; done?: unknown; total?: unknown; tail?: unknown };
+/** One piece of a row: its text, a `#rrggbb` colour or none, and whether it is dimmed. */
+export type Span = { text: string; color?: string; dim?: boolean };
+type Group = { name?: unknown; done?: unknown; total?: unknown; tail?: unknown; line_spans?: unknown };
+
+// A span colour is the renderer's `#rrggbb` or nothing: no other string reaches the screen.
+const HEX = /^#[0-9a-f]{6}$/i;
+// Controls, invisible format characters and lone surrogates: the classes the renderer's
+// plain() drops. A name or a task description is text somebody else wrote.
+const CONTROL = /[\p{Cc}\p{Cf}\p{Cs}]/gu;
+const plain = (s: unknown): string => (typeof s === "string" ? s.replace(CONTROL, "") : "");
 
 // Terminal cells a character takes: 2 for East Asian wide and fullwidth characters and
-// for emoji drawn as emoji, 0 for combining marks and zero-width joiners, 1 otherwise.
-// The bar's own glyphs (⚙ ▐ █ ░ ▌ ▶ …) are 1, as a 2.6.4 pane measured them.
+// for emoji drawn as emoji, 0 for combining marks and variation selectors, 1 otherwise.
+// The bar's own glyphs (⚙ ▐ █ ░ ▌ ▶ ├ └ ─ …) are 1, as a 2.6.4 pane measured them.
 const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u;
-const ZERO = /\p{M}|[\u200b-\u200f\ufe00-\ufe0f]/u;
+const ZERO = /\p{M}|[\ufe00-\ufe0f]/u;
 const cellOf = (c: string): number => (ZERO.test(c) ? 0 : WIDE.test(c) ? 2 : 1);
 const cellsOf = (s: string): number => Array.from(s).reduce((n, c) => n + cellOf(c), 0);
 
@@ -38,21 +48,70 @@ function cut(s: string, n: number): string {
   return n <= 0 ? "" : out + "…";
 }
 
-function bar(cells: number, done: number, total: number): string {
-  const filled = total ? Math.min(cells, Math.max(0, Math.round((cells * done) / total))) : 0;
-  return "▐" + "█".repeat(filled) + "░".repeat(cells - filled) + "▌";
+/** `spans` cut to at most `n` cells, the last kept one ending with "…" when anything was cut. */
+function cutSpans(spans: Span[], n: number): Span[] {
+  if (spans.reduce((sum, s) => sum + cellsOf(s.text), 0) <= n) return spans;
+  const out: Span[] = [];
+  let room = Math.max(0, n);
+  for (const s of spans) {
+    if (room <= 0) break;
+    const w = cellsOf(s.text);
+    if (w <= room) {
+      out.push(s);
+      room -= w;
+    } else {
+      out.push({ ...s, text: cut(s.text, room) });
+      room = 0;
+    }
+  }
+  // Cut exactly at a span's end: the row still has to say it was cut.
+  const last = out[out.length - 1];
+  if (last && !last.text.endsWith("…")) {
+    const kept = cut(last.text + " ", cellsOf(last.text));
+    if (kept) out[out.length - 1] = { ...last, text: kept };
+  }
+  return out;
+}
+
+// The renderer's `line_spans`, each text made plain and each colour a `#rrggbb` or none.
+function lineSpans(g: Group): Span[] | null {
+  if (!Array.isArray(g.line_spans)) return null;
+  const out: Span[] = [];
+  for (const s of g.line_spans as any[]) {
+    const text = plain(s?.text);
+    if (!text) continue;
+    const span: Span = { text };
+    if (typeof s?.color === "string" && HEX.test(s.color)) span.color = s.color;
+    if (s?.dim === true) span.dim = true;
+    out.push(span);
+  }
+  return out.length ? out : null;
+}
+
+// A renderer from before `line_spans`: the same pieces in the same order, uncoloured,
+// with no shared name column and no tree glyph, since it sent neither.
+function plainRow(g: Group): Span[] {
+  const done = Number(g.done) || 0;
+  const total = Number(g.total) || 0;
+  const pct = total ? Math.floor((100 * done) / total) : 0;
+  const filled = total ? Math.min(BAR_WIDTH, Math.max(0, Math.round((BAR_WIDTH * done) / total))) : 0;
+  const tail = plain(g.tail).trim();
+  return [
+    { text: `⚙ ${plain(g.name) || "plan"} ` },
+    { text: "▐", dim: true },
+    { text: "█".repeat(filled) },
+    { text: "░".repeat(BAR_WIDTH - filled) + "▌", dim: true },
+    { text: ` ${done}/${total} (${pct}%)${tail ? " " + tail : ""}` },
+  ].filter((s) => s.text !== "");
 }
 
 /**
- * One line per plan in `doc` (plan-progress.py --json output, as text or parsed).
+ * One row of spans per plan in `doc` (plan-progress.py --json output, as text or parsed).
  *
- * With no `width` the bar is BAR_WIDTH cells. With one, each line is `width` cells: the
- * bar stretches to fill what the name, counts and label leave. When they leave less than
- * MIN_BAR_WIDTH, the label is cut with "…" (or dropped), then the name (or dropped); the
- * counts stay. Narrower than "⚙ " + a MIN_BAR_WIDTH bar + the counts (24 cells for
- * "3/8 (38%)"), the line is that wide anyway, so the counts still show.
+ * A row is the status line's own text. With a `width`, a row longer than it is cut to
+ * that many cells and ends with "…"; a shorter one is left as it is, never stretched.
  */
-export function progressLines(doc: unknown, width?: number): string[] {
+export function progressRows(doc: unknown, width?: number): Span[][] {
   let data: any = doc;
   if (typeof doc === "string") {
     try {
@@ -64,28 +123,14 @@ export function progressLines(doc: unknown, width?: number): string[] {
   const fit = typeof width === "number" && Number.isFinite(width) && width > 0 ? Math.floor(width) : 0;
   const groups: Group[] = Array.isArray(data?.groups) ? data.groups : [];
   return groups.map((g) => {
-    const done = Number(g.done) || 0;
-    const total = Number(g.total) || 0;
-    const pct = total ? Math.round((100 * done) / total) : 0;
-    const counts = ` ${done}/${total} (${pct}%)`;
-    let name = String(g.name ?? "plan");
-    let tail = typeof g.tail === "string" && g.tail.trim() ? " " + g.tail.trim() : "";
-    if (!fit) return `⚙ ${name} ${bar(BAR_WIDTH, done, total)}${counts}${tail}`;
-    // "⚙ " + name + " " + "▐" + bar + "▌" + counts + tail; no name, no space after it.
-    const fixed = () => 2 + (name ? cellsOf(name) + 1 : 0) + 2 + cellsOf(counts);
-    let room = fit - fixed() - MIN_BAR_WIDTH;
-    if (room < cellsOf(tail)) {
-      // A label cut to " …" or shorter says nothing: drop it. Likewise a name cut to "…".
-      tail = room >= 3 ? cut(tail, room) : "";
-      room -= cellsOf(tail);
-      if (room < 0) {
-        const keep = cellsOf(name) + room;
-        name = keep >= 2 ? cut(name, keep) : "";
-      }
-    }
-    const cells = Math.max(MIN_BAR_WIDTH, fit - fixed() - cellsOf(tail));
-    return `⚙ ${name ? name + " " : ""}${bar(cells, done, total)}${counts}${tail}`;
+    const row = lineSpans(g) ?? plainRow(g);
+    return fit ? cutSpans(row, fit) : row;
   });
+}
+
+/** The rows of progressRows() as plain text lines. */
+export function progressLines(doc: unknown, width?: number): string[] {
+  return progressRows(doc, width).map((row) => row.map((s) => s.text).join(""));
 }
 
 /** The renderer inside the installed package. */

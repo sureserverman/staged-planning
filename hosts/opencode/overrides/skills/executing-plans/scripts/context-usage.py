@@ -39,9 +39,10 @@ These are OpenCode 2's tables; a store holding only version 1's (`session`, `mes
              `provider.<id>.models.<id>.limit.context` in the session folder's
              `opencode.json`, then in `$XDG_CONFIG_HOME/opencode/opencode.json` (default
              `~/.config/opencode/`); the store's model catalog (the `kv` row
-             `models-dev:v7:catalog`, whose `base` is base64 of gzipped JSON: a list of
+             `models-dev:v<N>:catalog`, whose `base` is base64 of gzipped JSON: a list of
              providers, each `{info: {id}, models: [{id, limit}]}`), which is where
-             OpenCode 2.5.1 keeps it; then the version 1 models cache
+             OpenCode 2 keeps it: 2.5.1 wrote it as v7 and 2.6.4 writes v9, in the same
+             shape, so every such row is read, highest N first; then the version 1 models cache
              `$XDG_CACHE_HOME/opencode/models.json` (default `~/.cache/opencode/`). A
              model none of them lists is verdict `unknown`. A config file that is not
              plain JSON (`opencode.jsonc`, comments) is not read.
@@ -342,7 +343,11 @@ def measure(con, sid):
             "stage_costs": stage_costs, "compactions": compactions}
 
 
-CATALOG_KEY = "models-dev:v7:catalog"
+# OpenCode renumbers the catalog's key as its format version moves (v7 on 2.5.1, v9 on
+# 2.6.4; the rows hold the same shape). A key pinned to one number read nothing after the
+# next release, and every verdict was `unknown`, so the rows are matched by pattern.
+CATALOG_KEY_LIKE = "models-dev:v%:catalog"
+CATALOG_KEY_RE = re.compile(r"^models-dev:v(\d+):catalog$")
 
 
 def _positive(v):
@@ -363,21 +368,40 @@ def config_window(path, provider, model):
         return None
 
 
-def catalog_window(con, provider, model):
-    """`limit.context` for provider/model in the store's model catalog, or None."""
+def _catalog_row_window(value, provider, model):
+    """`limit.context` for provider/model in one catalog row's value, or None."""
     try:
-        row = con.execute("select value from kv where key = ?", (CATALOG_KEY,)).fetchone()
-        if not row:
-            return None
-        base = json.loads(gzip.decompress(base64.b64decode(json.loads(row[0])["base"])))
+        base = json.loads(gzip.decompress(base64.b64decode(json.loads(value)["base"])))
         for entry in base:
             if (entry.get("info") or {}).get("id") != provider:
                 continue
             for m in entry.get("models") or []:
                 if m.get("id") == model:
                     return _positive((m.get("limit") or {}).get("context"))
-    except (sqlite3.Error, ValueError, KeyError, TypeError, AttributeError, OSError, EOFError):
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, EOFError):
         return None
+    return None
+
+
+def catalog_window(con, provider, model):
+    """`limit.context` for provider/model in the store's model catalog, or None.
+
+    Every `models-dev:v<N>:catalog` row is tried, highest N first: the running OpenCode
+    writes the highest, and a row an older version left behind still answers for a model
+    the newer one does not list. A row that does not parse is skipped, not fatal."""
+    try:
+        rows = con.execute("select key, value from kv where key like ?", (CATALOG_KEY_LIKE,)).fetchall()
+    except sqlite3.Error:
+        return None
+    versioned = []
+    for key, value in rows:
+        m = CATALOG_KEY_RE.match(key) if isinstance(key, str) else None
+        if m:
+            versioned.append((int(m.group(1)), value))
+    for _, value in sorted(versioned, key=lambda kv: kv[0], reverse=True):
+        window = _catalog_row_window(value, provider, model)
+        if window is not None:
+            return window
     return None
 
 

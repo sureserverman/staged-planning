@@ -80,48 +80,129 @@ test("progress lines: no plan gives no lines", async () => {
   assert.deepEqual(await lines.readProgress(empty, scratch("no-renderer"), 10000), []);
 });
 
+// What the shipped renderer prints for `repo`: the text a status line shows, colour codes
+// removed, and the --json document the TUI reads.
+function rendered(repo) {
+  const py = join(SHIPPED, "skills", "executing-plans", "scripts", "plan-progress.py");
+  const run = (args) => execFileSync("python3", [py, ...args],
+    { cwd: repo, input: JSON.stringify({ cwd: repo }), encoding: "utf8" });
+  return { text: run([]).replace(/\x1b\[[0-9;]*m/g, "").split("\n").filter(Boolean), doc: JSON.parse(run(["--json"])) };
+}
+
+// A master with two sub-plans, the second one running: the rows a status line stacks.
+function repoWithMaster() {
+  const repo = scratch("tui-master");
+  execFileSync("git", ["init", "-q", "--template=", "-b", "run", repo]);
+  const plans = join(repo, "docs", "plans");
+  mkdirSync(plans, { recursive: true });
+  // Each sub-plan has one task done of two: a plan with nothing done yet draws no row.
+  const sub = (n) => PLAN.replace("# Project Plan: TUI",
+    `# Project Plan: Part ${n}\n\nMaster: [2026-12-11-tui-master-plan.md](2026-12-11-tui-master-plan.md)`);
+  writeFileSync(join(plans, "2026-12-11-tui-master-plan.md"), `# Master Plan: TUI
+
+## Sub-plans
+
+### Sub-plan 1: First part
+- **Plan:** [2026-12-11-tui-sub-01-first-plan.md](2026-12-11-tui-sub-01-first-plan.md)
+- **Status:** [ ]
+- **Depends on:** none
+- **Gate:** \`true\`
+
+### Sub-plan 2: Second part
+- **Plan:** [2026-12-11-tui-sub-02-second-plan.md](2026-12-11-tui-sub-02-second-plan.md)
+- **Status:** [ ]
+- **Depends on:** Sub-plan 1
+- **Gate:** \`true\`
+`);
+  writeFileSync(join(plans, "2026-12-11-tui-sub-01-first-plan.md"), sub(1));
+  writeFileSync(join(plans, "2026-12-11-tui-sub-02-second-plan.md"), sub(2));
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "plans");
+  const ps = join(SHIPPED, "skills", "executing-plans", "scripts", "plan-state.py");
+  const steps = [
+    ["init", 0, { plan: "docs/plans/2026-12-11-tui-sub-02-second-plan.md", source: "test", scope: "plan" }],
+    ["transition", 1, { phase: "task", stage: 1, task: "1.2", task_desc: "Second" }],
+  ];
+  for (const [op, rev, payload] of steps) {
+    execFileSync("python3", [ps, op, "--repo", repo, "--expected-revision", String(rev), "--operation-id", op],
+                 { input: JSON.stringify(payload), stdio: ["pipe", "ignore", "pipe"] });
+  }
+  return repo;
+}
+
+test("progress rows: each row is the status line's own text, tree glyphs and name column included", () => {
+  const { text, doc } = rendered(repoWithMaster());
+  assert.equal(text.length, 3, text.join("\n"));
+  // The rows are the renderer's text lines, character for character.
+  assert.deepEqual(lines.progressLines(doc), text);
+  assert.deepEqual(lines.progressLines(doc, 200), text);
+  // A master above its sub-plans, the last one under └─, every bar 20 cells on one column.
+  assert.match(text[0], /^⚙ \S*master/);
+  assert.match(text[1], /^├─ ⚙ /);
+  assert.match(text[2], /^└─ ⚙ /);
+  const at = text.map((l) => [...l].indexOf("▐"));
+  assert.equal(new Set(at).size, 1, `bars start at ${at}`);
+  for (const l of text) assert.match(l, /▐[█░]{20}▌/);
+});
+
+test("progress rows: the pieces keep the renderer's colours", () => {
+  const { doc } = rendered(repoWithMaster());
+  const rows = lines.progressRows(doc);
+  const palette = doc.palette;
+  // The running plan's name is cyan, the fill green, the tree glyph and the empty cells dim.
+  const running = rows[2];
+  assert.deepEqual(running[0], { text: "└─ ", dim: true });
+  assert.equal(running[1].color, palette.cyan);
+  assert.ok(running[1].text.startsWith("⚙ "), JSON.stringify(running[1]));
+  const fill = running.find((s) => /^█+$/.test(s.text));
+  assert.equal(fill.color, palette.green);
+  assert.ok(running.find((s) => /^░+▌$/.test(s.text)).dim);
+  // A plan nobody is running has a dim name and no colour.
+  assert.deepEqual({ dim: rows[0][0].dim, color: rows[0][0].color }, { dim: true, color: undefined });
+  // A colour that is not #rrggbb, and a control character, never reach a span.
+  const odd = lines.progressRows({ groups: [{ line_spans: [{ text: "a\u001b[31mb", color: "red; x", dim: "yes" }] }] });
+  assert.deepEqual(odd, [[{ text: "a[31mb" }]]);
+});
+
 const WIDE = { groups: [{ name: "plan", done: 3, total: 8, tail: "▶ T2.1 Parse the config" }] };
 const cells = (s) => [...s].length;
 
-test("progress lines: a width stretches the bar to fill the line", () => {
-  const [line] = lines.progressLines(WIDE, 100);
-  assert.equal(cells(line), 100, line);
-  // "⚙ plan " + "▐▌" + " 3/8 (38%)" + " ▶ T2.1 Parse the config" is 43 cells, so the bar
-  // takes the other 57, filled 3/8 of the way (21 cells).
-  assert.match(line, /^⚙ plan ▐█{21}░{36}▌ 3\/8 \(38%\) ▶ T2\.1 Parse the config$/);
+test("progress lines: a width never stretches the bar", () => {
+  const free = lines.progressLines(WIDE)[0];
+  assert.equal(free, "⚙ plan ▐████████░░░░░░░░░░░░▌ 3/8 (37%) ▶ T2.1 Parse the config");
+  for (const w of [cells(free), 100, 400]) assert.equal(lines.progressLines(WIDE, w)[0], free);
+  // No width, or a width that is not a number, cuts nothing.
+  assert.equal(lines.progressLines(WIDE, NaN)[0], free);
+  assert.equal(lines.progressLines(WIDE, 0)[0], free);
 });
 
-test("progress lines: a narrow width keeps 10 bar cells and the counts, and cuts the label", () => {
-  const doc = { groups: [{ name: "p", done: 3, total: 8, tail: "▶ T2.1 Parse the config" }] };
-  const [line] = lines.progressLines(doc, 30);
-  assert.equal(cells(line), 30, line);
-  assert.match(line, /▐[█░]{10}▌ 3\/8 \(38%\) /);
-  assert.ok(line.endsWith("…"), line);
-  // Narrower than bar and counts together: the label goes, then the name; the counts stay,
-  // and down to "⚙ ▐10 cells▌ 3/8 (38%)" (24 cells) the line still fits.
-  for (const w of [27, 25, 24]) {
+test("progress lines: a line longer than the width is cut to it and ends with …", () => {
+  const free = lines.progressLines(WIDE)[0];
+  for (const w of [cells(free) - 1, 40, 30, 12, 3]) {
     const [l] = lines.progressLines(WIDE, w);
     assert.equal(cells(l), w, l);
-    assert.match(l, /▐[█░]{10,}▌ 3\/8 \(38%\)$/);
+    assert.ok(l.endsWith("…"), l);
+    assert.ok(free.startsWith(l.slice(0, -1)), l);
   }
-  assert.match(lines.progressLines(WIDE, 24)[0], /^⚙ ▐[█░]{10}▌ 3\/8/);
-  // Below that the counts still show, on a line wider than the slot.
-  assert.match(lines.progressLines(WIDE, 12)[0], /▐[█░]{10}▌ 3\/8 \(38%\)$/);
-  // No width, or a width that is not a number, draws the 20-cell bar.
-  assert.match(lines.progressLines(WIDE)[0], /▐█{8}░{12}▌ 3\/8/);
-  assert.match(lines.progressLines(WIDE, NaN)[0], /▐█{8}░{12}▌ 3\/8/);
+  // Cut at the end of a piece, the row still says it was cut, and keeps its colours.
+  const spans = { groups: [{ line_spans: [{ text: "abcd", color: "#008c2f" }, { text: "efgh", dim: true }] }] };
+  assert.deepEqual(lines.progressRows(spans, 4), [[{ text: "abc…", color: "#008c2f" }]]);
+  assert.deepEqual(lines.progressRows(spans, 6), [[{ text: "abcd", color: "#008c2f" }, { text: "e…", dim: true }]]);
+  assert.deepEqual(lines.progressRows(spans, 8), [[{ text: "abcd", color: "#008c2f" }, { text: "efgh", dim: true }]]);
 });
 
 test("progress lines: wide characters take two cells each", () => {
-  // CJK ideographs and emoji are drawn two cells wide; the line still fills the width.
+  // CJK ideographs and emoji are drawn two cells wide; a cut line never overruns the width.
   const wide = (s) => [...s].reduce((n, c) => n + (/[\u4e00-\u9fff]|\p{Emoji_Presentation}/u.test(c) ? 2 : 1), 0);
   const doc = { groups: [{ name: "计划", done: 1, total: 2, tail: "▶ T1.1 写代码 🚀" }] };
-  for (const w of [60, 39, 30]) {
+  const free = lines.progressLines(doc)[0];
+  for (const w of [wide(free) - 1, 39, 30]) {
     const [l] = lines.progressLines(doc, w);
-    assert.equal(wide(l), w, l);
+    assert.ok(wide(l) <= w && wide(l) >= w - 1, `${w}: ${l}`);
+    assert.ok(l.endsWith("…"), l);
   }
-  // At 39 cells the label has 10 cells: " ▶ T1.1 " and "…" fit, the two-cell 写 does not.
-  assert.match(lines.progressLines(doc, 39)[0], / ▶ T1\.1 …$/);
+  // At 49 cells the two-cell 🚀 does not fit beside "…": the cut falls before it.
+  assert.match(lines.progressLines(doc, wide(free) - 1)[0], /写代码 …$/);
 });
 
 test("package exports ./tui", () => {
@@ -132,9 +213,11 @@ test("package exports ./tui", () => {
   assert.match(tui, /from "@opencode\/plugin\/tui"/);
   assert.match(tui, /append: SLOT/);
   assert.match(tui, /const SLOT = "session\.composer\.top"/);
-  // No lines, no node: read from the source, since Node cannot render the slot.
-  assert.match(tui, /<Show when=\{lines\(\)\.length > 0\}>/);
-  // The line spans the slot, and the slot's measured width is what the bar fills.
-  assert.match(tui, /<box width="100%" onSizeChange=\{function \(this: any\) \{\s*setWidth\(this\.width\);?\s*\}\}>/);
-  assert.match(tui, /progressLines\(doc\(\), width\(\)\)/);
+  // No rows, no node: read from the source, since Node cannot render the slot.
+  assert.match(tui, /<Show when=\{rows\(\)\.length > 0\}>/);
+  // The slot's measured width only cuts a longer line: the rows come from progressRows.
+  assert.match(tui, /<box width="100%" flexDirection="column" onSizeChange=\{function \(this: any\) \{\s*setWidth\(this\.width\);?\s*\}\}>/);
+  assert.match(tui, /progressRows\(doc\(\), width\(\)\)/);
+  // Each piece is a span in its own colour, one <text> per row.
+  assert.match(tui, /<span style=\{styleOf\(s\)\}>\{s\.text\}<\/span>/);
 });

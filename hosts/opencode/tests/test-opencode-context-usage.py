@@ -96,9 +96,10 @@ class Store:
                              (mid, sid, i, p.get("type", "tool"), "call", self.t, self.t, json.dumps(p)))
         return mid
 
-    def catalog(self, provider, model, context):
-        """OpenCode 2.5.1's model catalog: the `kv` row `models-dev:v7:catalog`, whose
-        `base` is base64 of gzipped JSON, a list of providers each with a models list."""
+    def catalog(self, provider, model, context, version=7, raw=None):
+        """OpenCode 2's model catalog: the `kv` row `models-dev:v<version>:catalog` (v7 on
+        2.5.1, v9 on 2.6.4), whose `base` is base64 of gzipped JSON, a list of providers
+        each with a models list. `raw` stores that text as the row's value instead."""
         base = [{"info": {"id": "other"}, "models": [{"id": model, "limit": {"context": 5}}]},
                 {"info": {"id": provider}, "models": [{"id": model, "limit": {"context": context,
                                                                                "output": 1}}]}]
@@ -106,7 +107,8 @@ class Store:
                  "base": base64.b64encode(gzip.compress(json.dumps(base).encode())).decode()}
         self.con.execute("create table if not exists kv (key text primary key, value text, "
                          "time_created integer, time_updated integer)")
-        self.con.execute("insert into kv values (?, ?, 1, 1)", ("models-dev:v7:catalog", json.dumps(value)))
+        self.con.execute("insert into kv values (?, ?, 1, 1)",
+                         (f"models-dev:v{version}:catalog", json.dumps(value) if raw is None else raw))
 
     def close(self):
         self.con.commit()
@@ -207,6 +209,40 @@ def main():
     check(out.get("window") == 1000 and out.get("pct") == 40.0 and out.get("verdict") == "continue",
           f"window 1000 from the catalog, pct 40.0 (got {out.get('window')}, {out.get('pct')}, {out.get('reason')})")
     check("catalog" in str(out.get("window_source")), f"the source names the catalog ({out.get('window_source')})")
+
+    print("OpenCode 2.6.4 keeps the catalog under v9: the window is still read")
+    db9 = os.path.join(tmp, "cat9.db")
+    s = Store(db9)
+    s.session("ses_1", work)
+    s.message("ses_1", "assistant", assistant(300, read=100))
+    s.catalog("ollama-cloud", "kimi-k3", 2000, version=9)
+    s.con.execute("insert into kv values (?, ?, 1, 1)", ("models-dev:v9:catalog:meta", "{}"))
+    s.close()
+    rc, out = run(db9, work)
+    check(out.get("window") == 2000 and out.get("pct") == 20.0 and out.get("verdict") == "continue",
+          f"window 2000 from the v9 catalog, pct 20.0 (got {out.get('window')}, {out.get('pct')}, {out.get('reason')})")
+
+    print("two catalog rows: the highest version answers, and an older one fills a gap")
+    db79 = os.path.join(tmp, "cat79.db")
+    s = Store(db79)
+    s.session("ses_1", work)
+    s.message("ses_1", "assistant", assistant(300, read=100))
+    s.catalog("ollama-cloud", "kimi-k3", 1000, version=7)
+    s.catalog("ollama-cloud", "kimi-k3", 4000, version=10)
+    s.close()
+    rc, out = run(db79, work)
+    check(out.get("window") == 4000, f"v10 wins over v7, by number not by text order (got {out.get('window')})")
+    dbgap = os.path.join(tmp, "catgap.db")
+    s = Store(dbgap)
+    s.session("ses_1", work)
+    s.message("ses_1", "assistant", assistant(300, read=100))
+    s.catalog("ollama-cloud", "kimi-k3", 1000, version=7)
+    s.catalog("ollama-cloud", "another-model", 4000, version=9)
+    s.catalog("ollama-cloud", "kimi-k3", 5, version=11, raw="not json")
+    s.close()
+    rc, out = run(dbgap, work)
+    check(out.get("window") == 1000,
+          f"a row that does not parse and one without the model are passed over (got {out.get('window')}, {out.get('reason')})")
 
     print("a limit.context the user sets in opencode.json wins, as OpenCode applies it")
     cfg = os.path.join(work, ".config", "opencode")

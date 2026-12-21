@@ -1,6 +1,6 @@
 name = "planning:claim-verifier"
 description = "Use to prove a task's Test claims and requirements with prove-claim.py from a clean context, breaking the code each claim is about and watching its test go red. Triggers include \"verify Task N.M\", \"prove this task's claims\", \"verify Stage N\", \"run the claim verifier\"."
-model = "gpt-5.6-terra"
+model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 
 developer_instructions = '''

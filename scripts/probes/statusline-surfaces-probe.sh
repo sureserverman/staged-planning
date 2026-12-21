@@ -21,13 +21,18 @@
 # With --built the same routes carry the shipped code instead, over a scratch repo whose
 # plan has two tasks, one done, and a run the built plan-state.py started: the built
 # Claude plugin plus statusline-install-grok.py for Grok, the built Codex plugin from
-# this repo's marketplace, and packages/opencode. A tool prints `<tool>: bar shown` when
-# its pane shows `1/2 (50%)`. OpenCode draws its bar in session.composer.top, which exists
-# in a session only, so --built opens one (one short prompt) and reads where the bar sits:
-# `opencode: bar shown, own line above the prompt, <N> cells` when the line holding
-# `1/2 (50%)` is the last non-blank line above the prompt's box and as wide as the box
-# (within 2 cells), does not hold the location shown under the box, and its `▐…▌` run is
-# wider than the 20 cells a bar without a measured width gets.
+# this repo's marketplace, and packages/opencode. The scratch run is a sub-plan under a
+# master, so a pane should hold the two rows Claude Code's status line shows:
+#   ⚙ 2026-12-11-bar-master ▐░░░░░░░░░░░░░░░░░░░░▌ 0/1 (0%)
+#   └─ ⚙ sub-01-first       ▐██████████░░░░░░░░░░▌ 1/2 (50%) · S1/1 ▶ T1.2 Second
+# A tool prints `<tool>: bar shown, master above its sub-plan, 20-cell bars on one column`
+# when its pane does: the row holding `1/2 (50%)` starts with `└─ ⚙`, the row above it is
+# the master's, both bars are 20 cells and both start on the same column. Otherwise it
+# prints what differs, and after it the colours the pane gave the running plan's name
+# and its bar's fill. OpenCode draws its bar in session.composer.top, which exists in a
+# session only, so --built opens one (one short prompt), and its verdict also says where
+# the rows sit: `own lines above the prompt` when the sub-plan's row is the last
+# non-blank line above the prompt's box and does not hold the location shown under it.
 #
 # Isolation. Everything lives under one mktemp folder: GROK_HOME, CODEX_HOME, a HOME for
 # OpenCode (run under env -i with PATH, HOME and TERM only, and --standalone so it starts
@@ -122,14 +127,79 @@ wait_for() {
   return 1
 }
 show() { echo "--- $1 pane ---"; pane "$1" | tail -"${2:-12}"; echo "--- end ---"; }
+# layout <session> <not-shown words>: the built bar's verdict, read off the pane — the
+# sub-plan's row under its master's, as the status line draws them.
+layout() {
+  $TM capture-pane -p -t "$1" | python3 -I -c '
+import re, sys
+mark, no = sys.argv[1], sys.argv[2]
+rows = sys.stdin.read().split("\n")
+at = [i for i, r in enumerate(rows) if mark in r]
+if not at:
+    sys.exit(print(f"{no} — the bar is gone from the pane"))
+i = at[0]
+sub, master = rows[i], rows[i - 1] if i else ""
+bar = re.compile("\u2590[\u2588\u2591]*\u258c")
+problems = []
+if not re.search("\u2514\u2500 \u2699 sub-01-first", sub):
+    problems.append("the sub-plan row has no \u2514\u2500 tree glyph before its name")
+if not re.search("\u2699 \\S*bar-master", master):
+    problems.append("the row above is not the master")
+cells = [len(m.group()) - 2 for m in (bar.search(sub), bar.search(master)) if m]
+if len(cells) < 2:
+    problems.append("a row has no bar")
+elif cells != [20, 20]:
+    problems.append(f"the bars are {cells[0]} and {cells[1]} cells, not 20")
+elif sub.index("\u2590") != master.index("\u2590"):
+    problems.append(f"the bars start on columns {master.index(chr(0x2590))} and {sub.index(chr(0x2590))}")
+print(f"{no} — " + "; ".join(problems) if problems
+      else "bar shown, master above its sub-plan, 20-cell bars on one column")
+' "$MARK" "$2"
+}
+# colours <session>: the foreground the pane gives the running plan's name and its bar's
+# fill, as tmux recorded them (`38;2;r;g;b` for a 24-bit colour). The renderer's own are
+# cyan 38;2;22;129;145 and green 38;2;0;140;47; a tool that maps them to its palette
+# shows another code, and `none` is the default foreground.
+colours() {
+  $TM capture-pane -e -p -t "$1" | python3 -I -c '
+import re, sys
+mark = sys.argv[1]
+row = next((r for r in sys.stdin.read().split("\n") if mark in re.sub("\x1b\\[[0-9;:]*m", "", r)), "")
+fg, seen = "none", {}
+for m in re.finditer("\x1b\\[([0-9;:]*)m|(.)", row):
+    if m.group(2) is None:
+        codes = m.group(1).replace(":", ";")
+        if codes in ("", "0") or re.search("(^|;)(0|39)$", codes):
+            fg = "none"
+        got = re.search("(38;[25];[0-9;]+|(?<![0-9;])(3[0-7]|9[0-7]))(?=;|$)", codes)
+        if got:
+            fg = got.group(1).rstrip(";")
+    else:
+        seen.setdefault(m.group(2), fg)
+print("name %s, fill %s" % (seen.get("\u2699", "not drawn"), seen.get("\u2588", "not drawn")))
+' "$MARK"
+}
 
 # The workspace: an empty repo, or with --built a two-task plan, one done, and a run.
 WS="$SCR/ws"
 git init -q --template= -b run "$WS" || die "git init failed"
 if [ "$BUILT" = 1 ]; then
   mkdir -p "$WS/docs/plans"
-  cat > "$WS/docs/plans/2026-12-11-bar-plan.md" <<'EOF'
-# Project Plan: Bar probe
+  cat > "$WS/docs/plans/2026-12-11-bar-master-plan.md" <<'EOF'
+# Master Plan: Bar probe
+
+## Sub-plans
+
+### Sub-plan 1: First
+- **Plan:** [2026-12-11-bar-sub-01-first-plan.md](2026-12-11-bar-sub-01-first-plan.md)
+- **Status:** [ ]
+- **Depends on:** none
+- **Gate:** `true`
+EOF
+  cat > "$WS/docs/plans/2026-12-11-bar-sub-01-first-plan.md" <<'EOF'
+# Project Plan: Bar probe, first part
+
+Master: [2026-12-11-bar-master-plan.md](2026-12-11-bar-master-plan.md)
 
 ## Stage 1: Probe
 
@@ -155,7 +225,7 @@ EOF
   git -C "$WS" add -A && git -C "$WS" -c user.name=probe -c user.email=probe@invalid \
     -c core.hooksPath=/dev/null commit -q -m probe || die "scratch commit failed"
   PS="$REPO/plugins/claude/planning/skills/executing-plans/scripts/plan-state.py"
-  echo '{"plan": "docs/plans/2026-12-11-bar-plan.md", "source": "statusline probe", "scope": "plan"}' \
+  echo '{"plan": "docs/plans/2026-12-11-bar-sub-01-first-plan.md", "source": "statusline probe", "scope": "plan"}' \
     | python3 "$PS" init --repo "$WS" --expected-revision 0 --operation-id probe-1 >/dev/null \
     && echo '{"phase": "task", "stage": 1, "task": "1.2", "task_desc": "Second"}' \
     | python3 "$PS" transition --repo "$WS" --expected-revision 1 --operation-id probe-2 >/dev/null \
@@ -201,7 +271,7 @@ for p in json.load(sys.stdin):
   $TM send-keys -t grok -l 'Reply with the single word ok.'; sleep 0.5; $TM send-keys -t grok Enter
   if wait_for grok "$MARK" 60; then
     show grok 8
-    [ "$BUILT" = 1 ] && VERDICTS+=("grok: bar shown") || VERDICTS+=("grok: draws")
+    [ "$BUILT" = 1 ] && VERDICTS+=("grok: $(layout grok "$1"); $(colours grok)") || VERDICTS+=("grok: draws")
   else
     show grok 20
     VERDICTS+=("grok: $1 — '$MARK' not on screen within 60 s of the session opening")
@@ -285,7 +355,7 @@ PY
   fi
   if wait_for codex "$MARK" 60; then
     show codex 6
-    [ "$BUILT" = 1 ] && VERDICTS+=("codex: bar shown") || VERDICTS+=("codex: draws")
+    [ "$BUILT" = 1 ] && VERDICTS+=("codex: $(layout codex "$1"); $(colours codex)") || VERDICTS+=("codex: draws")
   else
     show codex 20
     VERDICTS+=("codex: $1 — '$MARK' not in the footer within 60 s, provider $server/$tool selected in config")
@@ -399,36 +469,32 @@ oc_built_verdict() {
   fi
   sleep 3
   show oc 45
-  VERDICTS+=("opencode: $($TM capture-pane -p -t oc | python3 -I -c '
+  local where
+  where=$($TM capture-pane -p -t oc | python3 -I -c '
 import sys
-mark, no = sys.argv[1], sys.argv[2]
+mark = sys.argv[1]
 rows = sys.stdin.read().split("\n")
 at = [i for i, r in enumerate(rows) if mark in r]
 ends = [i for i, r in enumerate(rows) if r.strip().startswith("\u2579")]
 if not at or not ends:
-    sys.exit(print(f"{no} — " + ("the bar" if not at else "the prompt box") + " is gone from the pane"))
+    sys.exit(print(("the bar" if not at else "the prompt box") + " is gone from the pane"))
 i, end = at[0], ends[-1]
 top = end
 while top > 0 and rows[top - 1].strip().startswith("\u2503"):
     top -= 1
 loc = (rows[end + 1].split() or [""])[0] if end + 1 < len(rows) else ""
-row = rows[i]
-box = len(rows[end].strip())
 if i >= top:
-    print(f"{no} — the bar is in the prompt box or the row under it (line {i}; the box starts at line {top})")
+    print(f"the bar is in the prompt box or the row under it (line {i}; the box starts at line {top})")
 elif any(r.strip() for r in rows[i + 1:top]):
-    print(f"{no} — the bar is not the line directly above the prompt box (line {i}; the box starts at line {top})")
-elif abs(len(row.strip()) - box) > 2:
-    print(f"{no} — the bar line is {len(row.strip())} cells, the prompt box {box}")
-elif loc and loc in row:
-    print(f"{no} — the bar shares its line with the location {loc}")
-elif "\u2590" not in row or "\u258c" not in row:
-    print(f"{no} — the line holding {mark} has no bar")
-else:
-    s = row.index("\u2590"); n = row.index("\u258c", s) - s - 1
-    print(f"bar shown, own line above the prompt, {n} cells" if n > 20
-          else f"{no} — own line above the prompt, but the bar is only {n} cells")
-' "$MARK" "$no")")
+    print(f"the bar is not the line directly above the prompt box (line {i}; the box starts at line {top})")
+elif loc and loc in rows[i]:
+    print(f"the bar shares its line with the location {loc}")
+' "$MARK")
+  if [ -n "$where" ]; then
+    VERDICTS+=("opencode: $no — $where")
+  else
+    VERDICTS+=("opencode: $(layout oc "$no"), own lines above the prompt; $(colours oc)")
+  fi
 }
 
 if [ "$BUILT" = 1 ]; then NO="bar not shown"; else NO="does not draw"; fi

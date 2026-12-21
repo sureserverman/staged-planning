@@ -1,6 +1,6 @@
 name = "planning:architecture-researcher"
 description = "Use to research ONE candidate architecture — a pattern plus concrete module layout — returning cited findings (evidence, directory tree, boundaries, risks). Triggers include \"research this architecture option\", \"evidence this candidate architecture\", \"validate this project layout\"."
-model = "gpt-5.6-terra"
+model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 
 developer_instructions = '''

@@ -1,6 +1,6 @@
 name = "planning:goal-evaluator"
 description = "Grades a stage gate or a plan's close-out against the plan goal, the stage goal and the gate's criteria, from the artifacts alone, by severity."
-model = "gpt-5.6-terra"
+model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 
 developer_instructions = '''

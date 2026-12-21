@@ -18,6 +18,14 @@ install_shape:
     mcp_json: '{"command": "python3", "cwd": ".", "args": ["-u", "./scripts/<file>.py"]}'
     # The snapshot carries app.cli_version and thread.workspace.cwd.
     measured_cli_version: 0.177.1
+    # The tree a row uses, read from the reference the 0.178.0 and 0.179.0 binaries carry
+    # (create-statusline, UiTree): a text colour may be `#RRGGBB`, and
+    # text.preserveWhitespace keeps repeated spaces across styled children (maxLines on
+    # the same element overrides it, so a row sets no clamp). Measured 2026-12-21 on
+    # 0.179.0 (statusline-surfaces-probe.sh --built): a master and its sub-plan drew as the
+    # status line's two rows, bars on one column; in tmux the colours reached the pane as
+    # 256-colour codes (38;5;30, 38;5;28), as Grok's did.
+    row_tree_min_cli_version: 0.178.0
     # MCP servers run in an app-server daemon that outlives the TUI; a changed .mcp.json
     # takes effect after `codex app-server daemon stop`.
     daemon_restart_needed: true
@@ -123,7 +131,7 @@ features:
     status: native
   - id: statusline
     status: equivalent
-    note: 'experimental: the plugin''s MCP server scripts/statusline-provider.py draws the bar in Codex''s footer once the user runs `codex features enable tui_extensions_statusline` ("Custom status line") and picks the provider Plan progress in /statusline; the footer keeps the user''s status-line items above the bar, all but task-progress; it needs codex-cli 0.177.1 or later'
+    note: 'experimental: the plugin''s MCP server scripts/statusline-provider.py draws the bar in Codex''s footer once the user runs `codex features enable tui_extensions_statusline` ("Custom status line") and picks the provider Plan progress in /statusline; the footer keeps the user''s status-line items above the bar, all but task-progress; each plan row is the status line''s own text and colours (the tree glyph under a master, the names on one column, the 20-cell bar), kept by text.preserveWhitespace and `#RRGGBB` colours; it needs codex-cli 0.178.0 or later'
   - id: band-pane-mod
     status: absent
     note: 'no band or plan pane: they are a Claude Code mod, and Codex has no such surface'

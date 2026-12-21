@@ -1,6 +1,6 @@
 name = "planning:design-handoff-reproducer"
 description = "Use to reproduce ONE slice of a Claude Design handoff pack (component/screen plus tokens and assets) precisely, self-checked against the fidelity rubric. Triggers include \"reproduce this design slice\", \"implement this component to spec\", \"build this screen to match the handoff\"."
-model = "gpt-5.6-terra"
+model = "gpt-6.1-terra"
 model_reasoning_effort = "medium"
 
 developer_instructions = '''

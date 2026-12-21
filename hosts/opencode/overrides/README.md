@@ -119,7 +119,7 @@ record landed where the records home says, and treat a missing one as a failed r
 
 ## What differs from the Claude Code build
 
-The progress bar draws under the prompt from the package's `plugins` entry. There is no band or plan pane. Continuing a run at
+The progress bar draws above the prompt from the package's `plugins` entry, the same rows as in Claude Code's status line. There is no band or plan pane. Continuing a run at
 the end of a turn is opt-in (`OPENCODE_PLAN_CONTINUE=1`) and runs on OpenCode's idle hook. A design handoff is read from a local export only: OpenCode has no design tool.
 A handoff works as on every host: the same tool writes the `RESUME HERE` block and tells a
 supervisor (`ready`), and a session started with `--adopt-handoff <id>` verifies and accepts

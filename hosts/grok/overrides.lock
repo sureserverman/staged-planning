@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: 0de338966acfd7f81e24f7263559efa8d45e60f87c7609c61b82240c9ba36183
+  base_sha256: 990882d6811d0c69576065d3688131644c320e3cf9150de983937e0822daa7d4
 agents/code-reviewer.md:
   base_sha256: 53f272065e491fa4bddf92a4e857a05608d92a4fb404593f4a2e43eeacf0f981
 hooks/dispatch-log.sh:
@@ -20,10 +20,10 @@ skills/executing-plans/scripts/context-usage.py:
   depends_on:
     skills/executing-plans/scripts/handoff-envelope.py: 231da45308460284fbe4e7d96cffcaa696df9ea11e9e99fd89ca1d0fdeb625c0
     skills/executing-plans/scripts/handoff_destination.py: 506415cd813810d6dd701aba53c709e5d3197bebc1216c2d85c640f4ae00ccfd
-    skills/executing-plans/scripts/plan-progress.py: f7e0588eddd81a6486daae558de1c50822e5ddce44b7058bac775df13760fc7d
+    skills/executing-plans/scripts/plan-progress.py: 3d5ecc7483c7c47d0d09c244616fb1d34cda441a32d662602b5d6b2badde8ec6
 skills/executing-plans/scripts/statusline-chain.sh:
   base_sha256: 930df5bf1e77fdf09366ff3723369e7bfe6aad6980feff674cff2219ad4c1fd2
   host_fact: On Grok the context a session occupies reaches a script through a status-line command row's stdin (grok-probe.sh, grok 2.0.15), and Grok kills a row's run at 10 seconds (25-status-line.md), so the row hands that stdin to context-usage.py --write-statusline first and, where timeout or gtimeout exists, bounds each step under that limit.
   depends_on:
     skills/executing-plans/scripts/context-usage.py: bd09ef97dfbf71e9cfe3729531ceb644c58d9083e1e3dbd36048e59cd0ebf703
-    skills/executing-plans/scripts/plan-progress.py: f7e0588eddd81a6486daae558de1c50822e5ddce44b7058bac775df13760fc7d
+    skills/executing-plans/scripts/plan-progress.py: 3d5ecc7483c7c47d0d09c244616fb1d34cda441a32d662602b5d6b2badde8ec6

@@ -131,6 +131,7 @@ What `--json` adds for the band, beside each group's counts, markers and `tail`:
 |---|---|---|
 | `id` | each group | 8 hex of the sha1 of the plan's resolved path: the key into `details`, and the suffix of the plan's own pane, `planning-plan-<id>` |
 | `tail_spans` | each group | `tail` split at the line's own colour codes, `[{text, color, dim}]`: `color` a `#rrggbb` from a `38;2;r;g;b` code or null, `dim` from code `2`. Each text is plain (no control or hidden character), and the texts join to `tail` |
+| `line_spans` | each group | the group's whole text line split the same way, spaces kept: the tree glyph, the padded name, the bar, the counts and the tail, so the texts join to the line a status line shows. A front end that cannot print colour codes (OpenCode's slot, Codex's footer) draws these pieces as they are |
 | `gate_id` | each group | the run's last gate id (`gate.id` in the state), or null; it stays after the run leaves the gate, so `phase: "gate"` is what says the gate, and its `remediation_round`, are current. The pane draws a recorded round only then |
 | `recovered` | each group | true when the bar shows `⚠ recovered` (the run's `recovery.missing_history` is not empty); false otherwise, and on every group that is not the pinned run |
 | `palette` | the document | `{green, red, yellow, cyan, purple}` as `#rrggbb`, read from the colour constants the text uses |
@@ -139,6 +140,8 @@ What `--json` adds for the band, beside each group's counts, markers and `tail`:
 So the band draws each marker in the status line's own colour from `tail_spans` alone, and
 takes its bar fill and pinned name from `palette` (the other three colours are there for a
 front end that needs them), and a pane can show any plan in flight, not only the executing one.
+OpenCode and Codex draw `line_spans` and lay nothing out themselves, so their rows are the
+status line's rows.
 
 **The renderer is not the file's only automated reader.** `../../../hooks/plan-continue.sh`
 — the optional `Stop`-hook backstop, off unless the user sets `PLAN_CONTINUE=1` — reads

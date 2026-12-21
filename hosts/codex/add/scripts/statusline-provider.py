@@ -7,9 +7,10 @@ whose `statusline` entrypoint Codex reads with `resources/read`, sending the dis
 thread's snapshot. A provider replaces Codex's own status line, so the provider draws
 that line first: the items in the user's `tui.status_line`, which the snapshot lists in
 config.statusline_items, in the words and colours Codex uses (measured on codex-cli
-0.177.3). Below it come the plans in flight in the thread's folder, one row per plan:
-name, bar, counts, and the stage and task, from plan-progress.py, the renderer every
-host ships. An item the snapshot and git cannot supply is left out; task-progress is
+0.177.3). Below it come the plans in flight in the thread's folder, one row per plan,
+each the line Claude Code's status line shows (tree glyph, name column, bar, counts,
+stage and task, in the same colours), from plan-progress.py, the renderer every host
+ships. An item the snapshot and git cannot supply is left out; task-progress is
 one, since Codex does not send its task list. No items and no plan returns a null tree,
 which clears the footer.
 
@@ -25,6 +26,7 @@ against the plugin root (measured on codex-cli 0.177.1).
 """
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -34,8 +36,10 @@ ROOT = Path(__file__).resolve().parent.parent
 RENDERER = ROOT / "skills" / "executing-plans" / "scripts" / "plan-progress.py"
 URI = "ui://planning/plan-progress"
 STATE_KEY = "com.openai/codex-statusline-state"
-# The first Codex version this was measured on; an older or unnamed one gets a string.
-MIN_VERSION = (0, 177, 1)
+# The oldest Codex whose tree is known to take what a row uses (`#RRGGBB` colours and
+# text.preserveWhitespace, read from the 0.178.0 and 0.179.0 binaries' own reference);
+# an older or unnamed one gets a string.
+MIN_VERSION = (0, 178, 0)
 # plan-progress.py waits up to 3 s for a slow records home before drawing without it
 # (CHILD_DEADLINE_S); 4 s leaves it that and start-up, inside Codex's 5 s per read.
 RENDER_TIMEOUT = 4.0
@@ -47,6 +51,10 @@ MAX_ROWS = 20
 GIT_TIMEOUT = 1.0
 SEP = " · "
 BAR_WIDTH = 20
+# A piece's colour is the renderer's `#rrggbb` (a Color in Codex's tree) or nothing.
+HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+# The tree has no dim attribute: a dimmed piece takes the colour Codex gives metadata.
+DIM_COLOUR = "status-metadata"
 TOOL = {
     "name": "plan_progress",
     "title": "Plan progress",
@@ -219,23 +227,46 @@ def items_line(state, cwd):
     return {"type": "text", "children": children} if children else None
 
 
+def span_node(text, colour):
+    """One piece of a row: a bare string, or a text element when it has a colour."""
+    return {"type": "text", "props": {"color": colour}, "children": [text]} if colour else text
+
+
 def row(g):
-    done, total = g.get("done") or 0, g.get("total") or 0
-    filled = min(BAR_WIDTH, max(0, round(BAR_WIDTH * done / total))) if total else 0
-    pct = round(100 * done / total) if total else 0
-    children = [
-        {"type": "bold", "children": [str(g.get("name", "plan"))]},
-        # One item: in a row, separate elements are split by the gap.
-        {"type": "text", "children": [
-            {"type": "text", "props": {"color": "status-progress"}, "children": ["█" * filled]},
-            {"type": "text", "props": {"color": "status-metadata"}, "children": ["░" * (BAR_WIDTH - filled)]},
-        ]},
-        {"type": "text", "children": [f"{done}/{total} ({pct}%)"]},
-    ]
-    if g.get("tail"):
-        children.append({"type": "text", "props": {"color": "status-metadata"},
-                         "children": [str(g["tail"]).lstrip("· ").strip()]})
-    return {"type": "row", "props": {"gap": 1}, "children": children}
+    """One plan's row: the renderer's own text line, piece for piece.
+
+    `line_spans` is the status line Claude Code shows, split at its colour codes: the
+    tree glyph under a master, the name padded to the shared column, the 20-cell bar,
+    the counts, the stage and task. Each piece keeps the renderer's `#rrggbb`; a dimmed
+    piece takes Codex's status-metadata colour, the tree has no dim. The pieces sit in
+    one text element with preserveWhitespace, which keeps the padding between the name
+    and the bar, so the bars of a master and its sub-plans start on one column.
+    """
+    children = []
+    spans = g.get("line_spans")
+    for s in spans if isinstance(spans, list) else []:
+        text = s.get("text") if isinstance(s, dict) else None
+        if not isinstance(text, str) or not text:
+            continue
+        colour = s.get("color")
+        if not (isinstance(colour, str) and HEX.match(colour)):
+            colour = DIM_COLOUR if s.get("dim") is True else None
+        children.append(span_node(text, colour))
+    if not children:
+        # A renderer from before line_spans: the same pieces, with no shared name column.
+        done, total = g.get("done") or 0, g.get("total") or 0
+        filled = min(BAR_WIDTH, max(0, round(BAR_WIDTH * done / total))) if total else 0
+        pct = done * 100 // total if total else 0
+        tail = str(g.get("tail") or "").strip()
+        children = [
+            "\u2699 %s " % g.get("name", "plan"),
+            span_node("\u2590", DIM_COLOUR),
+            span_node("\u2588" * filled, "status-progress"),
+            span_node("\u2591" * (BAR_WIDTH - filled) + "\u258c", DIM_COLOUR),
+            " %d/%d (%d%%)%s" % (done, total, pct, " " + tail if tail else ""),
+        ]
+        children = [c for c in children if not isinstance(c, dict) or c["children"][0]]
+    return {"type": "text", "props": {"preserveWhitespace": True}, "children": children}
 
 
 def render(state):

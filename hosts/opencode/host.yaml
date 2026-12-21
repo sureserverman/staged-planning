@@ -51,7 +51,10 @@ install_shape:
     # order of preference. It exists in a session only, so the home screen shows no bar.
     # Measured 2026-12-20 on 2.6.4 (statusline-surfaces-probe.sh --built, a 170x45 pane,
     # one short prompt): the line sits directly above the prompt's box and is as wide as
-    # it, 124 cells, the bar 74 of them.
+    # it, 124 cells. Measured 2026-12-21 on 2.6.4 (the same probe, a master and its
+    # sub-plan): the two rows read as the status line's text, the sub-plan under `└─`,
+    # both bars 20 cells on one column, and a <span style={{fg: "#rrggbb"}}> inside <text>
+    # reached the pane as that 24-bit colour (name 38;2;22;129;145, fill 38;2;0;140;47).
     slots_on_screen: [session.composer.top, sidebar.content]
     slot: session.composer.top
     # A setInterval updating a Solid signal redrew the slot each second.
@@ -187,7 +190,7 @@ features:
     note: 'the state file is written as on every host, and the build ships core''s plan-progress.py with its budget, stage-order and dispatch checks'
   - id: statusline
     status: equivalent
-    note: 'the package''s TUI part (src/tui.tsx, export ./tui) draws the bar on its own full-width line directly above the prompt (the session.composer.top slot, so in a session only, not on the home screen), the bar stretched to the line''s width and refreshed every 2 seconds, from the package''s one opencode.json plugins entry; it needs no dependencies, as OpenCode 2.5.1 and 2.6.4 serve @opencode/plugin/tui and solid-js themselves. statusline-install.py and statusline-chain.sh do not ship'
+    note: 'the package''s TUI part (src/tui.tsx, export ./tui) draws the bar on its own lines directly above the prompt (the session.composer.top slot, so in a session only, not on the home screen), each row the status line''s own text and colours (the tree glyph under a master, the names on one column, the 20-cell bar; a row longer than the slot is cut with …), refreshed every 2 seconds, from the package''s one opencode.json plugins entry; it needs no dependencies, as OpenCode 2.5.1 and 2.6.4 serve @opencode/plugin/tui and solid-js themselves. statusline-install.py and statusline-chain.sh do not ship'
   - id: band-pane-mod
     status: absent
     note: 'no band or plan pane: they are a Claude Code mod, and OpenCode has no mod API'

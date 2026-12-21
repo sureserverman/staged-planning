@@ -1,8 +1,9 @@
 # Progress state file
 
 `<repo-root>/.claude/plan-progress.json` is the run's execution state. On OpenCode the
-package's TUI part draws it on its own line directly above the prompt, in the
-`session.composer.top` slot, as wide as the session, every 2 seconds. That slot exists in a
+package's TUI part draws it on its own lines directly above the prompt, in the
+`session.composer.top` slot, every 2 seconds, each row as Claude Code's status line shows
+it (the tree glyph under a master, the 20-cell bar, the same colours). That slot exists in a
 session only, so the home screen shows no bar: `src/tui.tsx`, exported as `./tui`, through
 the same `plan-progress.py` renderer every host ships, so a run started in any agent shows
 here. It shows once the package is

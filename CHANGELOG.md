@@ -1,5 +1,28 @@
 # Changelog
 
+## 5.3.0 — 2026-12-21
+
+- **The progress bar looks the same on every host.** OpenCode and Codex each drew their
+  own version of it. They now draw the rows Claude Code's status line shows: a sub-plan
+  sits under its master with a tree glyph, the names share one column, every bar is 20
+  cells, and the colours are the same. Grok already drew these rows.
+  - OpenCode: the bar no longer stretches to the width of the screen. A row longer than
+    the screen is cut and ends with `…`.
+  - Codex: the bar now needs codex-cli 0.178.0 or later (it was 0.177.1). An older Codex
+    shows one line saying so.
+  - `plan-progress.py --json` gives each plan's whole line as `line_spans`, for a front
+    end that cannot print colour codes.
+- **OpenCode 2.6.4: the context check works again.** `context-usage.py` looked for
+  OpenCode's model list under the name 2.5.1 used. OpenCode 2.6.4 stores it under a new
+  name, so every check answered `unknown` and no run ever handed off, however full its
+  context was. The check now reads the list under any version's name, newest first.
+- **Codex: the review roles move to `gpt-6.1-terra`.** Codex retires `gpt-5.6-terra` on
+  2026-12-23, and every `planning:` role named it. The role files now name
+  `gpt-6.1-terra`, at medium effort as before. `install-agents.py` never replaces a role
+  that is already installed, so after updating, delete `planning-*.toml` in
+  `$CODEX_HOME/agents` (`~/.codex/agents` when unset) and run
+  `install-agents.py --install` again.
+
 ## 5.2.2 — 2026-12-21
 
 - **A sub-plan running in another repo keeps its master on the progress bar.** The bar
