@@ -188,6 +188,32 @@ class Pinning(unittest.TestCase):
     def names(self, doc):
         return sorted(g['name'] for g in doc['groups'])
 
+    # --- a sub-plan run in another repo keeps its master ------------------------------
+
+    def master_and_sub(self, completed=False):
+        master = self.home / 'plans' / '2026-12-20-topic-master-plan.md'
+        master.write_text('# Master Plan: fixture\n\n### Sub-plan 1: first\n'
+                          '- **Plan:** [sub 1](2026-12-20-topic-sub-01-first-plan.md)\n'
+                          '- **Status:** [ ]\n'
+                          + ('\n**Completed:** 2026-12-20 — fixture\n' if completed else ''))
+        sub = self.home / 'plans' / '2026-12-20-topic-sub-01-first-plan.md'
+        sub.write_text('Master: [master](2026-12-20-topic-master-plan.md)\n\n'
+                       + plan_text('x  '))
+        other = self.tmp / 'other-repo'
+        other.mkdir()
+        self.git(other, 'init', '-q', '--template=')
+        self.legacy_state(other, sub)
+        return other
+
+    def test_sub_plan_run_in_another_repo_shows_its_master(self):
+        doc = self.model(cwd=self.master_and_sub())
+        rows = [(g['role'], g.get('depth', 0), g['done'], g['total']) for g in doc['groups']]
+        self.assertEqual(rows, [('master', 0, 0, 1), ('pinned', 1, 1, 3)])
+
+    def test_closed_out_master_in_another_repo_is_not_drawn(self):
+        doc = self.model(cwd=self.master_and_sub(completed=True))
+        self.assertEqual([g['role'] for g in doc['groups']], ['pinned'])
+
     def test_fresh_run_in_linked_worktree_is_pinned_from_main(self):
         # Nothing ticked: the run's task 1.1 is open, so the label is the run's own
         # (a ticked one would be relabelled with the plan's next open task).

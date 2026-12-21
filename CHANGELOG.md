@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.2.2 — 2026-12-21
+
+- **A sub-plan running in another repo keeps its master on the progress bar.** The bar
+  looked for plans only in the current repo's records home. A master plan kept in another
+  repo's records home was never found, so its sub-plan was drawn alone. The bar now also
+  follows the sub-plan's `Master:` link and draws that master above it, unless the master
+  is completed or abandoned. This applies on every host.
+
 ## 5.2.1 — 2026-12-20
 
 - **`migrating-plans`: a run you cancelled no longer blocks a migration.** `inspect --repo`

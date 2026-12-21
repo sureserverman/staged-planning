@@ -2015,6 +2015,19 @@ def build_model(cwd, with_detail=False):
             _same_file(p, pinned) for p in chosen):
         chosen.insert(0, pinned)
 
+    # A sub-plan can run in another repo while its master stays in the first repo's
+    # records home, which discovery here never scans. Its `Master:` backlink still
+    # names it, so an open master is drawn above it from there.
+    try:
+        if pinned is not None and any(_same_file(p, pinned) for p in chosen):
+            master = master_of(_plan_text(pinned), pinned)
+            if (master is not None and _is_file(master)
+                    and not any(_same_file(p, master) for p in chosen)
+                    and plan_is_eligible(_plan_text(master), master)):
+                chosen.append(master)
+    except Exception:
+        pass    # the master row is extra; it never costs the pinned bar
+
     # BAD_PATH above fixes the root cause; this bounds the blast radius of the
     # NEXT one. group_plans() is the only step between having the plans and
     # printing them, so anything it raises costs every bar at once — including
