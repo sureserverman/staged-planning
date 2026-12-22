@@ -19,6 +19,7 @@ reads or writes the real home: HOME, XDG_CACHE_HOME and the config are scratch o
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -161,7 +162,8 @@ try:
     git("-C", moved, "worktree", "add", "-q", "-b", "left", os.path.join(tmp, "left"))
     os.rename(moved, moved + "-away")
     g = lines(os.path.join(tmp, "left"))[0]
-    check(g.startswith("git folder: not checked") and "moved" in g, f"a worktree whose main repo moved is not called no repo ({g})")
+    # git's own words follow: 2.43 names the main repo that is gone, a later one this worktree.
+    check(g.startswith("git folder: not checked") and re.search(r"/(moved|left)/\.git", g), f"a worktree whose main repo moved is not called no repo ({g})")
     os.makedirs(os.path.join(tmp, "free"))
     g = lines(os.path.join(tmp, "free"), GIT_DIR=os.path.join(moved + "-away", ".git"))[0]
     check(g.startswith("git folder: none"), f"GIT_DIR in the environment does not name another repo ({g})")
