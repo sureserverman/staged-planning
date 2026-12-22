@@ -16,6 +16,10 @@ makes a throwaway repo with a legacy plan state file, and reads what the hook pr
     loop guard  after CODEX_PLAN_CONTINUE_MAX continuations at one key it lets the turn
                 end, naming the Codex switches
     fails open  a payload that is not JSON, or a missing classifier module, ends the turn
+  run-card.sh (SessionStart, matcher `compact`), by the command hooks.json gives Codex
+    card        with a run in flight in the payload's folder it prints the run card; with
+                none, or a payload that is not JSON, it prints nothing; it always exits 0
+    whose run   the rollout's plan-state.py receipts name the run, in Codex's escaped rows
   dispatch-log.sh (SubagentStart/SubagentStop)
     logs        a start from a subdirectory at the repo root, with role and id, a stop as
                 a stop, and a payload over 128 KiB whole
@@ -140,6 +144,46 @@ try:
 
     rev = owned("init", {"plan": "fixture-plan.md", "scope": "fixture",
                          "source": "owner: execute the fixture plan"}, 0, "op-1")
+    with open(os.path.join(hooks, "hooks.json")) as fh:
+        wired = json.load(fh)["hooks"]
+    entries = [m for m in wired.get("SessionStart") or [] if "run-card.sh" in json.dumps(m)]
+    check(len(entries) == 1 and entries[0].get("matcher") == "compact" and len(entries[0]["hooks"]) == 1
+          and "PostCompact" not in wired,
+          f"the run card has one SessionStart entry, for `compact` ({entries or sorted(wired)})")
+    command = entries[0]["hooks"][0]["command"] if entries else "true"
+
+    def card(cwd, transcript=None, raw=None):
+        payload = {"hook_event_name": "SessionStart", "source": "compact", "session_id": "s1",
+                   "model": "gpt-9-sol", "cwd": cwd, "transcript_path": transcript}
+        r = subprocess.run(["bash", "-c", command], input=raw or json.dumps(payload), capture_output=True,
+                           text=True, cwd=tmp, env=dict(os.environ, PLUGIN_ROOT=out))
+        return r.returncode, r.stdout
+    rc, o = card(v2)
+    check(rc == 0 and "fixture-plan.md" in o and "plan-state.py" in o, f"a compaction in a run brings its card ({rc} {o[:200]!r})")
+    empty = os.path.join(tmp, "no-run")
+    subprocess.run(["git", "init", "-q", "--template=", empty], check=True)
+    check(card(empty) == (0, "") and card(v2, raw="{not json") == (0, ""),
+          "with no run, or a payload that is not JSON, it prints nothing and exits 0")
+
+    # Two runs in two worktrees: the session's rollout says which one it drives.
+    pair = {}
+    for name in ("one", "two"):
+        path = pair[name] = os.path.join(tmp, "card-" + name)
+        subprocess.run(["git", "-C", v2, "worktree", "add", "-q", "-b", "card-" + name, path], check=True)
+        r = subprocess.run([sys.executable, ps, "init", "--repo", path, "--expected-revision", "0",
+                            "--operation-id", "op-" + name], capture_output=True, text=True,
+                           input=json.dumps({"plan": f"plan-{name}.md", "scope": "fixture", "source": "owner: run it"}))
+        pair[name + "-receipt"] = r.stdout
+    rollout = os.path.join(tmp, "rollout-card.jsonl")
+    with open(rollout, "w") as fh:
+        fh.write(json.dumps({"timestamp": "2026-01-01T00:00:00Z", "type": "session_meta", "payload": {}}) + "\n")
+        for name in ("one", "two"):
+            text = json.dumps({"exit_code": 0, "output": pair[name + "-receipt"]})
+            fh.write(json.dumps({"type": "response_item", "payload": {
+                "type": "custom_tool_call_output", "call_id": name, "output": text}}) + "\n")
+    rc, o = card(pair["one"], rollout)
+    check(rc == 0 and "plan-two.md" in o and "plan-one.md" not in o,
+          f"the card is of the run the session wrote last, not of the folder's ({o[:200]!r})")
     repo_saved, repo = repo, v2
     rc, d = stop("Report.\n\nACTION NEEDED: pick option 1 or 2.", session="v2a")
     check(d.get("decision") == "block", "owned run: ACTION NEEDED alone continues")
@@ -152,9 +196,9 @@ try:
 
     log = os.path.join(repo, ".claude", "dispatch-log.jsonl")
 
-    def subagent(event, cwd):
-        payload = {"hook_event_name": event, "cwd": cwd, "session_id": "s1",
-                   "agent_type": "planning:code-reviewer", "agent_id": "ag-1"}
+    def subagent(event, cwd, transcript=None, session="s1", agent="ag-1"):
+        payload = {"hook_event_name": event, "cwd": cwd, "session_id": session, "transcript_path": transcript,
+                   "agent_type": "planning:code-reviewer", "agent_id": agent}
         return subprocess.run(["bash", os.path.join(hooks, "dispatch-log.sh")],
                               input=json.dumps(payload), capture_output=True, text=True)
 
@@ -188,6 +232,30 @@ try:
     subagent("SubagentStop", repo)
     with open(os.path.join(real, ".claude", "dispatch-log.jsonl")) as fh:
         check(len(fh.readlines()) == 2, "nothing is written through a symlinked .claude")
+
+    # A session in one run's folder that drives the run of another worktree.
+    # Codex 0.179.0 names the child's rollout at the start and the parent's at the stop; both
+    # payloads carry the parent's thread id as `session_id`. A clean child holds no receipt.
+    logs = {n: os.path.join(pair[n], ".claude", "dispatch-log.jsonl") for n in ("one", "two")}
+    lines = lambda n: [json.loads(x) for x in open(logs[n])] if os.path.exists(logs[n]) else []
+    parent, kid = "01a24cd4-5a26-7932-99d5-8df47756cc6e", "01a24ce6-5c6f-77f3-b87d-64c5b8ef483b"
+    day, later = (os.path.join(tmp, "codex-home", "sessions", "2026", "12", d) for d in ("21", "22"))
+    os.makedirs(day); os.makedirs(later)
+    parent_file = os.path.join(day, f"rollout-2026-12-21T23-50-00-{parent}.jsonl")
+    shutil.copy(rollout, parent_file)
+    kid_file = os.path.join(later, f"rollout-2026-12-22T00-01-00-{kid}.jsonl")
+    with open(kid_file, "w") as fh:
+        fh.write(json.dumps({"type": "session_meta", "payload": {"id": kid, "session_id": parent}}) + "\n")
+    subagent("SubagentStart", pair["one"], kid_file, parent, kid)
+    subagent("SubagentStop", pair["one"], parent_file, parent, kid)
+    check([x["event"] for x in lines("two")] == ["start", "stop"] and not lines("one"),
+          f"a subagent's start and stop are both logged to the run its session drives ({lines('one')}, {lines('two')})")
+    subagent("SubagentStart", pair["one"], os.path.join(tmp, "no-such-rollout"), agent="ag-2")
+    check([x["agent_id"] for x in lines("one")] == ["ag-2"] and len(lines("two")) == 2,
+          "with no rollout to read it goes to the folder's run")
+    subagent("SubagentStop", pair["one"], parent_file, parent, "ag-2")
+    check([x["event"] for x in lines("one")] == ["start", "stop"] and len(lines("two")) == 2,
+          "a stop goes to the log that holds the agent's start")
 
     # A run held in a sibling linked worktree.
     main = os.path.join(tmp, "wt-main")

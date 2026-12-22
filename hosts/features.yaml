@@ -29,5 +29,7 @@ features:
     what: reading a design handoff from the host's design tool, not only a local pack
   - id: context-usage
     what: a measured context-usage reading decides when a run hands off
+  - id: run-card
+    what: after a compaction the run gets its place and its calls back
   - id: commands
     what: slash commands the plugin ships (statusline install)

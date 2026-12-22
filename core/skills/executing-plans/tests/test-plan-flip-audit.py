@@ -3650,6 +3650,74 @@ else:
     bad("the default range's boundary is the plan's own green commit (red if another "
         "sub-plan's green bounds it)", f"sub-03 -> {_s3}, sub-04 -> {_s4} ({_w4})")
 
+# `plan-state.py init` takes the baseline itself, so nobody has to remember --snapshot.
+def start(repo, named, op="init", revision=0, **payload):
+    """(exit code, receipt) of one plan-state.py call."""
+    payload = payload or {"plan": str(named), "source": "owner: execute the plan", "scope": "plan"}
+    p = subprocess.run([sys.executable, str(Path(SCRIPT).with_name("plan-state.py")), op, "--repo", str(repo),
+                        "--expected-revision", str(revision), "--operation-id", f"{op}-{revision}-{payload.get('source')}"],
+                       input=json.dumps(payload), capture_output=True, text=True, timeout=60)
+    return p.returncode, json.loads(p.stdout)
+
+def said(label, cond, detail):
+    ok(label) if cond else bad(label, str(detail)[:500])
+
+plans_dir, proj, env, plan = baseline_world("init-bl")
+(proj / "README").write_text("x\n"); commit(proj, env, "chore: initial commit")
+taken = lambda: sorted((proj / ".claude/plan-baseline").glob("*.json"))
+rc, first = start(proj, plan)
+said("init takes the baseline of a plan outside git, and says where",
+     rc == 0 and len(taken()) == 1 and first["baseline"] == f"baseline written {taken()[0]}", (first, taken()))
+said("a retried init returns the same receipt", start(proj, plan) == (0, first), first)
+(proj / "a.kt").write_text("x\n"); commit(proj, env, "Stage 1 Task 1.1: scaffold")
+plan.write_text(plan.read_text().replace("**Status:** [ ]", "**Status:** [x]", 1))
+r = run(str(plan), "--repo", str(proj))
+r2, doc = run_json(str(plan), "--repo", str(proj))
+said("findings 1, 3, 5 and 11 then run (red if the baseline lies elsewhere)",
+     {1, 3, 5, 11} <= set(doc["checks_run"]) and not {1, 3, 5, 11} & {c["finding"] for c in doc["checks_not_run"]}
+     and "no baseline" not in r.stdout + r.stderr, (doc.get("checks_run"), doc.get("checks_not_run")))
+before = taken()[0].read_bytes()
+start(proj, plan, "finish", 1, evidence="Completed")
+rc, again = start(proj, plan, source="owner: again", scope="plan", plan=str(plan))
+said("a second init after finish keeps the first baseline",
+     rc == 0 and "kept" in again.get("baseline", "") and [p.read_bytes() for p in taken()] == [before], again)
+
+proj, env = newrepo("init-tracked")
+(proj / "plan.md").write_text("# Plan\n"); commit(proj, env, "docs: the plan")
+rc, got = start(proj, Path("plan.md"))
+said("a plan git tracks gets no baseline and no note",
+     rc == 0 and "baseline" not in got and not (proj / ".claude/plan-baseline").exists(), got)
+
+plans_dir, proj, env, plan = baseline_world("init-refused")
+(proj / ".claude").mkdir()
+(proj / ".claude/plan-baseline").write_text("a file in the way")
+rc, got = start(proj, plan)
+said("a baseline that cannot be written is a note, not a refusal",
+     rc == 0 and got["status"] == "ok" and got["baseline"].startswith("no audit baseline: "), got)
+rc, got = start(newrepo("init-noplan")[0], Path("absent.md"))
+said("a plan file that is not there is a note too", rc == 0 and "no plan file" in got["baseline"], got)
+proj, _env = newrepo("init-bad")
+rc, got = start(proj, plan, plan=str(plan), source="", scope="plan")
+said("a refused init takes no baseline", rc == 3 and not (proj / ".claude/plan-baseline").exists(), got)
+
+plans_dir, proj, env, plan = baseline_world("init-private")
+start(proj, plan)
+status = subprocess.run(["git", "-C", str(proj), "status", "--porcelain", "-uall"], capture_output=True, text=True).stdout
+said("git never offers to commit the plan's copy", taken() and "plan-baseline" not in status, status)
+plans_dir, proj, env, plan = baseline_world("init-link")
+away = newdir("init-link-away")
+(proj / ".claude").mkdir()
+(proj / ".claude/plan-baseline").symlink_to(away)
+rc, got = start(proj, plan)
+said("a linked baseline folder is not written through",
+     rc == 0 and got["baseline"].startswith("no audit baseline: ") and not list(away.iterdir()), got)
+proj, env = newrepo("init-linked-plan")
+outside = newdir("init-linked-plan-home") / "plan.md"
+outside.write_text("# Plan\n")
+(proj / "plan.md").symlink_to(outside); commit(proj, env, "docs: a link to the plan")
+rc, got = start(proj, Path("plan.md"))
+said("a tracked link to a plan outside git still gets its baseline", rc == 0 and len(taken()) == 1, got)
+
 print()
 print(f"passed {passed}, failed {failed}")
 sys.exit(1 if failed else 0)

@@ -385,13 +385,26 @@ out="$(payload 'git commit -m x' "$REPO" | PATH="$NOPY" bash "$HOOK" 2>&1)"; rc=
 if [ $rc -eq 0 ] && [ -z "$out" ]; then ok "no python3: no output, exit 0"
 else bad "a missing python3 must fail open (rc=$rc)" "$out"; fi
 # Catches: an uncaught exception in the check's own code failing the hook. The git on PATH
-# vanishes after its first use and PATH holds no other, so the next call raises.
+# empties itself at its first use and PATH holds no other, so the next call raises. Builtins
+# only, on one line: what `rm` names depends on the shell the suite was started from.
 FAKE="$T/fakegit"; mkdir -p "$FAKE"
 for b in python3 bash cat readlink dirname; do ln -s "$(command -v $b)" "$FAKE/$b"; done
-printf '#!/bin/sh\n%s -f "%s/git"\nexec %s "$@"\n' "$(command -v rm)" "$FAKE" "$(command -v git)" > "$FAKE/git"; chmod +x "$FAKE/git"
+printf '#!/bin/sh\n: > "%s/git"; exec "%s" "$@"\n' "$FAKE" "$(type -P git)" > "$FAKE/git"; chmod +x "$FAKE/git"
 payload 'git commit -m x' "$REPO" | PATH="$FAKE" bash "$HOOK" >"$T/x.out" 2>"$T/x.err"; rc=$?
 if [ $rc -eq 0 ] && [ ! -s "$T/x.out" ] && grep -q 'commit check:.*Error' "$T/x.err"; then ok "an internal error fails open, saying why on stderr"
 else bad "an uncaught error must fail open (rc=$rc)" "$(cat "$T/x.out" "$T/x.err")"; fi
+# The git emptied above fails the very first call: the check cannot tell which repo it is in.
+payload 'git commit -m x' "$REPO" | PATH="$FAKE" bash "$HOOK" >"$T/x.out" 2>"$T/x.err"; rc=$?
+if [ $rc -eq 0 ] && [ ! -s "$T/x.out" ] && grep -q 'commit check:.*Error' "$T/x.err"; then ok "a git that cannot start is said too"
+else bad "a git that cannot start must be said (rc=$rc)" "$(cat "$T/x.out" "$T/x.err")"; fi
+# Catches: a commit_check.py in the working folder run in the hook's place where neither
+# realpath nor readlink -f exists (an older macOS).
+OLD="$T/oldmac"; mkdir -p "$OLD/bin" "$OLD/cwd"
+for b in python3 bash cat dirname git; do ln -s "$(command -v $b)" "$OLD/bin/$b"; done
+echo 'print("planted")' > "$OLD/cwd/commit_check.py"
+out="$(cd "$OLD/cwd" && payload 'git status' "$REPO" | PATH="$OLD/bin" bash "$HOOK" 2>&1)"; rc=$?
+if [ $rc -eq 0 ] && [[ $out != *planted* ]]; then ok "no realpath or readlink -f: nothing in the working folder runs as the check"
+else bad "the hook must run its own commit_check.py (rc=$rc)" "$out"; fi
 # Catches: a payload the hook cannot read failing the command it follows.
 for p in 'not json git' '["git", 2]' '{"tool_input": "git"}' '{"tool_input": {"command": 7}, "cwd": "git"}' \
          '{"tool_input": {"command": "git commit"}, "cwd": 5}' \
@@ -1086,6 +1099,162 @@ out="$(run_hook "plan-state.py finish" "$REPO")"
 change; git -C "$REPO" commit -q -m "Stage 1 Task 1.1: after the run"; after="$(run_hook "git commit" "$REPO")"
 if told "$out" && [ -z "$after" ]; then ok "a run's last commit is judged when it finishes, and later commits are not"
 else bad "a finishing run must be judged once" "$out / $after"; fi
+echo
+echo "a thing is said once per run"
+once() { git -C "$REPO" commit -q --allow-empty -m "$1"; run_hook "git commit" "$REPO"; }
+REPO="$T/once"; mkrepo "$REPO"; rm "$REPO/.claude/plan-progress.json"
+v2_init "$REPO" "$PLAN"; run_hook "plan-state.py init" "$REPO" >/dev/null
+change; prove && git -C "$REPO" add proof; once "Stage 1 Task 1.1: proven" >/dev/null
+printf '\n# tidied after the proof\n' >> "$REPO/calc.py"; git -C "$REPO" commit -q -a -m "chore: tidy"
+# Catches: the same drift note given in full at every commit. Each commit names itself in the
+# note, so a memory of the raw text would never match.
+a1="$(once "Stage 1 green")"; a2="$(once "Stage 1 green")"; a3="$(once "Stage 1 green")"
+SAME='^commit check: same [0-9]+ note\(s\) as before \(.*…?\)$'
+if grep -q 'calc.py changed since' <<<"$a1" && ! grep -qE "$SAME" <<<"$a1"; then ok "the first drift note is given in full"
+else bad "the first drift note must be full" "$a1"; fi
+if [ "$(wc -l <<<"$a2")" = 1 ] && [ "$(wc -l <<<"$a3")" = 1 ] && grep -qE "$SAME" <<<"$a2" && grep -qE "$SAME" <<<"$a3" \
+        && grep -q 'proof drift' <<<"$a2"; then
+    ok "the second and third are one line, with its first words"
+else bad "a repeated note must be one line" "$a2 / $a3"; fi
+# Catches: a new finding folded into, or put after, what was said before.
+change; git -C "$REPO" commit -q -m "Stage 1 Task 1.2: unproven"; a4="$(once "Stage 1 green")"
+if grep -q 'NOT PROVEN' <<<"$(head -1 <<<"$a4")" && grep -q '  - [0-9a-f]* Task 1.2 claim 1: no record' <<<"$a4" \
+        && grep -q 'Fix this before any other work' <<<"$a4" && grep -qE "$SAME" <<<"$(tail -1 <<<"$a4")" \
+        && ! grep -q '  - .*proof drift' <<<"$a4"; then
+    ok "a new finding is given in full, first, and the rest in one line"
+else bad "a new NOT PROVEN finding must be full and first" "$a4"; fi
+# Catches: an open finding shortened once it was said. Whoever read it may be gone: a subagent
+# that has ended, a session that handed off or was compacted.
+a5="$(once "notes")"
+if grep -q 'NOT PROVEN' <<<"$(head -1 <<<"$a5")" && grep -q '  - [0-9a-f]* Task 1.2 claim 1: no record' <<<"$a5" \
+        && grep -q 'claim 2: no record' <<<"$a5" && grep -q 'Fix this before any other work' <<<"$a5"; then
+    ok "findings still open are all given in full again"
+else bad "an open finding must stay in full" "$a5"; fi
+# Catches: what a subagent was told counted as told to its caller, or to the next session.
+by() { git -C "$REPO" commit -q --allow-empty -m "Stage 1 green"   # $1 = session  $2 = agent id
+       python3 -c 'import json, sys
+p = {"hook_event_name": "PostToolUse", "tool_input": {"command": "git commit"}, "cwd": sys.argv[1], "session_id": sys.argv[2]}
+if sys.argv[3]: p["agent_id"] = sys.argv[3]
+print(json.dumps(p))' "$REPO" "$1" "$2" | bash "$HOOK" 2>/dev/null; }
+r1="$(by s1 agent-a)"; r2="$(by s1 '')"; r3="$(by s2 '')"; r4="$(by s1 '')"
+FULL='  - [0-9a-f]* Stage 1: proof drift'
+if grep -q "$FULL" <<<"$r1" && grep -q "$FULL" <<<"$r2" && grep -q "$FULL" <<<"$r3" \
+        && ! grep -q "$FULL" <<<"$r4" && grep -q 'note(s) as before' <<<"$r4"; then
+    ok "a subagent, its caller and the next session are each told a note in full once"
+else bad "each reader must be told in full once" "$r1 / $r2 / $r3 / $r4"; fi
+git -C "$REPO" reset -q --hard HEAD~4
+# Catches: a stray file under proof/ named in full at every commit.
+printf 'a note\n' > "$REPO/proof/$STEM/notes.txt"; git -C "$REPO" add proof; git -C "$REPO" commit -q -m "chore: a note"
+s1="$(once "Stage 1 green")"; s2="$(once "Stage 1 green")"
+if [ "$(grep -c '  - .*notes.txt: not a proof record' <<<"$s1")" = 1 ] && ! grep -q '  - .*notes.txt' <<<"$s2" \
+        && grep -q 'same 2 note(s) as before (.*notes.txt' <<<"$s2"; then   # it, and the drift
+    ok "a stray file under proof/ is named in full once"
+else bad "a stray-file note must be shortened when it comes again" "$s2"; fi
+git -C "$REPO" reset -q --hard HEAD~3
+# Catches: a proof added by a later commit lost again when the code moves on, while another
+# finding is still open.
+o1="$(git -C "$REPO" log --format=%h --abbrev=10 --grep 'Task 1.2: unproven' -1)"
+change; git -C "$REPO" commit -q -m "Stage 1 Task 1.1: again"; run_hook "git commit" "$REPO" >/dev/null
+o2="$(git -C "$REPO" rev-parse --short=10 HEAD)"
+prove && git -C "$REPO" add proof; p1="$(once "the proof, added later")"
+change; git -C "$REPO" commit -q -m "chore: calc moves on"; p2="$(run_hook "git commit" "$REPO")"
+if grep -q "$o1 Task 1.2 claim 1: no record" <<<"$p2" && ! grep -q "$o2 Task 1.1" <<<"$p1$p2"; then
+    ok "a proof added later still counts once the code has moved on"
+else bad "a task proven by a later commit must stay proven" "$p2"; fi
+# ... and one that never was valid where it was committed does not.
+git -C "$REPO" commit -q --allow-empty -m "Stage 1 Task 1.1: once more"; run_hook "git commit" "$REPO" >/dev/null
+o3="$(git -C "$REPO" rev-parse --short=10 HEAD)"; p3="$(once "nothing proven")"
+if grep -q "$o3 Task 1.1 claim 1: proven on a different tree" <<<"$p3"; then ok "an older record does not settle a newer commit"
+else bad "a stale record must stay a finding" "$p3"; fi
+git -C "$REPO" reset -q --hard HEAD~5
+# Catches: the memory kept per repo. Another run's reader has not seen any of it.
+git -C "$REPO" reset -q --hard HEAD~3
+printf '{"evidence": "fixture finished"}' | python3 "$PS" finish --repo "$REPO" --expected-revision 1 --operation-id op-2 >/dev/null
+printf '{"plan": "%s", "scope": "fixture", "source": "owner: run the fixture"}' "$PLAN" \
+    | python3 "$PS" init --repo "$REPO" --expected-revision 0 --operation-id op-3 >/dev/null || bad "fixture: the second run did not start"
+# The first look counts too: a commit made in the second the run starts is the run's to judge.
+b1="$(run_hook "plan-state.py init" "$REPO"; once "Stage 1 green")"
+if grep -q '  - .*calc.py changed since' <<<"$b1"; then ok "a second run in the same repo is told in full again"
+else bad "a new run must be told in full" "$b1"; fi
+# Catches: a memory that cannot be kept, or cannot be read, costing the note or the exit code.
+printf '{"run": "gone", "shown": []}' > "$REPO/.claude/commit-check-shown.json"; chmod a-w "$REPO/.claude"
+b2="$(once "Stage 1 green")"; b3="$(once "Stage 1 green")"; e3="$(cat "$T/hook.err")"
+chmod u+w "$REPO/.claude"
+if [ "$(id -u)" = 0 ]; then echo "  skip  an unwritable state folder (running as root)"
+elif grep -q '  - .*calc.py changed since' <<<"$b2" && grep -q '  - .*calc.py changed since' <<<"$b3" && [ -z "$e3" ]; then
+    ok "with an unwritable state folder every note is full, and nothing fails"
+else bad "an unwritable state folder must fall back to the full note" "$b3 / $e3"; fi
+n_ok=0
+run_id="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["run_id"])' "$REPO/.claude/plan-progress.json")"
+for junk in '{not json' '[]' "{\"run\": \"$run_id\", \"shown\": 3}" FIFO; do
+    rm -f "$REPO/.claude/commit-check-shown.json"
+    if [ "$junk" = FIFO ]; then mkfifo "$REPO/.claude/commit-check-shown.json"
+    else printf '%s' "$junk" > "$REPO/.claude/commit-check-shown.json"; fi
+    git -C "$REPO" commit -q --allow-empty -m "Stage 1 green"
+    c="$(python3 -c 'import json, sys
+print(json.dumps({"hook_event_name": "PostToolUse", "tool_input": {"command": "git commit"}, "cwd": sys.argv[1]}))' "$REPO" \
+        | timeout 20 bash "$HOOK" 2>&1)"; [ $? = 0 ] && grep -q ' Stage 1: proof drift' <<<"$c" && ! grep -q 'as before' <<<"$c" && n_ok=$((n_ok+1))
+done
+if [ $n_ok = 4 ]; then ok "a memory that is not JSON, not a map, mistyped or a FIFO counts as empty"
+else bad "an unreadable memory must count as empty ($n_ok of 4)" "$c"; fi
+# Catches: a note cut by the length limit remembered as shown.
+python3 - "$HERE/.." "$T" <<'PY' && ok "a note the length limit cut is given again" || bad "a cut note must not count as shown"
+import sys, pathlib
+sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
+import commit_check as cc
+d = pathlib.Path(sys.argv[2], "cut"); d.mkdir()
+def say(limit, kind="good", missing=()):
+    v = cc.Verdict(kind, missing, "", [("notes:", ["a note", "b " + "x" * 90, "\udcff odd"])], "p.md")
+    v.shown_in = (d, "r1"); return cc.told(v, "/r", "s1", limit)
+one, two, three = say(60), say(9500), say(9500)
+assert len(one) <= 60 and "  - a note" in one and "  - b x" in one, one
+assert "  - a note" not in two and "  - b " + "x" * 90 in two and "same 1 note(s)" in two, two
+assert three.count("\n") == 0 and "same 3 note(s)" in three, three
+def bad(limit, n):
+    v = cc.Verdict("bad", [f"m{i:03} " + "y" * 60 for i in range(n)], "FIX THIS", [("notes:", ["z" * 500])], "p.md")
+    return cc.told(v, "/r", "s1", limit)
+many = bad(9500, 90)
+assert "  - m089" in many and "more)" not in many, many
+over = bad(3000, 90); listed = over.count("  - m")
+assert 20 < listed < 90 and f"(+{90 - listed} more)" in over and "FIX THIS" in over and len(over) <= 3000, over
+PY
+# Catches: two repos in one command: the second one's findings crowded out, or its line
+# naming no repo.
+RA="$T/two a"; RB="$T/two-b"
+for r in "$RA" "$RB"; do mkrepo "$r"; run_hook "git status" "$r" >/dev/null
+    git -C "$r" commit -q --allow-empty -m "Stage 1 Task 1.2: unproven"; done
+two="$(run_hook "git -C '$RA' commit -m x; git -C $RB commit -m x" "$T")"
+if grep -qF "NOT PROVEN ($RA)" <<<"$two" && grep -qF "NOT PROVEN ($RB)" <<<"$two" && [ "$(grep -c 'claim 2: no record' <<<"$two")" = 2 ]; then
+    ok "two repos in one command: each is told its findings in full"
+else bad "each repo's findings must be told" "$two"; fi
+# Catches: the same loss where the proof came in by a merge, or where proof/ is local.
+for how in merge local; do
+    REPO="$T/later-$how"; mkrepo "$REPO"; run_hook "git status" "$REPO" >/dev/null
+    [ $how = local ] && { echo 'proof/' >> "$REPO/.gitignore"; git -C "$REPO" commit -q -a -m "chore: local proof"; }
+    git -C "$REPO" commit -q --allow-empty -m "Stage 1 Task 1.1, Task 1.2: only the first is proven, later"; o="$(git -C "$REPO" rev-parse --short=10 HEAD)"
+    if [ $how = merge ]; then
+        git -C "$REPO" switch -q -c side HEAD~1; prove; git -C "$REPO" add proof; git -C "$REPO" commit -q -m "chore: proof"
+        git -C "$REPO" switch -q main; git -C "$REPO" merge -q --no-edit side
+    else change; prove; git -C "$REPO" commit -q -m "chore: calc, proven"; fi
+    change; git -C "$REPO" commit -q -m "chore: calc moves on"; m="$(run_hook "git commit" "$REPO")"
+    if grep -q "$o Task 1.2 claim 1: no record" <<<"$m" && ! grep -q "$o Task 1.1" <<<"$m"; then ok "a proof added later counts: $how"
+    else bad "a proof added later must count: $how" "$m"; fi
+done
+# Catches: a repo with much to say cut to half the message beside one with a single line.
+python3 - "$HERE/.." <<'PY' && ok "two repos: the one with little to say leaves its room to the other" || bad "unused room must go to the other repo"
+import sys
+sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
+import commit_check as cc
+big = cc.Verdict("bad", [f"m{i:03} " + "y" * 60 for i in range(100)], "FIX THIS", [], "p.md")
+small = cc.Verdict("good", (), "", [(None, ["one line"])], "p.md")
+for v in (big, small): v.shown_in = None
+for pair in ([("/a", big), ("/b", small)], [("/b", small), ("/a", big)]):
+    said = cc.say_all(pair, "s1")
+    assert len(said) == 2 and "m099" in "".join(said) and "one line" in "".join(said), said
+    assert [r for r, _ in pair] == ["/a" if "(/a)" in t else "/b" for t in said], said
+both = cc.say_all([("/a", big), ("/b", big)], "s1")
+assert all("FIX THIS" in t and "more)" in t for t in both) and len("\n\n".join(both)) <= cc.TEXT_MAX, both
+PY
 # Catches: anything left behind in a project that has no plan.
 REPO="$T/plain"; mkrepo "$REPO"; rm "$REPO/.claude/plan-progress.json"
 change; try_commit 'git commit -q -m "Stage 1 Task 1.1: no plan here"'

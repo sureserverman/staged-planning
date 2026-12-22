@@ -24,10 +24,13 @@ PAYLOAD="$(cat)"
 # bash's own match, not grep: a pipe can SIGPIPE the writer under pipefail and a here-string
 # can fail to make its temp file, and either would turn a match into a miss — here, allow.
 [[ $PAYLOAD =~ commit ]] || exit 0
+# With neither realpath nor readlink -f (older macOS) the path as given: never the working folder.
+SELF="${BASH_SOURCE[0]}"
+SELF="$(realpath -- "$SELF" 2>/dev/null || readlink -f -- "$SELF" 2>/dev/null || printf '%s' "$SELF")"
 # The payload goes on fd 3 through a pipe, not in the environment: one environment string is
 # capped at 128 KiB, and an exec that fails on a larger one would allow the command.
 printf '%s' "$PAYLOAD" | \
-PROOF_GUARD_HOOKS="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" 2>/dev/null && pwd)" \
+PROOF_GUARD_HOOKS="$(cd "$(dirname -- "$SELF")" 2>/dev/null && pwd)" \
 python3 -I - 3<&0 <<'PY' || exit 0
 import json, os, re, subprocess, sys
 from pathlib import Path

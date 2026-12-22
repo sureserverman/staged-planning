@@ -14,12 +14,16 @@ the repo):
   - a finished `shell` part whose command commits `Stage N green` marks a stage
     boundary; one still running, or failed, does not; a completed compaction resets
     the baseline;
+  - `limit` is the point where OpenCode compacts: --limit, a compaction this session had,
+    the config's `compaction` settings, or OpenCode's own default; percentages are of it,
+    and a first stage above 80% of it hands off;
   - a store holding only the version 1 tables answers `unknown`, and says why.
 
 Stdlib only.
 """
 import base64
 import gzip
+import importlib.util
 import json
 import os
 import pathlib
@@ -136,7 +140,7 @@ SUPERVISOR_VARS = ("PLANNING_SUPERVISOR_ID_CMD", "PLANNING_HANDOFF_VERSIONS",
 
 def run(db, cwd, *args, **extra):
     env = {k: v for k, v in os.environ.items()
-           if k not in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", *SUPERVISOR_VARS)}
+           if k not in ("OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", *SUPERVISOR_VARS)}
     env["HOME"] = cwd
     env.update(extra)
     r = subprocess.run([sys.executable, SHIPPED or SCRIPT, "--transcript", db, "--format",
@@ -146,6 +150,110 @@ def run(db, cwd, *args, **extra):
         return r.returncode, json.loads(r.stdout)
     except ValueError:
         return r.returncode, {"_raw": r.stdout + r.stderr}
+
+
+def limits(tmp, work):
+    """Where OpenCode compacts, and what the verdict makes of it."""
+    window, n = 1048576, [0]
+
+    def at(now=1000, config=None, cost=None, compacted=None, reason="auto", name="opencode.json",
+           where=None, size=window, model=MODEL, args=(), **env):
+        n[0] += 1
+        folder = os.path.join(work, f"limit{n[0]}", "app")
+        os.makedirs(folder)
+        if config is not None:
+            put = os.path.join(folder, where or ".")
+            os.makedirs(put, exist_ok=True)
+            with open(os.path.join(put, name), "w", encoding="utf-8") as fh:
+                fh.write(config if isinstance(config, str) else json.dumps(config))
+        db = os.path.join(tmp, f"limit{n[0]}.db")
+        s = Store(db)
+        s.session("ses_1", folder)
+        if compacted:
+            s.message("ses_1", "assistant", dict(assistant(compacted), model=model))
+            s.message("ses_1", "compaction", {"status": "completed", "reason": reason, "summary": "s"})
+        s.message("ses_1", "assistant", assistant(max(now - (cost or 0), 1)))
+        if cost:
+            s.message("ses_1", "assistant", assistant(now), [shell('git commit -m "Stage 1 green"')])
+        s.close()
+        _, out = run(db, folder, "--window", str(size), *args, **env)
+        return out
+
+    def limit(want, source, msg, **kw):
+        out = at(**kw)
+        got = (out.get("limit"), out.get("limit_source"))
+        check(got == (want, source), f"{msg}: {want}, {source} (got {got}, {out.get('reason', out)})")
+
+    print("the limit is where OpenCode compacts")
+    limit(891290, "model-default", "no setting: 15% under the window")
+    limit(24000, "model-default", "a small window keeps 16,000", size=40000)
+    limit(8500, "model-default", "under 32,000 only the 15%", size=10000)
+    limit(838861, "config", "buffer as a share", config={"compaction": {"buffer": "20%"}})
+    limit(948576, "config", "buffer as a count", config={"compaction": {"buffer": 100000}})
+    limit(948576, "config", "its older name", config={"compaction": {"reserved": 100000}})
+    limit(891290, "model-default", "a buffer past the window is not applied",
+          config={"compaction": {"buffer": 2000000}})
+    limit(window, "no-auto-compaction", "automatic compaction off", config={"compaction": {"auto": False}})
+    limit(948576, "config", "comments and a trailing comma are read", name="opencode.jsonc",
+          config='{ // mine, "x"\n "u": "http://a//b", "compaction": { "buffer": 100000, /* n */ }, }')
+    limit(948576, "config", "a .opencode folder's", where=".opencode", config={"compaction": {"buffer": 100000}})
+    limit(948576, "config", "a folder above", where="..", config={"compaction": {"buffer": 100000}})
+    limit(889000, "observed", "this session's own compaction wins", compacted=889000,
+          config={"compaction": {"buffer": "20%"}})
+    limit(524288, "config", "but not over a buffer set lower since", compacted=889000,
+          config={"compaction": {"buffer": "50%"}})
+    limit(window, "no-auto-compaction", "nor over automatic compaction turned off since", compacted=889000,
+          config={"compaction": {"auto": False}})
+    limit(948576, "config", "a config saved with a byte order mark is read",
+          config='\ufeff{"compaction": {"buffer": 100000}}')
+    limit(891290, "model-default", "an endless buffer is not applied", config='{"compaction": {"buffer": 1e999}}')
+    limit(200000, "config", "a model's input limit counts beside --window",
+          config={"provider": {"ollama-cloud": {"models": {"kimi-k3": {"limit": {"input": 300000}}}}},
+                  "compaction": {"buffer": 100000}})
+    limit(891290, "model-default", "a compaction the user asked for says nothing", compacted=889000, reason="manual")
+    limit(891290, "model-default", "nor one far under the point (an idle one)", compacted=210000)
+    limit(891290, "model-default", "nor one on another model", compacted=889000,
+          model={"id": "other", "providerID": "ollama-cloud"})
+    limit(500, "flag", "--limit wins over all", compacted=889000, args=("--limit", "500"))
+
+    two = os.path.join(tmp, "user")
+    os.makedirs(two)
+    with open(os.path.join(two, "opencode.json"), "w", encoding="utf-8") as fh:
+        json.dump({"compaction": {"auto": False, "buffer": 5000}}, fh)
+    limit(window, "no-auto-compaction", "settings are merged one by one: the user's `auto`",
+          config={"compaction": {"buffer": 100000}}, OPENCODE_CONFIG_DIR=two)
+    limit(948576, "config", "the project's buffer wins over the user's",
+          config={"compaction": {"auto": True, "buffer": 100000}}, OPENCODE_CONFIG_DIR=two)
+    extra = os.path.join(two, "extra.json")
+    with open(extra, "w", encoding="utf-8") as fh:
+        json.dump({"compaction": {"buffer": 5000}}, fh)
+    limit(1043576, "config", "$OPENCODE_CONFIG wins over the project's",
+          config={"compaction": {"buffer": 100000}}, OPENCODE_CONFIG=extra)
+
+    model = {"provider": {"ollama-cloud": {"models": {"kimi-k3": {"limit": {"context": 400000, "input": 272000}}}}}}
+    n[0] += 1
+    folder = os.path.join(work, f"limit{n[0]}")
+    os.makedirs(folder)
+    with open(os.path.join(folder, "opencode.json"), "w", encoding="utf-8") as fh:
+        json.dump(model, fh)
+    db = os.path.join(tmp, "input.db")
+    s = Store(db)
+    s.session("ses_1", folder)
+    s.message("ses_1", "assistant", assistant(1000))
+    s.close()
+    _, out = run(db, folder)
+    check((out.get("window"), out.get("limit")) == (400000, 231200),
+          f"a model that takes less input than its context compacts by that (got {out.get('window')}, {out.get('limit')})")
+
+    print("the two numbers: above 60% hands off, and a next stage must fit under 90%")
+    out = at(now=650000, cost=1000)
+    check(out.get("verdict") == "handoff" and out.get("pct") == 72.9 and "> 60%" in out.get("reason", ""),
+          f"650,000 is 72.9% of the limit, handoff (got {out.get('pct')}, {out.get('verdict')}: {out.get('reason')})")
+    out = at(now=342286, cost=150000)
+    check(out.get("verdict") == "continue", f"342,286 with a 150,000 stage continues (got {out.get('reason')})")
+    out = at(now=500000, cost=350000)
+    check(out.get("verdict") == "handoff" and "> 90%" in out.get("reason", ""),
+          f"500,000 with a 350,000 stage does not fit (got {out.get('reason')})")
 
 
 def main():
@@ -174,9 +282,47 @@ def main():
     check(rc == 0, "exit 0")
     check(out.get("session") == "ses_new", f"the newest top-level session of the folder (got {out.get('session')})")
     check(out.get("now") == 255, f"now = input + cache.read + cache.write = 255 (got {out.get('now')})")
-    check(out.get("verdict") == "continue" and out.get("pct") == 25.5, f"pct 25.5, continue (got {out.get('pct')}, {out.get('verdict')})")
+    check(out.get("verdict") == "continue" and out.get("pct") == 30.0, f"pct 30.0 of the 850 limit, continue (got {out.get('pct')}, {out.get('verdict')})")
     rc, out = run(db, work, "--window", "1000", "--session", "ses_old")
     check(out.get("session") == "ses_old" and out.get("now") == 100, "--session wins")
+
+    limits(tmp, work)
+
+    print("--limit wins; a first stage hands off above 80% of it")
+    rc, out = run(db, work, "--window", "1000")
+    check(out.get("limit") == 850 and out.get("limit_source") == "model-default"
+          and out.get("verdict") == "continue", f"no --limit: 15% under the window (got {out.get('limit')}, {out.get('limit_source')})")
+    rc, out = run(db, work, "--window", "1000", "--limit", "340")
+    check(out.get("pct") == 75.0 and out.get("limit_source") == "flag" and out.get("window") == 1000
+          and out.get("verdict") == "continue", f"--limit moves pct: 255 of 340 is 75% (got {out.get('pct')}, {out.get('verdict')})")
+    rc, out = run(db, work, "--window", "1000", "--limit", "300")
+    check(out.get("pct") == 85.0 and out.get("verdict") == "handoff"
+          and "rule first stage ceiling" in out.get("reason", ""), f"a first stage at 85% hands off (got {out.get('verdict')}: {out.get('reason')})")
+
+    costed = os.path.join(tmp, "costed.db")
+    s = Store(costed)
+    s.session("ses_1", work)
+    s.message("ses_1", "assistant", assistant(100))
+    s.message("ses_1", "assistant", assistant(150), [shell('git commit -m "Stage 1 green"')])
+    s.message("ses_1", "assistant", assistant(160))
+    s.close()
+    rc, out = run(costed, work, "--window", "1000", "--limit", "400")
+    check(out.get("last_stage_cost") == 50 and out.get("projected_pct") == 52.5
+          and out.get("verdict") == "continue",
+          f"the projection is of the limit too: 40% + 50 of 400 is 52.5% (got {out.get('last_stage_cost')}, "
+          f"{out.get('projected_pct')}, {out.get('verdict')})")
+    # The two numbers: HANDOFF_PCT rules the context now, FIT_PCT now plus the next stage.
+    spec = importlib.util.spec_from_file_location("cu", SHIPPED)
+    cu_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cu_mod)
+    base = {"now": 40, "window": 100, "window_source": "w", "limit": 100, "limit_source": "flag",
+            "pct": 40.0, "projected_pct": 70.0, "last_stage_cost": 30}
+    cu_mod.HANDOFF_PCT, cu_mod.FIT_PCT = 50.0, 90.0
+    fits = cu_mod.verdict(dict(base))[0]
+    cu_mod.HANDOFF_PCT = 30.0
+    over = cu_mod.verdict(dict(base))[0]
+    check((fits, over) == ("continue", "handoff"),
+          f"the projection is held to FIT_PCT, the context to HANDOFF_PCT ({fits}, {over})")
 
     print("now: the last assistant message with usage; one with no tokens is skipped")
     db = os.path.join(tmp, "b.db")
@@ -195,8 +341,8 @@ def main():
     with open(models, "w") as fh:
         json.dump({"ollama-cloud": {"models": {"kimi-k3": {"limit": {"context": 800}}}}}, fh)
     rc, out = run(db, work, "--models", models)
-    check(out.get("window") == 800 and out.get("verdict") == "continue" and out.get("pct") == 50.0,
-          f"window 800 from the cache, pct 50.0 (got {out.get('window')}, {out.get('pct')})")
+    check(out.get("window") == 800 and out.get("verdict") == "continue" and out.get("pct") == 58.8,
+          f"window 800 from the cache, pct 58.8 (got {out.get('window')}, {out.get('pct')})")
 
     print("OpenCode 2.5.1 writes no models cache: the window comes from the store's catalog")
     db = os.path.join(tmp, "cat.db")
@@ -206,8 +352,8 @@ def main():
     s.catalog("ollama-cloud", "kimi-k3", 1000)
     s.close()
     rc, out = run(db, work)
-    check(out.get("window") == 1000 and out.get("pct") == 40.0 and out.get("verdict") == "continue",
-          f"window 1000 from the catalog, pct 40.0 (got {out.get('window')}, {out.get('pct')}, {out.get('reason')})")
+    check(out.get("window") == 1000 and out.get("pct") == 47.1 and out.get("verdict") == "continue",
+          f"window 1000 from the catalog, pct 47.1 (got {out.get('window')}, {out.get('pct')}, {out.get('reason')})")
     check("catalog" in str(out.get("window_source")), f"the source names the catalog ({out.get('window_source')})")
 
     print("OpenCode 2.6.4 keeps the catalog under v9: the window is still read")
@@ -219,8 +365,8 @@ def main():
     s.con.execute("insert into kv values (?, ?, 1, 1)", ("models-dev:v9:catalog:meta", "{}"))
     s.close()
     rc, out = run(db9, work)
-    check(out.get("window") == 2000 and out.get("pct") == 20.0 and out.get("verdict") == "continue",
-          f"window 2000 from the v9 catalog, pct 20.0 (got {out.get('window')}, {out.get('pct')}, {out.get('reason')})")
+    check(out.get("window") == 2000 and out.get("pct") == 23.5 and out.get("verdict") == "continue",
+          f"window 2000 from the v9 catalog, pct 23.5 (got {out.get('window')}, {out.get('pct')}, {out.get('reason')})")
 
     print("two catalog rows: the highest version answers, and an older one fills a gap")
     db79 = os.path.join(tmp, "cat79.db")
@@ -250,7 +396,7 @@ def main():
     with open(os.path.join(cfg, "opencode.json"), "w") as fh:
         json.dump({"provider": {"ollama-cloud": {"models": {"kimi-k3": {"limit": {"context": 800}}}}}}, fh)
     rc, out = run(db, work)
-    check(out.get("window") == 800 and out.get("pct") == 50.0,
+    check(out.get("window") == 800 and out.get("pct") == 58.8,
           f"the user's config: window 800 (got {out.get('window')}, {out.get('window_source')})")
     with open(os.path.join(work, "opencode.json"), "w") as fh:
         json.dump({"provider": {"ollama-cloud": {"models": {"kimi-k3": {"limit": {"context": 500}}}}}}, fh)

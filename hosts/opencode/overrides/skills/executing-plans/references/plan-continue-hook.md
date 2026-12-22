@@ -8,8 +8,8 @@ session answers it in the same execution. So a run that drifted into ending its 
 handed back to itself instead of waiting for the user. The hook adds input; it can never
 hold a turn or refuse a stop.
 
-**It is off unless the owner switches it on** (§ Switching it on). Off, nothing continues a
-run on this host: `../SKILL.md` § Run to completion is the whole control, and a turn that
+**It is on by default; start the server with `OPENCODE_PLAN_CONTINUE=0` (or `off`, `false`, `no`) to turn it off**
+(§ Switching it off). Off, nothing continues a run on this host: `../SKILL.md` § Run to completion is the whole control, and a turn that
 ends waits for the user, however much of the plan is left.
 
 ## Why a hook, when the rule is already written
@@ -32,9 +32,9 @@ dispatched agent or background job lands (two sessions of one owner's master pla
 | Ended otherwise | 2 | Fits neither of those two shapes |
 
 Knowing the rule does not prevent the failure: it fires at a boundary long after the rule
-was read. On OpenCode nothing re-invokes the session, so the first row's waits happen inside
-the turn (`task-execution.md` § Waiting on background work). **Do the next piece of work in the same turn**, and end a turn only in one of the
-three ways § Three ways to stop on purpose names.
+was read. OpenCode re-invokes a session the same way: the `<background-result>` of an agent or
+a shell command wakes it (`task-execution.md` § Waiting on background work). **Do the next piece of work in the same turn**, and end a turn only on such a
+wait or in one of the three ways § Three ways to stop on purpose names.
 
 ## How the hook decides
 
@@ -61,14 +61,16 @@ The hook adds what OpenCode knows and the classifier cannot. It leaves a turn en
 - the session is a subagent's (it has a parent), or the turn has background work pending or
   does not report it;
 - the session is not the run's driver. One OpenCode server hosts many sessions, and the
-  switch is the server's, so the hook watches the `shell` tool: the session whose completed
-  command last wrote the run's state — `plan-state.py` `init`, `transition`, `set-blocker`
-  and its other writes (not `show`), or `handoff-envelope.py accept` — is recorded as the
-  run's driver (`.claude/opencode-plan-continue-driver.json`). Only the driver's turn ends
-  are continued. A side chat in the same repo never writes the run's state, and the
-  successor of a handoff takes the run over with its `accept`, whether or not the
-  predecessor is still alive. A session that has written nothing since a server restart is
-  continued again after its next state write;
+  switch is the server's, so the hook watches the `shell` tool: the session that last wrote the
+  run's state — `plan-state.py` `init`, `transition`, `set-blocker` and its other writes (not
+  `show`), or `handoff-envelope.py accept` — is recorded as the run's driver
+  (`.claude/opencode-plan-continue-driver.json` beside the run). It is taken from the receipt
+  the command prints, so a write whose output is hidden (`>/dev/null`) does not count, and
+  neither does a refused one. Only the driver's turn ends are continued: a side chat that
+  reads or greps the state is none, and the successor of a handoff takes the run over with
+  its `accept`, whether or not the predecessor is still alive. The run may be in another
+  worktree than the session's folder. After a server restart it is found again among the
+  worktrees of that folder's repo; a run in another repo, after the session's next write;
 - it has continued `OPENCODE_PLAN_CONTINUE_MAX` times (default 25, as on Codex) at one
   position of the run — the classifier's counter key, which moves with the phase, stage,
   task, disposition and repair round. The count is kept per session in the repo's
@@ -94,15 +96,17 @@ rather than inventing a fourth:
   and nothing checks its `reason:` line, so `session-handoff.md`'s rule is that line's only
   enforcement.
 
-Saying what you are waiting on is not a fourth way here: on an owned run the hook reads no
-wait marker. Wait inside the turn instead (`task-execution.md` § Waiting on background work).
+A wait is not one of them and needs no record: the hook leaves a turn alone while an agent or
+a shell command OpenCode runs in the background is pending, and its `<background-result>` wakes
+the session (`task-execution.md` § Waiting on background work). A job you put in the background
+yourself is not seen: on that one the hook sends the run back to work.
 
-## Switching it on
+## Switching it off
 
-The hook does nothing unless the OpenCode server was started with `OPENCODE_PLAN_CONTINUE=1`
+The hook does nothing when the OpenCode server was started with `OPENCODE_PLAN_CONTINUE=0`
 in its environment — on `opencode run --standalone` or a TUI with its own server, the
 command's environment; with the background service, the service's. Set
-`OPENCODE_PLAN_CONTINUE_MAX` to change the cap. Unset, it is off.
+`OPENCODE_PLAN_CONTINUE_MAX` to change the cap.
 
 ## It fails open, always
 

@@ -43,8 +43,10 @@ rules; the reasons a rule exists are recorded here.
 - Anthropic — "Effective context engineering for AI agents"
   (anthropic.com/engineering/effective-context-engineering-for-ai-agents): subagents
   return condensed summaries; specialized agents with clean context windows.
-- Codex `[agents]` configuration (Codex fork of this file): `max_threads` (concurrency cap,
-  default 6) and `max_depth` 1 (a spawned agent cannot spawn).
+- Codex's agent tools (Codex fork of this file), as codex-cli 0.172 to 0.179 give them to the
+  model, read from session rollouts on 2026-12-22: `spawn_agent` (`fork_turns`), `wait_agent`,
+  `list_agents`, `interrupt_agent`, `send_message`, `followup_task`; "There are 4 available
+  concurrency slots, meaning that up to 4 agents can be active at once, including you".
 
 ## migrating-plans
 

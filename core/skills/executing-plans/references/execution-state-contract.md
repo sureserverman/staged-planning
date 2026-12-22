@@ -9,7 +9,14 @@ the operator.
 `python3 scripts/plan-state.py OP --repo REPO --expected-revision N --operation-id ID`
 reads a JSON object from stdin. `show` needs no mutation options and takes no document:
 it never reads stdin, so an open stdin cannot hang it and anything sent there is ignored. A detached HEAD, a missing option or a corrupt snapshot is refused before stdin is read; other refusals read it first. Closed, blank or unreadable stdin is a missing document, and its refusal names the operation. Payload fields below
-are required unless marked optional. Unknown fields and operations are refused.
+are required unless marked optional. Unknown fields and operations are refused. `release` needs no
+mutation options and takes no document either.
+A refusal about a run in the way names its plan, branch, state and file, and ends with one line
+`run: <command>`, ready to run once its `<placeholders>` are filled in; an operation
+refuses a field still holding one. A pointer or a file from an
+older version holds less, and the refusal says what is not on record. Damage (an invalid pointer, a
+snapshot that fails validation) names the fault alone: no operation clears what none can read. An OS error is given by its name and
+path (`OSError EROFS <path>`); a folder with no run answers "no run in this folder".
 All responses are JSON objects containing `status`; mutation receipts also carry
 `operation_id`, `run_id`, `revision` and `operation`. `show` returns `state`.
 
@@ -41,7 +48,7 @@ run also holds `recovery`; a reader older than that field refuses the snapshot.
 `id`, `repair_revision` and nonempty declared `checks` while repairing.
 A detached HEAD has no branch and owns no run: `show` there reports `no_active_plan`,
 or `conflict` when this worktree's pointer names an unfinished run started on a branch
-(a `complete` one is `no_active_plan`), and every other operation is a `state_error`
+(a `complete` one is `no_active_plan`). `release` works there too, and every other operation is a `state_error`
 until a branch is checked out. The hooks read a `complete` run on another branch, or
 under a detached HEAD, as the finished run it is, and stand aside as on its own branch.
 Compatibility `remediation_round` is completed plus active; `remediation_budget`
@@ -63,8 +70,8 @@ Init and migrate write the snapshot first and the pointer second. An interruptio
 between them leaves a valid owned snapshot with no pointer: readers accept it, and the
 next mutation, under the lock, republishes the pointer from that snapshot's validated
 owner and run id, so a retried init returns its original receipt. A pointer without a
-snapshot is never left by an interruption; it is a diagnosable state error that only
-`recover` acts on. A deeply
+snapshot is never left by an interruption; it is a diagnosable state error that `recover`
+rebuilds from evidence, or `release` clears when the run's work is over. A deeply
 nested payload or snapshot is a `state_error`, like any other unparseable input. `finish` retains the terminal snapshot/receipts until
 the next `init` archives them, and marks the run complete; no ambiguous counter is reset.
 
@@ -85,8 +92,26 @@ charging work or replacing the snapshot. Limits are published by the module.
   A `complete` run in this worktree, on its branch or another, is absent (a replay of its
   own init's operation id returns that receipt instead): `init` copies
   its snapshot to `.claude/plan-state-archive/<run_id>.json`, removes its pointer, then
-  writes the new snapshot and the new pointer, in that order. An unfinished run is a
-  `conflict` whose message names its plan, branch and disposition.
+  writes the new snapshot and the new pointer, in that order; the receipt's `archived` names
+  the copy. A payload it refuses moves nothing. Two more runs hold no live work, and are absent
+  in the same way: one the owner cancelled, until a later `authorize` from another source (the same plan again
+  needs a new owner request, not the one that was cancelled); and
+  one held for a handoff whose `.claude/handoffs/.<id>.claim` records an outcome. A failed
+  handoff makes way for another plan only, since nobody took its work. Any other unfinished run,
+  and a handoff with no readable outcome, is a `conflict`. For a plan git does not track, `init` also takes
+  the `plan-flip-audit.py --snapshot` baseline, or keeps the one already there; the receipt's
+  `baseline` says which, or why there is none. That never refuses the start.
+- `release`: clears a leftover that holds no live work: a pointer whose snapshot is gone or was
+  replaced, an unfinished run whose branch is gone, a copy of a run that is on record in its own folder
+  (or a finished run of another folder; one folder seen under two paths is no copy and is refused), one whose recorded folder is gone and that has not
+  changed for a day (a container may see a live run's folder under another path), or a legacy display file.
+  A run that waits is silent for days, so for one of those in a folder that is not visible the refusal does
+  not print `release`: it says to ask the owner first. It copies each file
+  byte for byte to `.claude/plan-state-archive/` first, never over another copy, and
+  answers with their paths in `archived`. It refuses, changing nothing, a run whose branch
+  exists, was renamed since the run's last update, or may have been (git keeps no reflog). A
+  rename git no longer records, because its reflog entry expired, reads as a deleted branch.
+  Releasing a pointer ends the chance to `recover` that run without restoring the copy by hand.
 - `show`: validate and return the owned state without a mutation or receipt. A
   `complete` run whose branch is not the current one is `no_active_plan`.
 - `transition`: phase, optional stage/task/task_desc, optional gate (id,
@@ -159,7 +184,8 @@ charging work or replacing the snapshot. Limits are published by the module.
   working state. The original blocker is retained in the migration receipt. All readers
   validate blocker shape and disposition/phase agreement even when integrity matches.
 - `finish`: evidence of plan close-out; require no active round and explicit
-  completion disposition. Publish terminal `complete`; leave qualification separate.
+  completion disposition. Publish terminal `complete`, then remove the run's pointer (where the git folder cannot be written it stays, and the receipt's `pointer` says so), so a
+  new worktree under the same name can start; leave qualification separate.
 - `recover`: rebuilds a snapshot lost from under its pointer, at `--expected-revision 0`.
   Payload: `run_id` (the pointer's), plan, source, scope, gate, `rounds: {completed, budget,
   reserved}`, `source_evidence: [{path, sha256}]`, each hash checked against its file,

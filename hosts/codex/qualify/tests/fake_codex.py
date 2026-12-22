@@ -30,7 +30,8 @@ STATE = HOME / "fake-state.json"
 CONFIG = HOME / "config.toml"
 MUTATE = os.environ.get("FAKE_CODEX_MUTATE", "")
 EVENTS = {"Stop": "stop", "PreToolUse": "preToolUse", "PostToolUse": "postToolUse",
-          "SubagentStart": "subagentStart", "SubagentStop": "subagentStop"}
+          "SubagentStart": "subagentStart", "SubagentStop": "subagentStop",
+          "SessionStart": "sessionStart"}
 
 
 def load():

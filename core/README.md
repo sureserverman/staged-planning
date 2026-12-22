@@ -1,6 +1,6 @@
 # planning
 
-An eleven-skill pipeline (v5.3.0) that turns a vague idea into executed work — including redesigning an app to a Claude Design handoff — and keeps each project's contracts and records honest. Each skill hands off to the next; they were designed as a unit.
+An eleven-skill pipeline (v5.4.0) that turns a vague idea into executed work — including redesigning an app to a Claude Design handoff — and keeps each project's contracts and records honest. Each skill hands off to the next; they were designed as a unit.
 
 ## Highlights
 
@@ -269,7 +269,8 @@ It is a plugin hook like the others: nothing is written into your project's git 
 plugin update needs no second step. It runs after the command, so it cannot refuse a commit.
 It names what is missing once per `HEAD`, and again when `HEAD` moves, until it is proven;
 `plan-flip-audit.py` at the stage gate is what fails the gate. Proof added by a later commit
-counts, so nothing already pushed has to be rewritten. It reads commits, not commands:
+counts, on the tree it was proven on, so nothing already pushed has to be rewritten and code
+that moves on afterwards does not undo it. It reads commits, not commands:
 `--no-verify`, `-a`, `--amend`, plumbing, a cherry-pick, a detached `HEAD` and a commit made
 by a script (seen at the next command that mentions git) all come under it.
 
@@ -308,7 +309,10 @@ execution state it cannot read, or one that names another branch (`state_error`)
 and judges nothing. A finished run is judged once, as it finishes.
 
 What it has judged is kept in `planning-commit-check.json` in the worktree's git directory,
-written only while a plan is in flight or when it had something to say.
+written only while a plan is in flight or when it had something to say. The notes it has told
+a session, or an agent in it, are kept as hashes in `.claude/commit-check-shown.json`, beside
+the run's state: a note told before comes back as one line. A missing proof is never shortened
+that way; it comes first, at every new HEAD, until it is proven.
 
 A `PreToolUse` hook on `Bash` (`hooks/proof-guard.sh`) denies a commit while a
 `prove-claim.py` run is in progress or an interrupted one left its journal, since
@@ -323,10 +327,20 @@ Up to 4.0.0 this was a git hook installed per project. Remove a leftover one wit
 A hook on `PreToolUse` (matcher `Agent|Task`), `SubagentStart` and `SubagentStop`
 (`hooks/hooks.json` → `hooks/dispatch-log.sh`). While `.claude/plan-progress.json` exists it
 appends one JSON line per event to `.claude/dispatch-log.jsonl`: a `dispatch` with its
-`subagent_type` and description, a `start` or `stop` with `agent_type` and `agent_id`. With no
-plan in flight it writes nothing. It never blocks: every error exits 0 with empty stdout. It
-only gathers; `skills/executing-plans/scripts/review-ledger-check.py` decides.
+`subagent_type` and description, a `start` or `stop` with `agent_type` and `agent_id`. The log
+is the one beside the run the session drives, read from its transcript, else beside the run
+in the worktree the session is in now, else the project's; a stop goes where its start is.
+With no plan in flight it writes nothing. It never blocks: every error exits 0 with empty
+stdout. It only gathers; `skills/executing-plans/scripts/review-ledger-check.py` decides.
 Close-out archives the dispatch log. Owned v2 execution snapshots and receipts remain terminal evidence; only unowned legacy progress may be deleted.
+
+### Run card — **on, silent outside a plan run**
+
+A hook on `SessionStart`, matcher `compact` (`hooks/hooks.json` → `hooks/run-card.sh`). After a
+compaction, automatic or manual, it gives the model the run's plan, stage and task and the
+calls it needs next, at most 2,400 characters. Of the runs in the repo's worktrees it is the
+one the session drives, read from the session's transcript; a session that drives none gets
+the run in its own folder, or nothing. Every error prints nothing and exits 0.
 
 ## Where artifacts live
 

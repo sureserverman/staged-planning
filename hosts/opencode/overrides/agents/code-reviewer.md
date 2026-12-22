@@ -4,7 +4,9 @@ description: >
 mode: subagent
 # deny, not ask: headless `opencode run` auto-rejects an ask, and that rejection ends the
 # whole subagent; a deny is refused and the agent carries on (measured, OpenCode 1.19.3).
-permissions: [{"action":"edit","resource":"*","effect":"deny"},{"action":"shell","resource":"*","effect":"deny"},{"action":"shell","resource":"git diff*","effect":"allow"},{"action":"shell","resource":"git log*","effect":"allow"},{"action":"shell","resource":"git show*","effect":"allow"},{"action":"shell","resource":"git blame*","effect":"allow"},{"action":"shell","resource":"git status*","effect":"allow"},{"action":"webfetch","resource":"*","effect":"allow"}]
+# `*` matches spaces too, so this list alone would let `git -C <path> push diff` and a redirect
+# through: the package's hooks (src/read-only-shell.ts) refuse those.
+permissions: [{"action":"edit","resource":"*","effect":"deny"},{"action":"shell","resource":"*","effect":"deny"},{"action":"shell","resource":"git diff *","effect":"allow"},{"action":"shell","resource":"git log *","effect":"allow"},{"action":"shell","resource":"git show *","effect":"allow"},{"action":"shell","resource":"git blame *","effect":"allow"},{"action":"shell","resource":"git status *","effect":"allow"},{"action":"shell","resource":"git rev-parse *","effect":"allow"},{"action":"shell","resource":"git ls-files *","effect":"allow"},{"action":"shell","resource":"git -C * diff *","effect":"allow"},{"action":"shell","resource":"git -C * log *","effect":"allow"},{"action":"shell","resource":"git -C * show *","effect":"allow"},{"action":"shell","resource":"git -C * blame *","effect":"allow"},{"action":"shell","resource":"git -C * status *","effect":"allow"},{"action":"shell","resource":"git -C * rev-parse *","effect":"allow"},{"action":"shell","resource":"git -C * ls-files *","effect":"allow"},{"action":"shell","resource":"git --no-pager diff *","effect":"allow"},{"action":"shell","resource":"git --no-pager log *","effect":"allow"},{"action":"shell","resource":"git --no-pager show *","effect":"allow"},{"action":"shell","resource":"git --no-pager blame *","effect":"allow"},{"action":"shell","resource":"git --no-pager status *","effect":"allow"},{"action":"shell","resource":"git --no-pager rev-parse *","effect":"allow"},{"action":"shell","resource":"git --no-pager ls-files *","effect":"allow"},{"action":"shell","resource":"git --no-pager -C * diff *","effect":"allow"},{"action":"shell","resource":"git --no-pager -C * log *","effect":"allow"},{"action":"shell","resource":"git --no-pager -C * show *","effect":"allow"},{"action":"shell","resource":"git --no-pager -C * blame *","effect":"allow"},{"action":"shell","resource":"git --no-pager -C * status *","effect":"allow"},{"action":"shell","resource":"git --no-pager -C * rev-parse *","effect":"allow"},{"action":"shell","resource":"git --no-pager -C * ls-files *","effect":"allow"},{"action":"shell","resource":"git branch --show-current","effect":"allow"},{"action":"shell","resource":"git -C * branch --show-current","effect":"allow"},{"action":"shell","resource":"git --no-pager branch --show-current","effect":"allow"},{"action":"shell","resource":"git --no-pager -C * branch --show-current","effect":"allow"},{"action":"webfetch","resource":"*","effect":"allow"}]
 ---
 
 # code-reviewer
@@ -78,11 +80,12 @@ file:
   a writing agent would be told to use the session scratchpad, this one is told there is
   nothing to route — it declares no write tool at all, so the question does not arise.
 - **Reading is unrestricted**, and so is `shell` for history inspection (`git status`,
-  `diff`, `log`, `show`, `blame`) — the five this agent's frontmatter declares. **Treat
-  that declaration as a rule you keep, not as a fence that holds you.** Measured: scoped
-  grants are not enforced on every host — an agent whose frontmatter scopes `shell` this
-  way can still run `ls` and write a file. A contract that
-  overstates its own enforcement is worse than one that admits it binds by obedience.
+  `diff`, `log`, `show`, `blame`, `rev-parse`, `ls-files`, and `git branch --show-current`,
+  each also with `-C <path>` or `--no-pager`) — the list this agent's frontmatter declares. On
+  OpenCode a call with any other command in it but `cd` is refused, and so is a redirect to a
+  file, a `$` or backquote outside single quotes, and an unquoted wildcard or brace other
+  than git's `@{…}` and `^{…}`. **Treat the list as a rule you keep all the same**:
+  a read can still run what the user's own git config names.
 - **You do not run the code under review, and you do not reproduce.** A reproduction needs
   to execute the project and to write somewhere, and both are outside what this agent
   declares. If a finding can only be settled by running it, say so and hand it back.
@@ -99,7 +102,7 @@ If a task seems to require a write, it is not this agent's task — say so and r
 
 - Track findings in the report itself — one item per protocol invoked, sub-items per Critical/Important finding. OpenCode denies `todowrite` to a subagent whose `permissions` list does not grant it, and this list does not.
 - Run context-detection reads (plan file, diff, surrounding code) in parallel (single message, multiple Read/Grep calls).
-- `shell` inspects history only — `git status`, `git diff`, `git log`, `git show`, `git blame`, the five the frontmatter's `permissions` list allows; any other command is denied, and you carry on without it. What that does and does not permit is the `read-only-contract` block above, which this line does not restate. `WebFetch` only to refresh a citation on demand.
+- `shell` inspects history only, with the git commands the frontmatter's `permissions` list allows. **One git command per `shell` call**, never joined to another with `&&`, `;`, a pipe or `echo`: OpenCode checks each part, and one refused part refuses the whole call. For another folder use `git -C <path> <command>`, not `cd`. Search with the `grep` and `glob` tools and read files with `read`; `grep`, `ls` and `cat` in the shell are refused. After a refusal, carry on with the single command or the right tool. What that does and does not permit is the `read-only-contract` block above, which this line does not restate. `WebFetch` only to refresh a citation on demand.
 - When invoked between stages of a `planning-projects` plan, read the plan file first and run Protocol 2 (plan alignment) before other protocols.
 
 ## Identity and operating model

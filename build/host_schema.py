@@ -34,7 +34,8 @@ HOST_KEYS = {"host", "out", "exclude", "rewrites", "features", "moves"}
 MOVE_KEYS = {"from", "to"}
 RECORD_KEYS = {"probe_date", "probe_script", "probe_events", "probe_double_fire",
                "claude_hooks_run", "shadow", "install_shape", "co_visible_roots",
-               "external_directory", "rulings"}
+               "external_directory", "rulings", "skill_load_max_bytes", "skill_load_max_lines",
+               "skill_load_path_token"}
 REWRITE_KEYS = {"glob", "pattern", "replace"}
 FEATURE_KEYS = {"id", "status", "note"}
 STATUSES = ("native", "equivalent", "inline", "absent")

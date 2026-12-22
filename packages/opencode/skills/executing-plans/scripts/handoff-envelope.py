@@ -15,7 +15,10 @@ Subcommands, each with `--root <repo>`:
     ready            write <id>.ready.json     (event HANDOFF_READY)
     accept           write <id>.accepted.json  (event HANDOFF_ACCEPTED)
     fail             write <id>.failed.json    (event HANDOFF_FAILED, --code required)
-    plan             print the `plan` a valid <id>.ready.json names, else print no-ready, exit 3
+    plan             print the `plan` a valid <id>.ready.json names. With no such file, print
+                     `resume-held` and the block's fields when this root's own run is held for
+                     the id and the block is one `ready` would publish; else print the code,
+                     exit 3. With --handoff-root (version 2) only the envelope answers
     verify           exit 0 when the handoff checks out, else print a failure code, exit 3
     request-pending  exit 0 when request.json asks this managed session to hand off, else 1
     finished         answer a v2 request after verified terminal workflow close-out
@@ -765,6 +768,42 @@ def check_block(root, handoff_id, text):
     return None
 
 
+def held_plan(root, handoff_id):
+    """(code, lines, note) for `plan` when there is no ready envelope: code None and the last
+    block's fields when this root's run is held for this id, nobody has claimed it, and the
+    block passes `ready`'s checks and names the run's own plan. The envelope may be gone or
+    never written (an unsupervised handoff); the held run names the id either way."""
+    hdir = os.path.join(root, CLAUDE_DIR, HANDOFF_DIR)
+    if os.path.lexists(os.path.join(hdir, f"{handoff_id}.ready.json")):
+        return "no-ready", [], None         # there, and not a valid envelope
+    import plan_state
+    shown = plan_state.result(root, "show", {})
+    state = shown.get("state")
+    if state is None:
+        return "no-ready", [], (None if shown.get("status") == "no_active_plan" else
+                                f"this root's run cannot be read: {str(shown.get('message')).splitlines()[0]}")
+    if (state["disposition"] != "handoff"
+            or state["blocker"].get("handoff_id") != handoff_id):
+        return "no-ready", [], None
+    claim = os.path.join(hdir, f".{handoff_id}.claim")
+    if os.path.lexists(claim):
+        return "no-ready", [], f"another session claimed handoff {handoff_id}: {claim}"
+    plan = os.path.join(root, state["plan"])
+    text = read_plan(plan)
+    code = ready_refusal(root, handoff_id, text)
+    if code is not None:
+        return code, [], None
+    lines = last_block(text)
+    fields = {key: [line.strip() for line in lines if line.startswith(key + ":")] for key in BLOCK_FIELDS}
+    named = [os.path.join(root, line[len("plan:"):].strip().strip("`")) for line in fields["plan"]]
+    if [os.path.realpath(p) for p in named] != [os.path.realpath(plan)]:
+        return "plan-mismatch", [], f"the held run is on {plan}; its block names {', '.join(named) or 'no plan'}"
+    if any(len(found) != 1 for found in fields.values()):
+        return "plan-metadata", [], "the block does not hold each field once, at a line start"
+    return None, [found[0] for found in fields.values()], (
+        f"no ready envelope for {handoff_id}; this root's held run names it")
+
+
 def ready_refusal(root, handoff_id, text):
     """The code that keeps a v1 `ready` from publishing, or None. It runs the successor's
     own checks (check_block), then reads the three fields the way `checkpoint` writes them,
@@ -1078,7 +1117,7 @@ def main(argv=None):
     p.add_argument("--code", required=True, choices=FAILURE_CODES + ERRORS)
     p.add_argument("--plan", help="plan file (recorded as null when omitted)")
     p.add_argument('--handoff-root')
-    p = sub.add_parser("plan", help="print the plan <id>.ready.json names; exit 3 no-ready",
+    p = sub.add_parser("plan", help="print the plan <id>.ready.json names, or resume-held; exit 3 with a code",
                        example=f"{h} plan --root <repo> {hid}")
     p.add_argument("--root", required=True)
     p.add_argument("--handoff-id", required=True, type=handoff_id_arg)
@@ -1138,8 +1177,13 @@ def main(argv=None):
         ready = read_ready(source, args.handoff_id)
         plan = ready.get("plan") if ready else None
         if not isinstance(plan, str) or not os.path.isabs(plan):
-            print("no-ready")
-            return 3
+            code, lines, note = "no-ready", [], None
+            if ready is None and args.handoff_root is None:
+                code, lines, note = held_plan(os.path.realpath(args.root), args.handoff_id)
+            if note:
+                print(note, file=sys.stderr)
+            print("\n".join(["resume-held", *lines]) if code is None else code)
+            return 0 if code is None else 3
         print(plan)
         return 0
     if args.cmd == "verify":

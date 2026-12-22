@@ -87,6 +87,11 @@ rewrites:
   - glob: skills/*/SKILL.md
     pattern: '\A(---\n(?:(?!---\n).*\n)*?---\n)'
     replace: '\1\n> On Codex, `<planning-plugin>` is this plugin''s installed folder: the folder that holds `skills/` and `.codex-plugin/`, which is `../..` from this SKILL.md. In a shell command use its absolute path, quoted.\n'
+  # A shell read of a long SKILL.md comes back cut in the middle, so its first lines say how
+  # to read the rest. The trunk, longer still, carries the same note in its override.
+  - glob: skills/planning-projects/SKILL.md
+    pattern: '\A(---\n(?:(?!---\n).*\n)*?---\n\n)'
+    replace: '\1> **This file is long.** If the output you got was cut ("truncated"), read the file again before you act on it: `sed -n ''1,300p''`, then the next 300 lines, to the last line.\n>\n'
   # Outside Plan mode, Codex asks through request_user_input_async, which returns
   # {"accepted":true} at once; the reply comes later as a user message. Planning sessions
   # took that as leave to go on: they wrote the plan seconds later on assumed answers,
@@ -105,13 +110,13 @@ features:
     note: 'each skill appears as planning:<skill> and is invoked as $planning:<skill>'
   - id: agents
     status: equivalent
-    note: 'a plugin cannot ship agent roles, so an installer writes them as TOML under $CODEX_HOME/agents'
+    note: 'a plugin cannot ship agent roles, so an installer writes them as TOML under $CODEX_HOME/agents, at each install on the newest model of the template''s tier that the account''s list (models_cache.json) shows and does not ask to upgrade; Codex has no name for a tier without a version. scripts/install-agents.py says what it does with no such model, no list, or an edited role'
   - id: review-dispatch
     status: equivalent
     note: 'a review runs as an agent spawned from an installed role; the review ledger also reads in-session review lines'
   - id: parallel-dispatch
     status: equivalent
-    note: 'spawn_agent, in batches of at most 6 at depth 1'
+    note: 'spawn_agent with fork_turns none, as many at once as Codex has free slots (it tells the session how many)'
   - id: stop-continue
     status: equivalent
     note: 'a Stop hook fork continues every final stop of a plan in flight by returning decision block with a reason, since nothing resumes a Codex turn; it runs once the user trusts it in /hooks, in a session started with CODEX_PLAN_CONTINUE=1'
@@ -129,6 +134,7 @@ features:
     note: 'the writer learns its id from $PLANNING_SUPERVISOR_ID_CMD, as on every host'
   - id: plan-progress
     status: native
+    note: 'the run state is kept in the git folder (plan-state-runs), which the workspace-write sandbox keeps read-only, so each change asks for approval; a linked worktree has two such folders and writable_roots must list both; a records home outside the project is read-only until writable_roots lists it, and is skipped when it does not exist (codex-cli 0.179.0, folders measured with `codex sandbox`). Codex''s docs say a hook runs only once trusted, and again after it changes. scripts/host-check.py says at Preflight what holds in the session'
   - id: statusline
     status: equivalent
     note: 'experimental: the plugin''s MCP server scripts/statusline-provider.py draws the bar in Codex''s footer once the user runs `codex features enable tui_extensions_statusline` ("Custom status line") and picks the provider Plan progress in /statusline; the footer keeps the user''s status-line items above the bar, all but task-progress; each plan row is the status line''s own text and colours (the tree glyph under a master, the names on one column, the 20-cell bar), kept by text.preserveWhitespace and `#RRGGBB` colours; it needs codex-cli 0.178.0 or later'
@@ -140,7 +146,10 @@ features:
     note: 'a local handoff pack only; Codex has no design tool to read from'
   - id: context-usage
     status: equivalent
-    note: 'a fork reads Codex''s session rollout files instead of a transcript'
+    note: 'a fork reads Codex''s session rollout files instead of a transcript; the limit is where Codex compacts: seen in the session, else configured, else 90% of the model''s window (codex-cli 0.179.0; 19 compactions inside a turn read on 2026-12-22, 235101 to 244769 of 244800 and 448117 of 450000)'
+  - id: run-card
+    status: equivalent
+    note: 'SessionStart with the matcher compact runs hooks/run-card.sh once the user trusts it; Codex documents that the hook''s stdout reaches the model. Checked with Codex''s payload shape and real rollouts, not in a live compaction'
   - id: commands
     status: absent
     note: 'no slash commands: Codex invokes skills by name, and the one command installs a status line Codex does not have'

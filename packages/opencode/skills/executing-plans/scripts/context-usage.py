@@ -37,15 +37,35 @@ These are OpenCode 2's tables; a store holding only version 1's (`session`, `mes
     window   `limit.context` for that message's `model.providerID`/`model.id`, from the
              first source that has it, in the order OpenCode applies them: `--window N`;
              `provider.<id>.models.<id>.limit.context` in the session folder's
-             `opencode.json`, then in `$XDG_CONFIG_HOME/opencode/opencode.json` (default
-             `~/.config/opencode/`); the store's model catalog (the `kv` row
+             config files (`compact at`, below); the store's model catalog (the `kv` row
              `models-dev:v<N>:catalog`, whose `base` is base64 of gzipped JSON: a list of
              providers, each `{info: {id}, models: [{id, limit}]}`), which is where
              OpenCode 2 keeps it: 2.5.1 wrote it as v7 and 2.6.4 writes v9, in the same
              shape, so every such row is read, highest N first; then the version 1 models cache
              `$XDG_CACHE_HOME/opencode/models.json` (default `~/.cache/opencode/`). A
-             model none of them lists is verdict `unknown`. A config file that is not
-             plain JSON (`opencode.jsonc`, comments) is not read.
+             model none of them lists is verdict `unknown` unless `--limit` is given.
+    limit    what every percentage is taken of, the tokens at which the host compacts.
+             The first that answers, named in `limit_source`:
+               flag                `--limit N`
+               no-auto-compaction  the window: `compaction.auto` is false
+               observed            the context just before this session's latest automatic
+                                   compaction, on the model in use now. One more than 20%
+                                   under or 10% over the computed point is not taken:
+                                   OpenCode can also compact an idle session early, and
+                                   the settings may have changed since.
+               config              the window less `compaction.buffer`, a token count or a
+                                   share such as "20%"
+               model-default       the window less 15%, and never less than 16,000 tokens
+                                   once the window is 32,000 or more: OpenCode 2.6.4's own
+                                   rule (seven sessions compacted at 887K to 891K of
+                                   1,048,576)
+             A model with a `limit.input` under its context compacts by that number.
+    compact at  the config files are OpenCode's: `opencode.json` and `.jsonc` in its config
+             folder (`$OPENCODE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/opencode`), in the
+             session's folder and each one above it, in their `.opencode/`, and
+             `$OPENCODE_CONFIG`. For each setting the last of these that has it wins. A
+             setting from a system folder, a remote config or `$OPENCODE_CONFIG_CONTENT`
+             is not seen: pass `--limit`.
     compact  a message of type `compaction` with status `completed` resets the
              stage-cost baseline, so no cost spans one. Its own tokens are the
              summarising call's, so it is a marker, never `now` or a baseline.
@@ -59,7 +79,7 @@ These are OpenCode 2's tables; a store holding only version 1's (`session`, `mes
 `HOME`. The store's schema is OpenCode's internal one, not a published interface; a row
 this fork does not recognise is skipped, and a session with no usage is `unknown`.
 
-Verdicts: `handoff` when pct > 50, else `continue`; `unknown` for anything the
+Verdicts: `handoff` above the numbers in verdict(), else `continue`; `unknown` for anything the
 script cannot prove. An owner's rollover request — the supervisor's request file,
 naming the id the supervisor's identity command gives this session, read only by handoff-envelope.py's
 reader (no second parser) — is `handoff` whatever else holds (rule requested); the
@@ -85,7 +105,14 @@ import subprocess
 import sys
 import urllib.parse
 
-HANDOFF_PCT = 50.0
+# The two numbers of the context rule, each a percent of `limit`: hand off when the context
+# alone is above HANDOFF_PCT, or when it plus the last stage's cost is above FIT_PCT.
+# 60: a long OpenCode run stopped writing its commit trailers from about 650K tokens of a
+# 1,048,576 window, 73% of the default limit, and 60% ends a session before that. 90: a stage may use what is left, but not run into the compaction.
+HANDOFF_PCT = 60.0
+FIT_PCT = 90.0
+# A session's first stage has no cost to project, so it runs on up to this much of `limit`.
+FIRST_STAGE_CEILING_PCT = 80.0
 # Floor under the dead-weight and sub-plan-boundary rules: below it a fresh session buys
 # too little to be worth the handoff.
 FLOOR_PCT = 25.0
@@ -196,7 +223,7 @@ def _json(text):
     """A row's `data` column as a dict, or None when it is not a JSON object."""
     try:
         v = json.loads(text)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return None
     return v if isinstance(v, dict) else None
 
@@ -232,7 +259,7 @@ def _usage(msg):
     cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
     try:
         return int(tokens.get("input") or 0) + int(cache.get("read") or 0) + int(cache.get("write") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -291,7 +318,8 @@ def measure(con, sid):
     """Read one session's messages and parts. Returns a dict, or None on a store error.
 
     Keys: now (int or None), model (str or None), provider (str or None), rows (int),
-    stage_costs (list), compactions (int).
+    stage_costs (list), compactions (int), compacted_at ((provider, model), tokens) or None:
+    the context of the last message before the latest automatic compaction.
 
     A stage's cost is the context at its `Stage N green` command minus the baseline:
     the previous green command, or the first counted message of the session. A completed
@@ -299,6 +327,7 @@ def measure(con, sid):
     ever spans a compaction.
     """
     now = model = provider = None
+    compacted_at = None
     rows = compactions = 0
     baseline = None
     after_compaction = False
@@ -319,6 +348,8 @@ def measure(con, sid):
         if kind == "compaction":
             if msg.get("status") == "completed":
                 compactions += 1
+                if msg.get("reason") == "auto" and now is not None:
+                    compacted_at = ((provider, model), now)
                 baseline, after_compaction = None, True
             continue
         if kind != "assistant":
@@ -340,7 +371,8 @@ def measure(con, sid):
                                     "at": now, "after_compaction": after_compaction})
                 baseline, after_compaction = now, False
     return {"now": now, "model": model, "provider": provider, "rows": rows,
-            "stage_costs": stage_costs, "compactions": compactions}
+            "stage_costs": stage_costs, "compactions": compactions,
+            "compacted_at": compacted_at}
 
 
 # OpenCode renumbers the catalog's key as its format version moves (v7 on 2.5.1, v9 on
@@ -353,23 +385,78 @@ CATALOG_KEY_RE = re.compile(r"^models-dev:v(\d+):catalog$")
 def _positive(v):
     try:
         v = int(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return v if v > 0 else None
 
 
 def config_window(path, provider, model):
-    """`provider.<provider>.models.<model>.limit.context` in an opencode.json, or None."""
+    """(context, input) of `provider.<provider>.models.<model>.limit` in an opencode.json
+    (`providers` in version 2's shape); None for a number it does not have."""
+    data = read_config(path)
+    for key in ("providers", "provider"):
+        try:
+            limit = data[key][provider]["models"][model]["limit"]
+            return _positive(limit.get("context")), _positive(limit.get("input"))
+        except (KeyError, TypeError, AttributeError):
+            continue
+    return None, None
+
+
+def read_config(path):
+    """An opencode.json or .jsonc as a dict, comments and trailing commas allowed as
+    OpenCode allows them; {} when it cannot be read."""
     try:
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-        return _positive(data["provider"][provider]["models"][model]["limit"]["context"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+        with open(path, encoding="utf-8-sig") as fh:
+            text = fh.read()
+        string = r'("(?:\\.|[^"\\])*")'
+        text = re.sub(string + r"|//[^\n]*|/\*.*?\*/", lambda m: m.group(1) or " ", text, flags=re.S)
+        data = json.loads(re.sub(string + r"|,(?=\s*[}\]])", lambda m: m.group(1) or "", text))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def config_files(folder, env, home):
+    """Every config file OpenCode may read for a session in `folder`, the one that wins first."""
+    names = ("opencode.jsonc", "opencode.json")
+    ups = []
+    while folder:
+        ups.append(folder)
+        folder = os.path.dirname(folder) if os.path.dirname(folder) != folder else None
+    mine = env.get("OPENCODE_CONFIG_DIR") or os.path.join(
+        env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "opencode")
+    files = [env["OPENCODE_CONFIG"]] if env.get("OPENCODE_CONFIG") else []
+    for where in [os.path.join(d, ".opencode") for d in ups] + ups + [mine]:
+        files += [os.path.join(where, n) for n in names]
+    return files
+
+
+def compaction_setting(paths, key):
+    """The first `compaction.<key>` that is set, or None."""
+    for path in paths:
+        part = read_config(path).get("compaction")
+        if isinstance(part, dict) and part.get(key) is not None:
+            return part[key]
+    return None
+
+
+def compacts_at(size, buffer):
+    """The tokens at which OpenCode 2.6.4 compacts a model of `size`, as it computes them."""
+    keep = None
+    if isinstance(buffer, str):
+        m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*%\s*", buffer)
+        keep = int(size * min(float(m.group(1)), 100) / 100 + 0.5) if m else None
+    elif isinstance(buffer, (int, float)) and not isinstance(buffer, bool) \
+            and 0 <= buffer < size:
+        keep = int(buffer)
+    if keep is not None and keep < size:
+        return size - keep, "config"
+    return size - max(int(size * 0.15), 16000 if size >= 32000 else 0), "model-default"
 
 
 def _catalog_row_window(value, provider, model):
-    """`limit.context` for provider/model in one catalog row's value, or None."""
+    """(context, input) for provider/model in one catalog row's value; None for a missing one."""
     try:
         base = json.loads(gzip.decompress(base64.b64decode(json.loads(value)["base"])))
         for entry in base:
@@ -377,14 +464,15 @@ def _catalog_row_window(value, provider, model):
                 continue
             for m in entry.get("models") or []:
                 if m.get("id") == model:
-                    return _positive((m.get("limit") or {}).get("context"))
+                    limit = m.get("limit") or {}
+                    return _positive(limit.get("context")), _positive(limit.get("input"))
     except (ValueError, KeyError, TypeError, AttributeError, OSError, EOFError):
-        return None
-    return None
+        return None, None
+    return None, None
 
 
 def catalog_window(con, provider, model):
-    """`limit.context` for provider/model in the store's model catalog, or None.
+    """(context, input) for provider/model in the store's model catalog, or (None, None).
 
     Every `models-dev:v<N>:catalog` row is tried, highest N first: the running OpenCode
     writes the highest, and a row an older version left behind still answers for a model
@@ -392,17 +480,17 @@ def catalog_window(con, provider, model):
     try:
         rows = con.execute("select key, value from kv where key like ?", (CATALOG_KEY_LIKE,)).fetchall()
     except sqlite3.Error:
-        return None
+        return None, None
     versioned = []
     for key, value in rows:
         m = CATALOG_KEY_RE.match(key) if isinstance(key, str) else None
         if m:
             versioned.append((int(m.group(1)), value))
     for _, value in sorted(versioned, key=lambda kv: kv[0], reverse=True):
-        window = _catalog_row_window(value, provider, model)
-        if window is not None:
-            return window
-    return None
+        found = _catalog_row_window(value, provider, model)
+        if found[0] is not None:
+            return found
+    return None, None
 
 
 def session_dir(con, sid):
@@ -522,14 +610,14 @@ def other_root(args, env, cwd):
 
 
 def model_window(path, provider, model):
-    """`limit.context` for provider/model in the models cache, or None."""
+    """(context, input) for provider/model in the models cache, or (None, None)."""
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
-        win = int(data[provider]["models"][model]["limit"]["context"])
-        return win if win > 0 else None
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+        limit = data[provider]["models"][model]["limit"]
+        return _positive(limit["context"]), _positive(limit.get("input"))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None, None
 
 
 def stage_paths(plan_text):
@@ -588,10 +676,11 @@ def verdict(result):
       requested          owner's rollover request for this session -> handoff, always
       other repository   next sub-plan runs elsewhere and a v2 reader is advertised -> handoff
       sub-plan boundary  handoff unless pct < 25
-      first stage        no stage committed green this session -> continue, always
-      context            pct > 50, or pct + last_stage_cost_pct > 50 -> handoff
+      first stage        no stage committed green this session -> continue up to
+                         FIRST_STAGE_CEILING_PCT, handoff above it
+      context            pct > HANDOFF_PCT, or pct + last_stage_cost_pct > FIT_PCT -> handoff
       dead weight        next stage disjoint from this session's stages and pct > 25 -> handoff
-    Anything unproven is `unknown`, which never stops a run.
+    Every percentage is of `limit`. Anything unproven is `unknown`, which never stops a run.
     """
     if result.get("_requested"):
         return "handoff", "rule requested: owner asked for a rollover"
@@ -601,31 +690,35 @@ def verdict(result):
     if result.get("_unknown"):
         return "unknown", result["_unknown"]
     pct, proj = result["pct"], result["projected_pct"]
-    nums = (f"now={result['now']} of window={result['window']} "
-            f"({result['window_source']}) is {pct}%")
+    nums = (f"now={result['now']} of limit={result['limit']} ({result['limit_source']}; "
+            f"window {result['window']}, {result['window_source']}) is {pct}%")
     if result.get("_sub_plan_boundary"):
         if pct < FLOOR_PCT:
             return "continue", f"rule sub-plan boundary: {nums} < {FLOOR_PCT:g}% floor"
         return "handoff", f"rule sub-plan boundary: {nums} >= {FLOOR_PCT:g}% floor"
     if result["last_stage_cost"] is None:
-        return "continue", (f"rule first stage: no Stage N green commit in this session, "
-                            f"so the first stage of a session always runs; {nums}")
+        if pct > FIRST_STAGE_CEILING_PCT:
+            return "handoff", (f"rule first stage ceiling: no Stage N green commit in this "
+                               f"session, but {nums} > {FIRST_STAGE_CEILING_PCT:g}%")
+        return "continue", (f"rule first stage: no Stage N green commit in this session, so its "
+                            f"first stage runs up to {FIRST_STAGE_CEILING_PCT:g}%; {nums}")
     if pct > HANDOFF_PCT:
         return "handoff", f"rule context: {nums} > {HANDOFF_PCT:g}%"
-    if proj > HANDOFF_PCT:
+    if proj > FIT_PCT:
         return "handoff", (f"rule context: {nums} + last_stage_cost={result['last_stage_cost']} "
-                           f"projects {proj}% > {HANDOFF_PCT:g}%")
+                           f"projects {proj}% > {FIT_PCT:g}%")
     dj = result.get("disjoint")
     if dj is True and pct > FLOOR_PCT:
         return "handoff", (f"rule dead weight: {result['_disjoint_why']}, and {nums} "
                            f"> {FLOOR_PCT:g}% floor")
     tail = f"; disjoint={dj} ({result['_disjoint_why']})" if dj is not None else ""
-    return "continue", (f"rule context: {nums}, projected {proj}% <= {HANDOFF_PCT:g}%{tail}")
+    return "continue", (f"rule context: {nums}, projected {proj}% <= {FIT_PCT:g}%{tail}")
 
 
 
 def build(args, env, cwd, home):
-    res = {"now": None, "window": None, "window_source": None, "pct": None,
+    res = {"now": None, "window": None, "window_source": None,
+           "limit": None, "limit_source": None, "pct": None,
            "stage_costs": [], "last_stage_cost": None, "projected_pct": None,
            "model": None, "transcript": None, "session": None, "compactions": None,
            "disjoint": None, "_sub_plan_boundary": args.sub_plan_boundary,
@@ -641,7 +734,7 @@ def build(args, env, cwd, home):
     if con is None:
         res["_unknown"] = why
         return res
-    folder = cat = None
+    folder, cat = None, (None, None)
     try:
         sid, why = locate_session(con, args.session, cwd)
         res["session"] = sid
@@ -669,31 +762,38 @@ def build(args, env, cwd, home):
     if m["stage_costs"]:
         res["last_stage_cost"] = m["stage_costs"][-1]["cost"]
     models = args.models or default_models(env, home)
-    configs = [os.path.join(folder, "opencode.json")] if folder else []
-    configs.append(os.path.join(env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"),
-                                "opencode", "opencode.json"))
-    window, source = None, None
+    configs = config_files(folder, env, home)
+    window = source = None
+    # OpenCode merges a model's `limit` key by key, so an input limit may come from elsewhere.
+    limits = [config_window(path, m["provider"], m["model"]) for path in configs]
     if args.window:
         window, source = args.window, f"session {sid}, --window"
-    for path in configs:
+    for path, (context, _) in zip(configs, limits):
         if window is None:
-            window = config_window(path, m["provider"], m["model"])
+            window = context
             source = f"session {sid}, {res['model']} limit.context in {path}"
-    if window is None and cat is not None:
-        window, source = cat, f"session {sid}, {res['model']} limit.context in {db} catalog"
+    if window is None and cat[0] is not None:
+        window, source = cat[0], f"session {sid}, {res['model']} limit.context in {db} catalog"
+    cached = model_window(models, m["provider"], m["model"])
     if window is None:
-        window = model_window(models, m["provider"], m["model"])
+        window = cached[0]
         source = f"session {sid}, {res['model']} limit.context in {models}"
     res["window_source"] = source
-    if window is None:
+    most = next((most for _, most in limits + [cat, cached] if most is not None), None)
+    seen = m["compacted_at"]
+    limit, res["limit_source"] = resolve_limit(
+        args.limit, window, most, seen[1] if seen and seen[0] == (m["provider"], m["model"]) else None,
+        compaction_setting(configs, "auto"),
+        next((b for b in (compaction_setting(configs, k) for k in ("buffer", "reserved")) if b is not None), None))
+    if limit is None:
         res["_unknown"] = (f"session {sid}: {res['model']} has no limit.context in "
-                           f"{' or '.join(configs)}, the store's catalog or {models}, "
-                           f"and no --window was given; now={m['now']}")
+                           f"any opencode.json, the store's catalog or {models}, "
+                           f"and no --window or --limit was given; now={m['now']}")
         return res
-    res["window"] = window
-    res["pct"] = round(m["now"] / window * 100, 1)
+    res["window"], res["limit"] = window, limit
+    res["pct"] = round(m["now"] / limit * 100, 1)
     if res["last_stage_cost"] is not None:
-        res["projected_pct"] = round(res["pct"] + res["last_stage_cost"] / window * 100, 1)
+        res["projected_pct"] = round(res["pct"] + res["last_stage_cost"] / limit * 100, 1)
     plan = args.plan or state_plan(cwd)
     if plan:
         done = [c["stage"] for c in m["stage_costs"]]
@@ -703,6 +803,22 @@ def build(args, env, cwd, home):
         else:
             res["disjoint"], res["_disjoint_why"] = disjointness(plan, nxt, done)
     return res
+
+
+def resolve_limit(limit_arg, window, most=None, observed=None, auto=None, buffer=None):
+    """Return (limit, limit_source): the tokens at which this host compacts, which every
+    percentage is taken of. `most` is the model's `limit.input`; `observed` the context at
+    this session's latest automatic compaction; `auto` and `buffer` the config's settings."""
+    if limit_arg:
+        return limit_arg, "flag"
+    if not window:
+        return None, None
+    if auto is False:
+        return window, "no-auto-compaction"
+    limit, source = compacts_at(min(window, most or window), buffer)
+    if observed and 0.8 * limit <= observed <= min(window, 1.1 * limit):
+        return observed, "observed"
+    return limit, source
 
 
 def positive_int(text):
@@ -751,6 +867,10 @@ def main(argv=None):
     ap.add_argument("--transcript", help="opencode.db path (default: the XDG data dir's)")
     ap.add_argument("--models", help="models.json path (default: the XDG cache dir's)")
     ap.add_argument("--window", type=positive_int, help="context window in tokens (wins)")
+    ap.add_argument("--limit", type=positive_int,
+                    help="tokens at which this host compacts, which the percentages are "
+                         "taken of (wins; default: read from the session, "
+                         "the config, or the model's default)")
     ap.add_argument("--format", choices=("text", "json"), default="text")
     ap.add_argument("--plan", help="plan file, to judge the next stage's disjointness "
                     "(default: the plan the run state names)")
@@ -773,7 +893,8 @@ def main(argv=None):
         print(json.dumps(res))
     else:
         print(f"context-usage: verdict={res['verdict']} now={fmt(res['now'])} "
-              f"window={fmt(res['window'])} pct={fmt(res['pct'])} "
+              f"window={fmt(res['window'])} limit={fmt(res['limit'])} "
+              f"limit_source={fmt(res['limit_source'])} pct={fmt(res['pct'])} "
               f"projected_pct={fmt(res['projected_pct'])} disjoint={fmt(res['disjoint'])} "
               f"reason: {res['reason']}")
     return 0

@@ -45,7 +45,10 @@ the session instead. A headless session (`grok -p`) has no status row: `unknown`
 
 Window: `--window N` wins, else the reading's own `context_window_size`.
 
-Verdicts: `handoff` when pct > 50, else `continue`; `unknown` for anything the
+Limit, what every percentage is taken of (the tokens at which the host compacts):
+`--limit N` (`limit_source=flag`), else the window (`limit_source=window`).
+
+Verdicts: `handoff` above the numbers in verdict(), else `continue`; `unknown` for anything the
 script cannot prove. An owner's rollover request through the supervisor is `handoff`
 whatever else holds (rule requested), read by handoff-envelope.py's reader as in core.
 Every verdict carries a `reason` naming the rule and numbers. An `unknown` verdict never
@@ -77,7 +80,12 @@ MAX_SCAN = 200
 # prefix it `Sub-plan K`.
 GREEN_SUBJECT = re.compile(r"^(?:Sub-plan\s+(\d+)\s+)?Stage\s+(\d+)\s+green\b", re.I)
 
+# The two numbers of the context rule, each a percent of `limit`: hand off when the context
+# alone is above HANDOFF_PCT, or when it plus the last stage's cost is above FIT_PCT.
 HANDOFF_PCT = 50.0
+FIT_PCT = 50.0
+# A session's first stage has no cost to project, so it runs on up to this much of `limit`.
+FIRST_STAGE_CEILING_PCT = 80.0
 
 # Floor under the dead-weight and sub-plan-boundary rules: below it a fresh session buys
 # too little to be worth the handoff.
@@ -510,10 +518,11 @@ def verdict(result):
       requested          owner's rollover request for this session -> handoff, always
       other repository   next sub-plan runs elsewhere and a v2 reader is advertised -> handoff
       sub-plan boundary  handoff unless pct < 25
-      first stage        no stage committed green this session -> continue, always
-      context            pct > 50, or pct + last_stage_cost_pct > 50 -> handoff
+      first stage        no stage committed green this session -> continue up to
+                         FIRST_STAGE_CEILING_PCT, handoff above it
+      context            pct > HANDOFF_PCT, or pct + last_stage_cost_pct > FIT_PCT -> handoff
       dead weight        next stage disjoint from this session's stages and pct > 25 -> handoff
-    Anything unproven is `unknown`, which never stops a run.
+    Every percentage is of `limit`. Anything unproven is `unknown`, which never stops a run.
     """
     if result.get("_requested"):
         return "handoff", "rule requested: owner asked for a rollover"
@@ -523,26 +532,33 @@ def verdict(result):
     if result.get("_unknown"):
         return "unknown", result["_unknown"]
     pct, proj = result["pct"], result["projected_pct"]
-    nums = (f"now={result['now']} of window={result['window']} "
-            f"({result['window_source']}) is {pct}%")
+    if result["limit_source"] == "window":
+        nums = (f"now={result['now']} of window={result['window']} "
+                f"({result['window_source']}) is {pct}%")
+    else:
+        nums = (f"now={result['now']} of limit={result['limit']} "
+                f"({result['limit_source']}) is {pct}%")
     if result.get("_sub_plan_boundary"):
         if pct < FLOOR_PCT:
             return "continue", f"rule sub-plan boundary: {nums} < {FLOOR_PCT:g}% floor"
         return "handoff", f"rule sub-plan boundary: {nums} >= {FLOOR_PCT:g}% floor"
     if result["last_stage_cost"] is None:
-        return "continue", (f"rule first stage: no Stage N green commit in this session, "
-                            f"so the first stage of a session always runs; {nums}")
+        if pct > FIRST_STAGE_CEILING_PCT:
+            return "handoff", (f"rule first stage ceiling: no Stage N green commit in this "
+                               f"session, but {nums} > {FIRST_STAGE_CEILING_PCT:g}%")
+        return "continue", (f"rule first stage: no Stage N green commit in this session, so its "
+                            f"first stage runs up to {FIRST_STAGE_CEILING_PCT:g}%; {nums}")
     if pct > HANDOFF_PCT:
         return "handoff", f"rule context: {nums} > {HANDOFF_PCT:g}%"
-    if proj > HANDOFF_PCT:
+    if proj > FIT_PCT:
         return "handoff", (f"rule context: {nums} + last_stage_cost={result['last_stage_cost']} "
-                           f"projects {proj}% > {HANDOFF_PCT:g}%")
+                           f"projects {proj}% > {FIT_PCT:g}%")
     dj = result.get("disjoint")
     if dj is True and pct > FLOOR_PCT:
         return "handoff", (f"rule dead weight: {result['_disjoint_why']}, and {nums} "
                            f"> {FLOOR_PCT:g}% floor")
     tail = f"; disjoint={dj} ({result['_disjoint_why']})" if dj is not None else ""
-    return "continue", (f"rule context: {nums}, projected {proj}% <= {HANDOFF_PCT:g}%{tail}")
+    return "continue", (f"rule context: {nums}, projected {proj}% <= {FIT_PCT:g}%{tail}")
 
 
 def other_root(args, env, cwd):
@@ -573,7 +589,8 @@ def other_root(args, env, cwd):
 
 
 def build(args, env, cwd, home):
-    res = {"now": None, "window": None, "window_source": None, "pct": None,
+    res = {"now": None, "window": None, "window_source": None,
+           "limit": None, "limit_source": None, "pct": None,
            "stage_costs": [], "last_stage_cost": None, "projected_pct": None,
            "session": None, "store": None, "compactions": None, "disjoint": None,
            "_sub_plan_boundary": args.sub_plan_boundary,
@@ -619,13 +636,14 @@ def build(args, env, cwd, home):
         window, res["window_source"] = args.window, "--window"
     else:
         window, res["window_source"] = e["window"], f"status line, session {sid}"
-    res["window"] = window
-    res["pct"] = round(e["tokens"] / window * 100, 1)
+    limit, res["limit_source"] = resolve_limit(args.limit, window)
+    res["window"], res["limit"] = window, limit
+    res["pct"] = round(e["tokens"] / limit * 100, 1)
     if greens and res["last_stage_cost"] is None:
         res["_unknown"] = (f"Stage {greens[-1]['stage']} green has no measured cost")
         return res
     if res["last_stage_cost"] is not None:
-        res["projected_pct"] = round(res["pct"] + res["last_stage_cost"] / window * 100, 1)
+        res["projected_pct"] = round(res["pct"] + res["last_stage_cost"] / limit * 100, 1)
     plan = args.plan or state_plan(cwd)
     if plan:
         done = [c["stage"] for c in greens]
@@ -635,6 +653,14 @@ def build(args, env, cwd, home):
         else:
             res["disjoint"], res["_disjoint_why"] = disjointness(plan, nxt, done)
     return res
+
+
+def resolve_limit(limit_arg, window):
+    """Return (limit, limit_source): the tokens at which this host compacts, which every
+    percentage is taken of. With nothing better to go by it is the window."""
+    if limit_arg:
+        return limit_arg, "flag"
+    return (window, "window") if window else (None, None)
 
 
 def positive_int(text):
@@ -678,6 +704,9 @@ def main(argv=None):
     ap = ExampleParser(prog="context-usage",
                        example='python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py --plan <plan>')
     ap.add_argument("--window", type=positive_int, help="context window in tokens (wins)")
+    ap.add_argument("--limit", type=positive_int,
+                    help="tokens at which this host compacts, which the percentages are "
+                         "taken of (wins; default: the window)")
     ap.add_argument("--format", choices=("text", "json"), default="text")
     ap.add_argument("--plan", help="plan file, to judge the next stage's disjointness "
                     "(default: the plan the run state names)")
@@ -711,7 +740,8 @@ def main(argv=None):
         print(json.dumps(res))
     else:
         print(f"context-usage: verdict={res['verdict']} now={fmt(res['now'])} "
-              f"window={fmt(res['window'])} pct={fmt(res['pct'])} "
+              f"window={fmt(res['window'])} limit={fmt(res['limit'])} "
+              f"limit_source={fmt(res['limit_source'])} pct={fmt(res['pct'])} "
               f"projected_pct={fmt(res['projected_pct'])} disjoint={fmt(res['disjoint'])} "
               f"reason: {res['reason']}")
     return 0

@@ -1255,6 +1255,99 @@ try:
           f"outcome ({rc}, {out!r}, {err[:120]!r})")
     check(tree(hd) == ["request.json"], f"and writes no outcome ({tree(hd)})")
 
+    print("plan: a held run whose envelope is gone")
+    KEYS = ["handoff_id", "reason", "cwd", "branch", "plan", "next"]
+
+    def held(name, state_id, block_id=None, after="", hold=True):
+        """A repo whose run is held for `state_id`, with no envelope on disk."""
+        root = fixture_repo(tmp, name)
+        plan = root / "p.md"
+        plan.write_text(f"# A plan\n\n**RESUME HERE (2026-12-19):**\nhandoff_id: {block_id or state_id}\n"
+                        f"reason: rule context\ncwd: {root}\nbranch: feature\nplan: {plan}\nnext: Task 2.1 — go on\n"
+                        + after, encoding="utf-8")
+        plan_state(root, "init", 0, {"plan": str(plan), "source": "Fixture owner", "scope": "plan"})
+        if hold:
+            plan_state(root, "set-blocker", 1, {
+                "disposition": "handoff", "prevented_operation": "the next stage", "evidence": "the gate",
+                "dependency": "a fresh session", "remaining_work": ["Task 2.1"], "reason": "rule context",
+                "handoff_id": state_id})
+        return root, plan
+
+    def ask_plan(root, hid, *extra):
+        return run(["plan", "--root", str(root), "--handoff-id", hid, *extra], cwd=str(root))
+
+    HA, HB = "h-" + "1a" * 10, "h-" + "2b" * 10
+    root, plan = held("held-gone", HA)
+    before = (root / ".claude/plan-progress.json").read_bytes()
+    rc, out, err = ask_plan(root, HA)
+    lines = out.splitlines()
+    check(rc == 0 and lines[:1] == ["resume-held"] and [l.split(":", 1)[0] for l in lines[1:]] == KEYS
+          and f"plan: {plan}" in lines and "next: Task 2.1 — go on" in lines,
+          f"the held run that names the id answers resume-held with the block's six fields ({rc}, {out!r})")
+    check(len(err.splitlines()) == 1 and "no ready envelope" in err and HA in err,
+          f"and one stderr line says there is no envelope ({err!r})")
+    check((root / ".claude/plan-progress.json").read_bytes() == before
+          and not (root / ".claude/handoffs").exists(), "and it writes nothing")
+    rc, out, _ = ask_plan(root, HB)
+    check(rc == 3 and out == "no-ready",
+          f"an id the held run does not name is no-ready (red if the comparison is skipped) ({rc}, {out!r})")
+    hdir = root / ".claude/handoffs"
+    hdir.mkdir()
+    for body in (json.dumps({"event": "HANDOFF_ACCEPTED", "handoff_id": HA}), ""):
+        (hdir / f".{HA}.claim").write_text(body, encoding="utf-8")
+        rc, out, err = ask_plan(root, HA)
+        check(rc == 3 and out == "no-ready" and "claim" in err,
+              f"a handoff another session claimed is not resumed here ({rc}, {out!r}, {err!r})")
+    (hdir / f".{HA}.claim").unlink()
+    (hdir / f"{HA}.ready.json").write_text("{damaged", encoding="utf-8")
+    rc, out, _ = ask_plan(root, HA)
+    check(rc == 3 and out == "no-ready", f"a damaged envelope is not a missing one ({rc}, {out!r})")
+    empty = fixture_repo(tmp, "held-empty")
+    other, _plan = held("held-other", HA)
+    for source, why in ((empty, "asked through another root, this root's held run does not answer"),
+                        (other, "a version-2 adoption (--handoff-root) gets version 2's answer")):
+        rc, out, _ = ask_plan(other, HA, "--handoff-root", str(source))
+        check(rc == 3 and out == "no-ready", f"{why} ({rc}, {out!r})")
+    for name, old, new, want in (
+            ("bullets", "\ncwd: ", "\n- cwd: ", "cwd-mismatch"),
+            ("branch-note", "branch: feature\n", "branch: feature (to be created)\n", "branch-mismatch"),
+            ("other-plan", "/p.md\nnext:", "/q.md\nnext:", "plan-mismatch"),
+            ("two-plans", "\nnext:", "\nplan: /q.md\nnext:", "plan-mismatch"),
+            ("no-plan", "\nplan: ", "\n- plan: ", "plan-mismatch"),
+            ("no-next", "\nnext: ", "\nthen: ", "plan-metadata")):
+        root, plan = held(f"held-{name}", HA)
+        text = plan.read_text(encoding="utf-8")
+        assert text.count(old) == 1, (name, text)
+        plan.write_text(text.replace(old, new), encoding="utf-8")
+        rc, out, _ = ask_plan(root, HA)
+        check(rc == 3 and out == want, f"a block `ready` would not publish is refused: {name} ({rc}, {out!r})")
+    root, _plan = held("held-damaged", HA)
+    (root / ".claude/plan-progress.json").write_text("{damaged", encoding="utf-8")
+    rc, out, err = ask_plan(root, HA)
+    check(rc == 3 and out == "no-ready" and "cannot be read" in err,
+          f"a run that cannot be read says so ({rc}, {out!r}, {err!r})")
+    root, plan = held("held-adopted", HA)
+    ask_plan(root, HA)
+    plan_state(root, "set-blocker", 2, {"disposition": "working", "prevented_operation": "none",
+               "evidence": "this session adopts it", "dependency": "none", "remaining_work": []})
+    rc, out, err = run(["accept", "--root", str(root), "--handoff-id", HA, "--plan", str(plan)], sid=SID, cwd=str(root))
+    check(rc == 0 and (root / f".claude/handoffs/{HA}.accepted.json").is_file(),
+          f"the adoption is then recorded with accept ({rc}, {out!r}, {err!r})")
+    root, _plan = held("held-working", HA, hold=False)
+    rc, out, _ = ask_plan(root, HA)
+    check(rc == 3 and out == "no-ready", f"a run at work is no-ready ({rc}, {out!r})")
+    root, _plan = held("held-older", HA, after=f"\n**RESUME HERE (2026-12-20):**\nhandoff_id: {HB}\n")
+    rc, out, _ = ask_plan(root, HA)
+    check(rc == 3 and out == "id-mismatch", f"a block that is not the last gives verify's refusal ({rc}, {out!r})")
+    root, _plan = held("held-branch", HA)
+    subprocess.run(["git", "-C", str(root), "checkout", "-q", "-b", "elsewhere"], check=True)
+    rc, out, _ = ask_plan(root, HA)
+    check(rc == 3 and out == "no-ready", f"from another branch the run is not this one's ({rc}, {out!r})")
+    root, plan = held("held-ready", HA)
+    rc, out, err = run(["ready", "--root", str(root), "--handoff-id", HA, "--plan", str(plan)], sid=SID, cwd=str(root))
+    rc, out, err = ask_plan(root, HA)
+    check((rc, out, err) == (0, str(plan), ""), f"with the envelope present the answer is unchanged ({rc}, {out!r}, {err!r})")
+
     print("one limit")
     scripts = pathlib.Path(SCRIPT).parent
     writers, parsed = set(), {}

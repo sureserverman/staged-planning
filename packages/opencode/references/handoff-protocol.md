@@ -110,7 +110,12 @@ reads `request.json` first and runs the command only when a valid request is the
 3. The fresh session checks the handoff (`verify`): the `ready` envelope exists for this
    id, the plan is readable, the plan's last `RESUME HERE` block names this id, its `cwd:`
    is the handoff root and its `branch:` is the current branch. It then writes `accepted`,
-   or `failed` with the first failing check as `failure_code`.
+   or `failed` with the first failing check as `failure_code`. When there is no
+   `ready` envelope, `plan` answers `resume-held` if this root's run is still held for this
+   id, no session has claimed it, and its plan's last block is one `ready` would publish and names that
+   plan;
+   the session then resumes that run and writes `accepted` as before. A version-2 adoption
+   (`--handoff-root`) never gets this answer: only its frozen envelope holds the checks.
 4. Only after `accepted` does the supervisor stop the old session.
 
 To ask for a rollover, the supervisor writes `request.json`. The session reads it at its
@@ -123,7 +128,7 @@ next stage gate and hands off there.
 | 0 | done (including `unsupervised`); `verify` passed; `request-pending` found a request; `release-claim` removed the claim (its path on stdout) |
 | 1 | a write was refused (a link, wrong owner, an id already claimed, or an OS error; stderr names which); `request-pending` found none; `release-claim` refused (an outcome exists, the claim holds one, or there is no claim) |
 | 2 | bad arguments |
-| 3 | `verify` failed (the failure code is printed); `plan` found no `ready` envelope |
+| 3 | `verify` failed (the failure code is printed); `plan` found no `ready` envelope and no held run it can resume (`no-ready`, or the code of the check its block failed) |
 
 
 ## Version 2: explicit destinations (reader-first deployment)

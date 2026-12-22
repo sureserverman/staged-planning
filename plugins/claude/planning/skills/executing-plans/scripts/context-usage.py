@@ -37,9 +37,43 @@ Window resolution — the transcript records no window, and the model id carries
        `model` in <cwd>/.claude/settings.local.json, <cwd>/.claude/settings.json,
        $HOME/.claude/settings.json — first found wins), or a context already
        observed in this transcript above the base window.
-    5. A model not in the table has no window → verdict `unknown`.
+    5. A model not in the table has no window → verdict `unknown`, unless `--limit` is given
+       or this transcript shows where the session compacts (below).
+    Where CLAUDE_CODE_DISABLE_1M_CONTEXT is on, any of 2 to 4 is at most 200000.
 
-Verdicts: `handoff` when pct > 50, else `continue`; `unknown` for anything the
+The limit — the tokens at which Claude Code compacts — is what every percentage is taken of.
+The first of these that answers wins, and `limit_source` names it:
+
+    1. `--limit N` (`flag`).
+    2. With automatic compaction off (DISABLE_AUTO_COMPACT, DISABLE_COMPACT,
+       `autoCompactEnabled: false`), the window (`window`).
+    3. The latest automatic compaction of this transcript's current model,
+       `compactMetadata.preTokens` (`observed`), when it is no larger than the window. The
+       field is undocumented. A compaction IDLE_GAP_S or more after the last reply is left
+       out: Claude Code also compacts an idle conversation, far below the point, and marks it
+       automatic too (36 of 240 on one machine, 2026-12-22, each about 54 minutes after the
+       last reply). A window changed since that compaction shows only at the next one.
+    4. A window under 100000, itself (`window`).
+    5. The auto-compact window, at most the model's window:
+         CLAUDE_CODE_AUTO_COMPACT_WINDOW, a count or `200k` / `1M` (`env`); below 100000 it
+           counts as 100000 (`env-minimum`), and what is no size is ignored;
+         a settings file, first found of the three below (`settings`): in one file
+           `modelSettings.<model>.autoCompactWindow`, where /autocompact saves, wins over
+           `autoCompactWindow`; a saved `auto` ends the search at the default; what else is no
+           whole number from 100000 up is ignored;
+         400000 for a model whose own window is 1M, else the window (`auto-compact-default`).
+       The limit is that window less COMPACT_RESERVE, which gives the documented 367K of 400K
+       and 967K of 1M; or CLAUDE_AUTOCOMPACT_PCT_OVERRIDE (1-100) percent of the window where
+       that is lower. With the override and no window set, a 1M model's window is 1M.
+
+Not seen here: the --autocompact flag, managed settings, an account's saved window, a cloud
+session's own point, settings under CLAUDE_CONFIG_DIR, and a settings.local.json that is not
+in cwd (the repository root's, or the main checkout's from a worktree). A compaction in the
+session then shows the real point. Source for the rules:
+https://code.claude.com/docs/en/model-config.md § Context window and auto-compaction,
+env-vars.md and settings-reference.md, read 2026-12-22.
+
+Verdicts: `handoff` above the numbers in verdict(), else `continue`; `unknown` for anything the
 script cannot prove. An owner's rollover request — the supervisor's request file,
 naming the id the supervisor's identity command gives this session, read only by handoff-envelope.py's
 reader (no second parser) — is `handoff` whatever else holds (rule requested); the
@@ -66,13 +100,18 @@ import sys
 # Source: the "Current Models" tables of Anthropic's claude-api skill, and
 #   claude-opus-5-5 from https://platform.claude.com/docs/en/about-claude/models/overview
 #   "Context window" row (1M tokens), as of 2026-09-22.
-# model id -> (base window, supports a 1M window). Every 1M model there states 1M
-# as its default, so for those the base already is 1M. A model the doc does not
+#   claude-opus-5-6 and claude-sonnet-5-6 from
+#   https://platform.claude.com/docs/en/models/overview, the same row, as of 2026-12-22.
+# model id -> (base window, supports a 1M window). The 1M models have 1M as their base,
+# but for the 4.6 ones: Claude Code holds those at 200K without `[1m]` (model-config.md
+# § Default auto-compact thresholds, read 2026-12-22). A model the doc does not
 # list is left out on purpose — it resolves to verdict `unknown`, never a guess.
 MODEL_WINDOWS = {
     "claude-fable-5-2": (1_000_000, True),
     "claude-mythos-5-2": (1_000_000, True),
     "claude-fable-5-1": (1_000_000, True),
+    "claude-opus-5-6": (1_000_000, True),
+    "claude-sonnet-5-6": (1_000_000, True),
     "claude-opus-5-5": (1_000_000, True),
     "claude-sonnet-5-5": (1_000_000, True),
     "claude-haiku-5-5": (1_000_000, True),
@@ -82,12 +121,14 @@ MODEL_WINDOWS = {
     "claude-opus-5": (1_000_000, True),
     "claude-opus-4-8": (1_000_000, True),
     "claude-opus-4-7": (1_000_000, True),
-    "claude-opus-4-6": (1_000_000, True),
+    "claude-opus-4-6": (200_000, True),
     "claude-sonnet-5": (1_000_000, True),
-    "claude-sonnet-4-6": (1_000_000, True),
+    "claude-sonnet-4-6": (200_000, True),
     "claude-haiku-4-5": (200_000, False),
 }
 ONE_M = 1_000_000
+NO_1M_WINDOW = 200_000           # every model's, with CLAUDE_CODE_DISABLE_1M_CONTEXT on
+MAX_SETTINGS_BYTES = 4 * 1024 * 1024
 
 # The live-window sidecar (Window resolution step 2).
 SIDECAR = "plan-context.json"
@@ -95,7 +136,21 @@ MAX_SIDECAR_BYTES = 64 * 1024
 SIDECAR_MAX_AGE_S = 15 * 60
 SIDECAR_FUTURE_S = 60
 
-HANDOFF_PCT = 50.0
+# Claude Code's compaction (see "The limit" above).
+AUTO_WINDOW = 400_000            # its window for a model that has more
+MIN_AUTO_WINDOW = 100_000        # the smallest window it takes
+COMPACT_RESERVE = 33_000         # it compacts this far below the window
+IDLE_GAP_S = 45 * 60             # a compaction this long after the last reply is an idle one
+
+# The two numbers of the context rule, each a percent of `limit`: hand off when the context
+# alone is above HANDOFF_PCT, or when it plus the last stage's cost is above FIT_PCT.
+# Claude Code's, measured over 13 plan runs (2026-12-09 to 2026-12-21): 60 of 74 compactions
+# came at 360K to 385K, and a stage costs 100K to 150K, 27% to 41% of the usual 367K. So a
+# stage that would end above 90% is not started, and above 80% none is.
+HANDOFF_PCT = 80.0
+FIT_PCT = 90.0
+# A session's first stage has no cost to project, so it runs on up to this much of `limit`.
+FIRST_STAGE_CEILING_PCT = 80.0
 # Floor under the dead-weight and sub-plan-boundary rules: below it a fresh session buys
 # too little to be worth the handoff.
 FLOOR_PCT = 25.0
@@ -238,13 +293,14 @@ def measure(path):
     """Read the transcript. Returns a dict, or None when the file cannot be read.
 
     Keys: now (int or None), model (str or None), max_seen (int), rows (int),
-    stage_costs (list), compactions (int).
+    stage_costs (list), compactions (int), observed (int or None: where the latest automatic
+    compaction that followed no idle gap ran).
 
     A stage's cost is the context at its `Stage N green` turn minus the baseline: the
     previous green turn, or the first turn of the session. A compaction row resets the
     baseline to the first turn after it, so no delta ever spans a compaction.
     """
-    now = model = None
+    now = model = observed = last_reply = None
     max_seen = rows = compactions = 0
     baseline = None
     after_compaction = False
@@ -257,13 +313,17 @@ def measure(path):
         for line in fh:
             try:
                 row = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             if not isinstance(row, dict):
                 continue
             if row.get("type") == "user" and row.get("isCompactSummary") is True:
                 compactions += 1
                 baseline, after_compaction = None, True
+                continue
+            if (row.get("type") == "system" and row.get("isSidechain") is not True
+                    and isinstance(row.get("compactMetadata"), dict)):
+                observed = compaction_point(row, last_reply) or observed
                 continue
             if row.get("type") != "assistant":
                 continue
@@ -279,9 +339,12 @@ def measure(path):
                 ctx = (int(usage.get("input_tokens") or 0)
                        + int(usage.get("cache_read_input_tokens") or 0)
                        + int(usage.get("cache_creation_input_tokens") or 0))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
+            if model != msg.get("model"):
+                observed = None              # another model compacts at another point
             now, model = ctx, msg.get("model")
+            last_reply = row_time(row)
             max_seen = max(max_seen, ctx)
             rows += 1
             if baseline is None:
@@ -292,27 +355,60 @@ def measure(path):
                                     "at": ctx, "after_compaction": after_compaction})
                 baseline, after_compaction = ctx, False
     return {"now": now, "model": model, "max_seen": max_seen, "rows": rows,
-            "stage_costs": stage_costs, "compactions": compactions}
+            "stage_costs": stage_costs, "compactions": compactions, "observed": observed}
+
+
+def row_time(row):
+    """A transcript row's time as a datetime with a zone, or None."""
+    try:
+        ts = datetime.datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00"))
+    except (KeyError, AttributeError, TypeError, ValueError):
+        return None
+    return ts if ts.tzinfo else None
+
+
+def compaction_point(row, last_reply):
+    """The tokens an automatic compaction ran at, or None for a manual one, one that followed
+    an idle gap, or a row that does not say. The row is written when the compaction ends, so
+    its own `durationMs` is no part of the gap."""
+    meta = row["compactMetadata"]
+    pre, took = meta.get("preTokens"), meta.get("durationMs")
+    if meta.get("trigger") != "auto" or type(pre) is not int or pre <= 0:
+        return None
+    ended = row_time(row)
+    if ended and last_reply:
+        gap = (ended - last_reply).total_seconds()
+        took = min(took, 10 ** 9) / 1000 if type(took) in (int, float) else 0
+        if gap - took >= IDLE_GAP_S:
+            return None
+    return pre
+
+
+def settings_files(cwd, home):
+    """Yield (path, dict) for each settings file that can be read, first wins."""
+    for path in (os.path.join(cwd, ".claude", "settings.local.json"),
+                 os.path.join(cwd, ".claude", "settings.json"),
+                 os.path.join(home, ".claude", "settings.json")):
+        # O_NONBLOCK: a FIFO in a cloned repo's .claude/ would block open() forever. Only a
+        # regular file is read, and no more than the cap: a link to /dev/zero never ends.
+        # Links are still followed: dotfile managers link settings.json.
+        try:
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as fh:
+                if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                    continue
+                data = json.loads(fh.read(MAX_SETTINGS_BYTES).decode("utf-8"))
+        except Exception:
+            continue
+        if isinstance(data, dict):
+            yield path, data
 
 
 def configured_model(env, cwd, home):
     """Return (source, model string) for the configured model, or None."""
     if env.get("ANTHROPIC_MODEL"):
         return "ANTHROPIC_MODEL", env["ANTHROPIC_MODEL"]
-    for path in (os.path.join(cwd, ".claude", "settings.local.json"),
-                 os.path.join(cwd, ".claude", "settings.json"),
-                 os.path.join(home, ".claude", "settings.json")):
-        # O_NONBLOCK: a FIFO in a cloned repo's .claude/ would block open() forever;
-        # this way it reads empty and is skipped as malformed. Links are still
-        # followed: dotfile managers link settings.json.
-        try:
-            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), encoding="utf-8") as fh:
-                data = json.load(fh)
-        except Exception:
-            # OSError, ValueError, and the TypeError a non-blocking text read raises
-            # on a FIFO with a writer and no data: all the same answer.
-            continue
-        if isinstance(data, dict) and isinstance(data.get("model"), str) and data["model"]:
+    for path, data in settings_files(cwd, home):
+        if isinstance(data.get("model"), str) and data["model"]:
             return path, data["model"]
     return None
 
@@ -624,10 +720,11 @@ def verdict(result):
       requested          owner's rollover request for this session -> handoff, always
       other repository   next sub-plan runs elsewhere and a v2 reader is advertised -> handoff
       sub-plan boundary  handoff unless pct < 25
-      first stage        no stage committed green this session -> continue, always
-      context            pct > 50, or pct + last_stage_cost_pct > 50 -> handoff
+      first stage        no stage committed green this session -> continue up to
+                         FIRST_STAGE_CEILING_PCT, handoff above it
+      context            pct > HANDOFF_PCT, or pct + last_stage_cost_pct > FIT_PCT -> handoff
       dead weight        next stage disjoint from this session's stages and pct > 25 -> handoff
-    Anything unproven is `unknown`, which never stops a run.
+    Every percentage is of `limit`. Anything unproven is `unknown`, which never stops a run.
     """
     if result.get("_requested"):
         return "handoff", "rule requested: owner asked for a rollover"
@@ -637,26 +734,36 @@ def verdict(result):
     if result.get("_unknown"):
         return "unknown", result["_unknown"]
     pct, proj = result["pct"], result["projected_pct"]
-    nums = (f"now={result['now']} of window={result['window']} "
-            f"({result['window_source']}) is {pct}%")
+    if result["limit_source"] == "window":
+        nums = (f"now={result['now']} of window={result['window']} "
+                f"({result['window_source']}) is {pct}%")
+    else:
+        # The window beside it, except where the flag set the limit by hand.
+        window = (f"; window={result['window']}, {result['window_source']}"
+                  if result["window"] and result["limit_source"] != "flag" else "")
+        nums = (f"now={result['now']} of limit={result['limit']} "
+                f"({result['limit_source']}{window}) is {pct}%")
     if result.get("_sub_plan_boundary"):
         if pct < FLOOR_PCT:
             return "continue", f"rule sub-plan boundary: {nums} < {FLOOR_PCT:g}% floor"
         return "handoff", f"rule sub-plan boundary: {nums} >= {FLOOR_PCT:g}% floor"
     if result["last_stage_cost"] is None:
-        return "continue", (f"rule first stage: no Stage N green commit in this session, "
-                            f"so the first stage of a session always runs; {nums}")
+        if pct > FIRST_STAGE_CEILING_PCT:
+            return "handoff", (f"rule first stage ceiling: no Stage N green commit in this "
+                               f"session, but {nums} > {FIRST_STAGE_CEILING_PCT:g}%")
+        return "continue", (f"rule first stage: no Stage N green commit in this session, so its "
+                            f"first stage runs up to {FIRST_STAGE_CEILING_PCT:g}%; {nums}")
     if pct > HANDOFF_PCT:
         return "handoff", f"rule context: {nums} > {HANDOFF_PCT:g}%"
-    if proj > HANDOFF_PCT:
+    if proj > FIT_PCT:
         return "handoff", (f"rule context: {nums} + last_stage_cost={result['last_stage_cost']} "
-                           f"projects {proj}% > {HANDOFF_PCT:g}%")
+                           f"projects {proj}% > {FIT_PCT:g}%")
     dj = result.get("disjoint")
     if dj is True and pct > FLOOR_PCT:
         return "handoff", (f"rule dead weight: {result['_disjoint_why']}, and {nums} "
                            f"> {FLOOR_PCT:g}% floor")
     tail = f"; disjoint={dj} ({result['_disjoint_why']})" if dj is not None else ""
-    return "continue", (f"rule context: {nums}, projected {proj}% <= {HANDOFF_PCT:g}%{tail}")
+    return "continue", (f"rule context: {nums}, projected {proj}% <= {FIT_PCT:g}%{tail}")
 
 
 def other_root(args, env, cwd):
@@ -687,7 +794,8 @@ def other_root(args, env, cwd):
 
 
 def build(args, env, cwd, home):
-    res = {"now": None, "window": None, "window_source": None, "pct": None,
+    res = {"now": None, "window": None, "window_source": None,
+           "limit": None, "limit_source": None, "pct": None,
            "stage_costs": [], "last_stage_cost": None, "projected_pct": None,
            "model": None, "transcript": None, "compactions": None, "disjoint": None,
            "_sub_plan_boundary": args.sub_plan_boundary,
@@ -712,15 +820,21 @@ def build(args, env, cwd, home):
         res["last_stage_cost"] = m["stage_costs"][-1]["cost"]
     window, source = resolve_window(m["model"], args.window, m["max_seen"],
                                     configured_model(env, cwd, home), live_window(env, cwd))
+    if window and source != "--window" and window > NO_1M_WINDOW and switched_on(
+            env, "CLAUDE_CODE_DISABLE_1M_CONTEXT"):
+        window, source = NO_1M_WINDOW, "CLAUDE_CODE_DISABLE_1M_CONTEXT"
     res["window_source"] = source
-    if window is None:
-        res["_unknown"] = (f"model {m['model']!r} is not in MODEL_WINDOWS and no --window "
-                           f"was given; now={m['now']}")
+    limit, res["limit_source"] = resolve_limit(
+        args.limit, window, m["observed"], m["model"], env,
+        [data for _, data in settings_files(cwd, home)])
+    if limit is None:
+        res["_unknown"] = (f"model {m['model']!r} is not in MODEL_WINDOWS, no --window or "
+                           f"--limit was given and no compaction was seen; now={m['now']}")
         return res
-    res["window"] = window
-    res["pct"] = round(m["now"] / window * 100, 1)
+    res["window"], res["limit"] = window, limit
+    res["pct"] = round(m["now"] / limit * 100, 1)
     if res["last_stage_cost"] is not None:
-        res["projected_pct"] = round(res["pct"] + res["last_stage_cost"] / window * 100, 1)
+        res["projected_pct"] = round(res["pct"] + res["last_stage_cost"] / limit * 100, 1)
     plan = args.plan or state_plan(cwd)
     if plan:
         done = [c["stage"] for c in m["stage_costs"]]
@@ -730,6 +844,85 @@ def build(args, env, cwd, home):
         else:
             res["disjoint"], res["_disjoint_why"] = disjointness(plan, nxt, done)
     return res
+
+
+def canonical(model):
+    """A model id without its `[1m]` or date suffix."""
+    return DATED.sub("", model[:-4] if model.endswith("[1m]") else model)
+
+
+def variable_window(text):
+    """CLAUDE_CODE_AUTO_COMPACT_WINDOW as tokens, or None when it is no size."""
+    m = re.fullmatch(r"\s*([0-9]{1,12})([kKmM]?)\s*", text or "")
+    n = int(m.group(1)) * {"": 1, "k": 1000, "m": ONE_M}[m.group(2).lower()] if m else 0
+    return n or None
+
+
+def settings_window(model, files):
+    """The auto-compact window the settings hold for this model, or None. The first file that
+    sets one decides; `auto` for the model is Claude Code's own default."""
+    def size(v):
+        return v if type(v) is int and v >= MIN_AUTO_WINDOW else None
+    for data in files:
+        per = data.get("modelSettings")
+        for name, entry in (per.items() if isinstance(per, dict) else ()):
+            if model and canonical(name) == canonical(model) and isinstance(entry, dict):
+                if entry.get("autoCompactWindow") == "auto":
+                    return None
+                if size(entry.get("autoCompactWindow")):
+                    return entry["autoCompactWindow"]
+        if size(data.get("autoCompactWindow")):
+            return data["autoCompactWindow"]
+    return None
+
+
+def switched_on(env, name):
+    return (env.get(name) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def compaction_off(env, files):
+    """True when the environment or the settings turn automatic compaction off."""
+    if switched_on(env, "DISABLE_AUTO_COMPACT") or switched_on(env, "DISABLE_COMPACT"):
+        return True
+    said = [d["autoCompactEnabled"] for d in files if type(d.get("autoCompactEnabled")) is bool]
+    return said[:1] == [False]
+
+
+def resolve_limit(limit_arg, window, observed=None, model=None, env=None, files=()):
+    """Return (limit, limit_source): the tokens at which this session compacts, which every
+    percentage is taken of. The order and its sources are the docstring's "The limit"."""
+    env = env or {}
+    if limit_arg:
+        return limit_arg, "flag"
+    off = compaction_off(env, files)
+    if observed and not off and (window is None or observed <= window):
+        return observed, "observed"
+    if not window:
+        return None, None
+    if off or window < MIN_AUTO_WINDOW:
+        return window, "window"
+    pct = re.fullmatch(r"\s*([0-9]{1,3}(?:\.[0-9]+)?)\s*",
+                       env.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") or "")
+    pct = float(pct.group(1)) if pct else 0
+    pct = pct if 1 <= pct <= 100 else 0
+    asked = variable_window(env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW"))
+    if asked:
+        source = "env" if asked >= MIN_AUTO_WINDOW else "env-minimum"
+        auto = max(asked, MIN_AUTO_WINDOW)
+    elif auto := settings_window(model, files):
+        source = "settings"
+    else:
+        # A model that has 1M only on request waits for its own limit (table_entry's base).
+        entry = table_entry(model)
+        own = pct or (entry and entry[0] <= AUTO_WINDOW)
+        source, auto = "auto-compact-default", window if own else AUTO_WINDOW
+    auto = min(auto, window)
+    limit = auto - COMPACT_RESERVE
+    # The override does nothing where compaction waits for the model's own limit: a model of
+    # AUTO_WINDOW or less with no smaller window set.
+    if pct and (auto < window or window > AUTO_WINDOW):
+        limit = min(limit, int(auto * pct / 100))
+    return limit, source
 
 
 def positive_int(text):
@@ -774,6 +967,10 @@ def main(argv=None):
                        example='python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py --plan <plan>')
     ap.add_argument("--transcript", help="transcript JSONL path (overrides the session id)")
     ap.add_argument("--window", type=positive_int, help="context window in tokens (wins)")
+    ap.add_argument("--limit", type=positive_int,
+                    help="tokens at which this host compacts, which the percentages are "
+                         "taken of (wins; default: what this session's compactions, "
+                         "variables and settings say)")
     ap.add_argument("--format", choices=("text", "json"), default="text")
     ap.add_argument("--plan", help="plan file, to judge the next stage's disjointness "
                     "(default: the plan the run state names)")
@@ -807,7 +1004,8 @@ def main(argv=None):
         print(json.dumps(res))
     else:
         print(f"context-usage: verdict={res['verdict']} now={fmt(res['now'])} "
-              f"window={fmt(res['window'])} pct={fmt(res['pct'])} "
+              f"window={fmt(res['window'])} limit={fmt(res['limit'])} "
+              f"limit_source={fmt(res['limit_source'])} pct={fmt(res['pct'])} "
               f"projected_pct={fmt(res['projected_pct'])} disjoint={fmt(res['disjoint'])} "
               f"reason: {res['reason']}")
     return 0

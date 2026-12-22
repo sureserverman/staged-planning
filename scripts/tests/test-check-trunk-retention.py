@@ -406,6 +406,77 @@ def shipped_tree():
 
 
 
+HOST_TABLE = """# Extraction classification
+
+### rule+elaboration — 1 section
+
+| bytes | retained | section | reason |
+|---|---|---|---|
+| 900 | 300 | Step 3.5 — Stage gate (live) | exit criterion and budget stay |
+
+## Retention markers
+
+| section | must appear in the trunk |
+|---|---|
+| Step 3.5 — Stage gate (live) | no Critical finding remains |
+| Step 3.5 — Stage gate (live) | Remediation budget: 2 rounds |
+
+## Moved for the load limit
+
+| section | marker | reference |
+|---|---|---|
+| Step 3.5 — Stage gate (live) | Remediation budget: 2 rounds | `../references/gate.md` |
+"""
+HOST_TRUNK = """# T
+
+## Step 3.5 — Stage gate
+
+A gate passes when **no Critical finding remains**. Read `references/gate.md` now, first.
+"""
+
+
+def host_cases():
+    """A host's own trunk: a rule its load limit moved is looked for where it went."""
+    base = "hosts/h/overrides/skills/executing-plans/"
+
+    def found(trunk=HOST_TRUNK, ref="Remediation budget: 2 rounds.\n", table=HOST_TABLE, yaml=""):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(os.path.join(tmp, base, "SKILL.md"), trunk)
+            write(os.path.join(tmp, base, "references/extraction-classification.md"), table)
+            if ref is not None:
+                write(os.path.join(tmp, base, "references/gate.md"), ref)
+            if yaml:
+                write(os.path.join(tmp, "hosts/h/host.yaml"), yaml)
+            pairs = retention.host_pairs(tmp)
+            check(len(pairs) == 1, "the host that overrides both files is swept")
+            return "\n".join(p for t, c in pairs for p in retention.check_pair(tmp, t, c))
+    check(found() == "", "a moved rule in its reference, under a load line, passes")
+    out = found(ref="Nothing here.\n")
+    check("gate.md: MISSING-RULE" in out and "Remediation budget" in out,
+          "a moved rule its reference does not hold is MISSING-RULE, naming the reference")
+    check("gate.md: missing" in found(ref=None), "a reference that is gone is named")
+    out = found(trunk=HOST_TRUNK.replace("Read `references/gate.md` now, first.", "See the reference."))
+    check("NO-LOAD-LINE" in out, "a step that lost its load line is NO-LOAD-LINE")
+    out = found(ref="You need not Remediation budget: 2 rounds.\n")
+    check("NEGATED-RULE" in out, "a moved rule behind a negation is NEGATED-RULE")
+    out = found(ref="## Remediation budget: 2 rounds\n\nSee elsewhere.\n")
+    check("gate.md: MISSING-RULE" in out, "a heading that names the rule does not state it")
+    long_ref = "filler\n" * 40 + "Remediation budget: 2 rounds.\n"
+    out = found(ref=long_ref, yaml="host: h\nskill_load_max_bytes: 200\n")
+    check("PAST-PAGE-ONE" in out, "a moved rule below the host's first page is PAST-PAGE-ONE")
+    check("PAST-PAGE-ONE" in found(ref="There is no Remediation budget: 2 rounds.\n" + long_ref,
+                                   yaml="host: h\nskill_load_max_lines: 40\n"),
+          "a negated mention on page one does not stand for the rule below it")
+    check("PAST-PAGE-ONE" in found(ref=long_ref, yaml="host: h\nskill_load_max_lines: 40\n"),
+          "the page's line limit is held too")
+    check(found(ref=long_ref) == "", "a host with no recorded page is not held to one")
+    out = found(trunk=HOST_TRUNK.replace("**no Critical finding remains**", "it is fine"))
+    check("SKILL.md: MISSING-RULE" in out, "a rule that did not move is still looked for in the trunk")
+    out = found(table=HOST_TABLE.split("## Moved")[0])
+    check("SKILL.md: MISSING-RULE" in out and "Remediation budget" in out,
+          "a rule that left the trunk with no moved row is MISSING-RULE")
+
+
 def pinned_missing_case():
     """In the repo's own tree a pinned trunk that is gone is PINNED-MISSING, exit 1.
 
@@ -432,6 +503,8 @@ if __name__ == "__main__":
     malformed_row_cases()
     print("negated markers:")
     negation_cases()
+    print("a host's own trunk:")
+    host_cases()
     print("shipped tree:")
     shipped_tree()
     print("pinned trunks in the repo's own tree:")

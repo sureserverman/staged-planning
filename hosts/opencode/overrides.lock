@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: 990882d6811d0c69576065d3688131644c320e3cf9150de983937e0822daa7d4
+  base_sha256: 29a4138c4e6f0555bc88cc2b8e4a2239645b62f736b0dfe1b51e17c465ff60c4
 agents/architecture-researcher.md:
   base_sha256: a86aa8da79eddb2182f9a90fc0a87846a36e9ae432d2aa6f6803e0e002cc4090
 agents/claim-verifier.md:
@@ -17,15 +17,15 @@ skills/applying-design-handoff/references/handoff-pack-format.md:
 skills/architecting-projects/SKILL.md:
   base_sha256: ed3ebb1b9a9b8f98802f1c5722aa1b45c0d46aafe2fe1329bbce35fcb1c3cbb5
 skills/executing-plans/SKILL.md:
-  base_sha256: 019e309e4bd3ba927870309c174f0391ab2b953fb83ffa9ff4c052af49584a04
+  base_sha256: 8d2e4eaf75c669930b807d21fb946498161f4bc8dcafa7edf805d2a1f3bffa16
 skills/executing-plans/references/close-out.md:
-  base_sha256: 05e2c16a84f3791218acdd08618e681680dd95044b855ca43ad8ce44d2cc49b1
+  base_sha256: c305f9248c629cdfce4f8a9218ce4235bb5f6df9f276019aa1063400614828c0
 skills/executing-plans/references/dispatch-fidelity.md:
   base_sha256: 173690694f0efeccf1b929ba4f5821f503912e45a9031505e9129071356df538
 skills/executing-plans/references/dispatch.md:
   base_sha256: 2947f4a494d53c3cd6c141ccd21cab1c8be85dc872febf5d3e746f952f5d802f
 skills/executing-plans/references/extraction-classification.md:
-  base_sha256: 0708e2da70a96af59516a273d9cf9cb3f954f84087150d4c8fbb7e2ad05f7221
+  base_sha256: bda394a19633a110bfdc8a94e447df615378ae7ea574b4d3df28c7749d9899e0
 skills/executing-plans/references/gate-failure-procedure.md:
   base_sha256: ce5bc96028520b1f94fc09b80c2c7288ffed18edbf3eeff1abbe8cb28c6c8bdd
 skills/executing-plans/references/integration.md:
@@ -35,22 +35,22 @@ skills/executing-plans/references/master-plans.md:
 skills/executing-plans/references/plan-continue-hook.md:
   base_sha256: 0541f7d8e1817bd4bb00418fc1cdd347698a753a0063a6322e6a670dafc253f5
 skills/executing-plans/references/preflight-checks.md:
-  base_sha256: 187d6cf1167fef587a1d367d371210bd75b6706a88bc8fa4c46f4eb2743bb167
+  base_sha256: 1b75759b1be2b0f573d01580b50c2cbd654cf9ceaeee114d46ef3187f8a879ee
 skills/executing-plans/references/progress-state-file.md:
-  base_sha256: fecce89b23fc7dc284a845d63c66488a9011f3cb2a5710d1ae2f6fa46ba0c28f
+  base_sha256: 8478fcb7810a2c14f151ef4f6d27f91b82e84f765d32041cdadffc299b5828d0
 skills/executing-plans/references/session-handoff.md:
-  base_sha256: ccf46c7d0c1a5a7cf86fa0df24824ecb920df691ae2b4d3028f8fa60196e0513
+  base_sha256: 3d7932faefeed41bf42884fc7267b8b8a4f02ca0a32c8c488e24d90d0f3823e4
 skills/executing-plans/references/stack-routing.md:
   base_sha256: 388352abe5176adfca594472192dfdc0705f1d9cdefe8d133a961c80bc6f3f43
 skills/executing-plans/references/stage-gate.md:
-  base_sha256: 422c4f1efb8a73f2e6bb6a2ed77004e83f668abac3a8cc458c5264598e5d1410
+  base_sha256: 2b006aac82a49e9b6cdc5b6b8d2204fdee60e647aa2cf2d941ac09b8ee209a79
 skills/executing-plans/references/task-execution.md:
   base_sha256: db2dc2765783b633959239b242fad97d2b698ae24757d768ca1dcf6b9614f560
 skills/executing-plans/scripts/context-usage.py:
-  base_sha256: bd09ef97dfbf71e9cfe3729531ceb644c58d9083e1e3dbd36048e59cd0ebf703
+  base_sha256: ac59f9805a0faed544df0f5b48720011bbaf91a711ff27b720f13c422c9a2eee
   host_fact: 'OpenCode keeps no transcript file and sets no session id in a shell''s environment: it records each model call''s token use in its SQLite session store (opencode.db in its data directory) and each model''s context limit in its config or the store''s model catalog, so the fork reads those, newest top-level session for the working directory unless --session names one; the sidecar writer goes with the planning mod, which OpenCode does not ship.'
   depends_on:
-    skills/executing-plans/scripts/handoff-envelope.py: 231da45308460284fbe4e7d96cffcaa696df9ea11e9e99fd89ca1d0fdeb625c0
+    skills/executing-plans/scripts/handoff-envelope.py: ef795658c4f73f19fc05dcc846094175ac53891f5b13fc889c82de7245c41e1f
     skills/executing-plans/scripts/handoff_destination.py: 506415cd813810d6dd701aba53c709e5d3197bebc1216c2d85c640f4ae00ccfd
 skills/executing-plans/scripts/validate-stack-routing.py:
   base_sha256: 25b8f76e828df535a7e1270559709e367fec4068668665e8886cdaf9581d7bb2

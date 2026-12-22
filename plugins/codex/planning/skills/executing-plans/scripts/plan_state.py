@@ -5,6 +5,7 @@ edits; filesystem owners can fabricate metadata and are not authenticated here.
 """
 import contextlib
 import datetime
+import errno
 import fcntl
 import hashlib
 import json
@@ -12,8 +13,10 @@ import math
 import os
 import re
 from pathlib import Path
+import shlex
 import stat
 import subprocess
+import sys
 import uuid
 
 VERSION = 2
@@ -78,6 +81,7 @@ PAYLOAD_FIELDS = {
                  'known_operation_ids','source_evidence','budget_source','gate_accounts'),
                 ('reservation_source','stage','task','task_desc','remaining_work')),
     'resolve-recovery': (('source','scope','evidence'), ()),
+    'release': ((), ()),
 }
 
 
@@ -98,6 +102,13 @@ def fields(payload, required, optional=()):
 
 def operation_fields(payload, operation):
     fields(payload, *PAYLOAD_FIELDS[operation])
+
+
+def filled(payload):
+    """Refuse an example pasted as printed. For new payloads only: a run an older version
+    saved with one stays readable."""
+    blank=[k for k in (payload if isinstance(payload,dict) else ()) if isinstance(payload[k],str) and re.fullmatch(r'\s*<[^<>]*>\s*',payload[k])]
+    need(not blank, 'fill in '+names(blank)+': a printed example is no evidence and no owner request')
 
 
 def gate_valid(gate):
@@ -314,7 +325,9 @@ def owner_of(repo):
         p=subprocess.run(['git','-C',str(repo),*args],capture_output=True,text=True,timeout=10)
         need(p.returncode==0, 'git worktree identity unavailable')
         return p.stdout.strip()
-    root=Path(git('rev-parse','--show-toplevel')).resolve()
+    top=subprocess.run(['git','-C',str(repo),'rev-parse','--show-toplevel'],capture_output=True,text=True,timeout=10)
+    need(top.returncode==0, f'no run in this folder: {repo} ('+(top.stderr.strip().splitlines() or ['git gave no reason'])[0]+')')
+    root=Path(top.stdout.strip()).resolve()
     need(root.stat().st_uid==os.getuid() and not root.stat().st_mode & 0o002, 'unsafe repo root')
     marker=root/'.git'
     need(not marker.is_symlink(), 'symlink git marker refused')
@@ -334,49 +347,90 @@ def owner_of(repo):
     need(common.stat().st_uid==os.getuid() and not common.stat().st_mode & 0o002, 'unsafe common directory')
     # A detached HEAD (a tag build, a rebase, a bisect) has no branch, so it owns no run:
     # `symbolic-ref -q` exits 1 there, and any other failure is still an identity error.
-    head=subprocess.run(['git','-C',str(repo),'symbolic-ref','-q','--short','HEAD'],
+    # The full ref: `--short` answers `heads/x` for a branch that shares its name with a tag.
+    head=subprocess.run(['git','-C',str(repo),'symbolic-ref','-q','HEAD'],
                         capture_output=True,text=True,timeout=10)
     need(head.returncode in (0,1), 'git worktree identity unavailable')
     return {'root':str(root),'common':str(common),'git_dir':str(git_dir),
-            'branch':head.stdout.strip() if head.returncode==0 else None}
+            'branch':head.stdout.strip().removeprefix('refs/heads/') if head.returncode==0 else None}
+
+
+@contextlib.contextmanager
+def state_lock(directory):
+    lock=os.open('plan-state.lock',os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK,
+                 0o600,dir_fd=directory)
+    try:
+        st=os.fstat(lock)
+        need(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and st.st_nlink==1
+             and stat.S_IMODE(st.st_mode)==0o600,
+             'unsafe lock')
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(lock)
 
 
 @contextlib.contextmanager
 def own_directory(parent, name, create=False):
+    """The folder's descriptor. An OS error under it leaves here naming its whole path."""
     parent_fd=os.open(parent,os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     fd=None
     try:
         if create:
             try:
                 os.mkdir(name,mode=0o700,dir_fd=parent_fd)
+                os.fsync(parent_fd)
             except FileExistsError:
                 pass
         fd=os.open(name,os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,dir_fd=parent_fd)
         st=os.fstat(fd)
         need(st.st_uid==os.getuid() and not st.st_mode & 0o002, 'unsafe state directory')
         yield fd
+    except OSError as e:
+        if not (isinstance(e.filename,str) and os.path.isabs(e.filename)):
+            e.filename=os.path.join(parent,name,'' if e.filename in (None,name) else str(e.filename))
+        raise
     finally:
         if fd is not None:
             os.close(fd)
         os.close(parent_fd)
 
 
-def read_json(directory, name):
+def read_raw(directory, name):
+    """The bytes of a state file of ours, or None when there is none."""
     try:
         fd=os.open(name,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,dir_fd=directory)
     except FileNotFoundError:
         return None
     with os.fdopen(fd,'rb') as f:
         st=os.fstat(f.fileno())
-        need(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and st.st_nlink==1
+        # No name left: a writer replaced the file since the open, and this is the whole old one.
+        need(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and st.st_nlink<=1
              and st.st_size<=MAX_BYTES and not st.st_mode & 0o002, 'unsafe snapshot or pointer')
         raw=f.read(MAX_BYTES+1)
         need(len(raw)<=MAX_BYTES, 'snapshot too large')
+        return raw
+
+
+def read_json(directory, name):
+    raw=read_raw(directory,name)
+    return None if raw is None else parsed(raw,name)
+
+
+def parsed(raw,name):
+    """The document in a state file's bytes; one cut short or edited is named, not cleared."""
+    try:
         return json.loads(raw)
+    except ValueError as e:
+        where=('.claude/' if name=='plan-progress.json' else 'plan-state-runs/')+name
+        raise StateError(f'{where} is damaged ({type(e).__name__}): no operation reads or clears it, so ask the owner') from e
 
 
 def replace_json(directory,name,value):
-    raw=(json.dumps(value,sort_keys=True,indent=2)+'\n').encode()
+    replace_raw(directory,name,(json.dumps(value,sort_keys=True,indent=2)+'\n').encode())
+
+
+def replace_raw(directory,name,raw):
     need(len(raw)<=MAX_BYTES, 'snapshot exceeds size limit')
     temp='.plan-state-'+uuid.uuid4().hex
     fd=os.open(temp,os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,0o600,dir_fd=directory)
@@ -396,24 +450,48 @@ def pointer_name(owner):
     return hashlib.sha256(owner['git_dir'].encode()).hexdigest()+'.json'
 
 
-def read_pointer(owner):
+def stored_pointer(owner):
+    """This worktree's pointer, whatever branch or folder it names, or None."""
     try:
         with own_directory(owner['common'], 'plan-state-runs') as fd:
             value=read_json(fd,pointer_name(owner))
     except FileNotFoundError:
         return None
-    if value is not None:
-        need(isinstance(value,dict) and set(value)=={'owner','run_id'}, 'invalid pointer')
-        need(value['owner']==owner, 'worktree or branch differs from run owner', 'conflict')
+    # It is found by the worktree's git directory, so another one there is damage.
+    need(value is None or (isinstance(value,dict) and set(value)=={'owner','run_id'}
+         and isinstance(value['owner'],dict) and value['owner'].get('git_dir')==owner['git_dir']
+         and str(uuid.UUID(value['run_id']))==value['run_id']), 'invalid pointer')
+    return value
+
+
+def read_pointer(owner):
+    value=stored_pointer(owner)
+    if value is not None and not same_owner(value['owner'],owner):
+        raise lost_run(owner,value)
     return value
 
 
 ARCHIVE='plan-state-archive'
+IDLE_SECONDS=24*60*60
 
 
 def same_worktree(a,b):
     """The same worktree, whatever branch either names."""
     return isinstance(a,dict) and all(a.get(k)==b[k] for k in ('root','common','git_dir'))
+
+
+def same_owner(saved,owner):
+    """`heads/x` is how a version before 5.4.0 recorded branch x when a tag had its name."""
+    return saved==owner or (same_worktree(saved,owner) and owner['branch'] is not None
+                            and saved.get('branch')=='heads/'+owner['branch'])
+
+
+def run_branch(owner,state):
+    """The run's branch by the name git has for it now (same_owner)."""
+    branch=state['owner']['branch']
+    if branch.startswith('heads/') and not branch_exists(owner,branch):
+        return branch.removeprefix('heads/')
+    return branch
 
 
 def worktree_run(owner,directory):
@@ -449,23 +527,396 @@ def finished_run(repo):
     return run if run and run['disposition']=='complete' else None
 
 
-def run_exists(state):
-    return StateError('run already exists: {} on branch {} is {}'.format(
-        state['plan'],state['owner']['branch'],state['disposition']),'conflict')
+def handoff_outcome(owner,handoff_id):
+    """'HANDOFF_ACCEPTED' or 'HANDOFF_FAILED' when this root's claim for the id holds that
+    outcome, else None. The claim outlives the envelopes, which a supervisor removes. An
+    empty or partial one, or another id's, says only that the id is taken."""
+    try:
+        with own_directory(str(Path(owner['root'])/'.claude'),'handoffs') as fd:
+            claim=read_json(fd,f'.{handoff_id}.claim')
+    except (OSError,ValueError,RecursionError,StateError):
+        return None
+    if isinstance(claim,dict) and claim.get('handoff_id')==handoff_id \
+            and claim.get('event') in ('HANDOFF_ACCEPTED','HANDOFF_FAILED'):
+        return claim['event']
+    return None
+
+
+def holds_no_live_work(owner,state,payload=None):
+    """Whether this `init` payload may archive this worktree's run and start over; with
+    none, whether one for another plan, on a new owner request, may."""
+    blocker=state['blocker'] or {}
+    payload=payload if isinstance(payload,dict) else {}
+    root=Path(owner['root'])
+    same=text_field(payload.get('plan')) and (root/payload['plan']).resolve()==(root/state['plan']).resolve()
+    if state['disposition']=='complete':
+        return True
+    if blocker.get('cancelled'):
+        # A cancellation ends at the owner's next authorization, so the request it stopped
+        # does not start the same plan again either.
+        return (blocker['cancel_authorization_id']==state['authorization']['id']
+                and not (same and digest({k:payload.get(k) for k in ('source','scope')})==state['authorization']['id']))
+    if state['disposition']!='handoff' or 'handoff_id' not in blocker:
+        return False
+    outcome=handoff_outcome(owner,blocker['handoff_id'])
+    # Nobody took a failed handoff's work. Another plan may start; the same one resumes.
+    return outcome=='HANDOFF_ACCEPTED' or (outcome=='HANDOFF_FAILED' and not same)
+
+
+def archived_run(owner,state):
+    return str(Path(owner['root'])/'.claude'/ARCHIVE/(state['run_id']+'.json'))
 
 
 def archive_run(owner,state):
-    """Copy a finished snapshot to .claude/plan-state-archive/<run_id>.json, then drop its
+    """Copy a snapshot that holds no live work to .claude/plan-state-archive/<run_id>.json, then drop its
     pointer. The caller then writes the new snapshot and its pointer, in that order. An
-    interruption anywhere leaves either the finished run or its archived copy, never a
-    pointer with no snapshot."""
+    interruption anywhere leaves either the old run or its archived copy, never a pointer
+    with no snapshot."""
     with own_directory(str(Path(owner['root'])/'.claude'),ARCHIVE,True) as fd:
         replace_json(fd,state['run_id']+'.json',state)
+    drop_pointer(owner)
+
+
+def drop_pointer(owner):
+    """Remove this worktree's pointer; one already gone is no error."""
     try:
         with own_directory(owner['common'],'plan-state-runs') as fd:
             os.unlink(pointer_name(owner),dir_fd=fd)
+            os.fsync(fd)
     except FileNotFoundError:
         pass
+
+
+def tidy_pointer(owner):
+    """Drop a finished run's pointer. The run is over either way, so a git folder this
+    session may not write (a sandbox) is no failure. The next call that writes here tries again,
+    and `release` clears it from a new worktree of the same name. What the receipt says of it."""
+    try:
+        drop_pointer(owner)
+    except OSError as e:
+        return {'pointer':f'left in place ({failure(e)}): a new worktree of this name needs `release` first'}
+    return {}
+
+
+def detached(owner):
+    """The refusal for a detached HEAD, naming the unfinished run a branch switch goes on with."""
+    text='detached HEAD owns no run: '
+    try:
+        with own_directory(owner['root'],'.claude') as directory:
+            state=worktree_run(owner,directory)
+    except (OSError,StateError):
+        state=None
+    if state is None or state['disposition']=='complete':
+        return StateError(text+'switch to a branch first')
+    if not handoff_failed(owner,state) and holds_no_live_work(owner,state):
+        return StateError(text+'switch to a branch first; '+run_facts(owner,state)+' and holds no live work')
+    return StateError(text+'switch to a branch first. '+next_step(owner,state))
+
+
+def handoff_failed(owner,state):
+    return (state['disposition']=='handoff'
+            and handoff_outcome(owner,state['blocker'].get('handoff_id'))=='HANDOFF_FAILED')
+
+
+def run_command(owner,operation,payload=None,revision=None,git=None):
+    """The one command a refusal names, ready to run from any folder. `git` runs first."""
+    call=(f"python3 {shlex.quote(str(Path(__file__).resolve().with_name('plan-state.py')))} {operation} "
+          f"--repo {shlex.quote(owner['root'])}")
+    if payload is not None:
+        call=(f"printf '%s\\n' {shlex.quote(json.dumps(payload))} | {call} --expected-revision {revision} "
+              f"--operation-id {operation}-{uuid.uuid4().hex[:8]}")
+    if git:
+        call=' '.join(shlex.quote(w) for w in ('git','-C',owner['root'],*git))+' && '+call
+    return call
+
+
+def state_file(owner):
+    return str(Path(owner['root'])/'.claude/plan-progress.json')
+
+
+def pointer_file(owner):
+    return str(Path(owner['common'])/'plan-state-runs'/pointer_name(owner))
+
+
+def run_facts(owner,state):
+    cancelled=(state['blocker'] or {}).get('cancelled')
+    return '{} on branch {} is {} ({})'.format(state['plan'],run_branch(owner,state),
+        state['disposition']+(', cancelled by the owner' if cancelled else ''),state_file(owner))
+
+
+def lost_run(owner,pointer):
+    """The refusal for a pointer whose state file is gone: nothing here names its plan."""
+    return StateError(f"a run was started here on branch {pointer['owner'].get('branch')}, and its state file is "
+        f"gone ({state_file(owner)}; pointer {pointer_file(owner)}), so its plan is not on record. If its work "
+        "goes on, `recover` rebuilds it from that branch; if not, clear the pointer\nrun: "+run_command(owner,'release'),
+        'state_error' if same_owner(pointer['owner'],owner) else 'conflict')
+
+
+def next_step(owner,state):
+    """What an unfinished run of this worktree is, and the one command that moves it on."""
+    facts=run_facts(owner,state)
+    blocker=state['blocker'] or {}
+    failed=handoff_failed(owner,state)
+    if not failed and holds_no_live_work(owner,state):
+        return (facts+'. It holds no live work: `init` starts another plan over it, or this one on a new owner '
+                'request\nrun: '+init_command(owner))
+    waits=blocker.get('dependency')
+    if waits:
+        facts+='; it waits on: '+' '.join(waits.split())[:160]
+    branch=run_branch(owner,state);git=None
+    if not branch_exists(owner,branch):
+        new=renamed_to(owner,state)
+        there=new and new!=owner['branch'] and checked_out_at(owner,new)
+        if there:
+            return (f'{facts}, and that branch was renamed to {new}, which is checked out in the worktree {there}. '
+                    'Switch that one to another branch, then ask again; this shows what runs there\nrun: '
+                    +run_command({'root':there},'show'))
+        if new:
+            return (f'{facts}, and that branch was renamed to {new}. Give it back its name to go on or finish\nrun: '
+                    +run_command(owner,'show',git=('branch','-m',new,branch)))
+        if new is None:
+            return f'{facts}, and that branch is gone\nrun: '+run_command(owner,'release')
+        facts+=', and that branch is gone or renamed: git keeps no reflog here to tell which'
+        git=('switch','-c',branch)
+    elif branch!=owner['branch']:
+        git=('switch',branch)
+        there=checked_out_at(owner,branch)
+        if there and not os.path.lexists(there):
+            return (f'{facts}, and git still lists that branch in the worktree {there}, which is gone\nrun: '
+                    +run_command(owner,'show',git=('worktree','prune')))
+        if there:
+            return (f'{facts}, and that branch is checked out in the worktree {there}. Switch that one to another '
+                    'branch, then ask again; this shows what runs there\nrun: '+run_command({'root':there},'show'))
+    record=state.get('recovery')
+    if record is not None and record['resolution'] is None:
+        return (facts+', and its recovered history waits for the owner\nrun: '
+                +run_command(owner,'resolve-recovery',{'source':'<the owner review, quoted>',
+                    'scope':state['authorization']['scope'],'evidence':'<what the owner reviewed>'},state['revision'],git))
+    if state['disposition'] not in ('working','repairing'):
+        return (facts+('. Its handoff failed, so nobody took its work: `init` starts another plan over it, and this '
+                       'resumes it' if failed else '. If you were asked to go on with this plan and what it waits on is '
+                       'settled, this resumes it; if its work is over, `finish` it instead')
+                +'\nrun: '+run_command(owner,'set-blocker',{'disposition':'working','prevented_operation':'none',
+                    'evidence':'<why its work goes on here>','dependency':'none','remaining_work':[]},state['revision'],git))
+    active=state['rounds']['active']
+    if active is not None:
+        facts+=f", with repair round {active['number']} open"
+        gate=state['gate']
+        if not verified_now(state):
+            return (facts+'. Record what its checks show now, then complete it\nrun: '
+                    +run_command(owner,'record-verification',{'gate_id':gate['id'],'repair_revision':gate['repair_revision'],
+                        'evidence':'<what ran, and its result>','checks':{c:'<passed or failed>' for c in gate['checks']}},
+                        state['revision'],git))
+        return facts+'\nrun: '+run_command(owner,'complete-round',{'gate_id':gate['id']},state['revision'],git)
+    return (facts+'. Go on with it; only if its work is over, finish it, with the evidence filled in\nrun: '
+            +run_command(owner,'finish',{'evidence':'<what shows its work is over>'},state['revision'],git))
+
+
+def updated_at(state):
+    return datetime.datetime.fromisoformat(state['updated'].replace('Z','+00:00')).timestamp()
+
+
+def renamed_to(owner,state):
+    """The branch the run's branch was renamed to since its last update, None when there is
+    none, or False when git keeps no reflog to tell. A rename leaves the run's work under a
+    name its snapshot does not hold, and the branch's own reflog moves with it. A rename made
+    before that update was another branch of the same name."""
+    kept=subprocess.run(['git','-C',owner['root'],'config','--type=bool','core.logAllRefUpdates'],
+                        capture_output=True,text=True,timeout=10)
+    if kept.stdout.strip()=='false':
+        return False
+    p=subprocess.run(['git','-C',owner['root'],'reflog','--all','--date=unix','--format=%gD %gs'],
+                     capture_output=True,text=True,timeout=10)
+    need(p.returncode==0,'git cannot say whether a branch was renamed')
+    updated=int(updated_at(state))
+    renames=[(int(at),now) for now,at in re.findall(
+        r'^refs/heads/(\S+)@\{(\d+)\} Branch: renamed refs/heads/'+re.escape(run_branch(owner,state))+' to ',p.stdout,re.M)
+        if int(at)>=updated]
+    # `git branch -c` copies the reflog too, so the copy shows the same rename.
+    copies=set(re.findall(r'^\S+@\{\d+\} Branch: copied refs/heads/\S+ to refs/heads/(\S+)$',p.stdout,re.M))
+    return min((at,now in copies,now) for at,now in renames)[2] if renames else None
+
+
+def verified_now(state):
+    """Whether the open round holds a verification of the files as they are."""
+    receipt=state['rounds']['active']['verification']
+    try:
+        return receipt is not None and receipt['worktree_digest']==worktree_digest(state['owner'])
+    except (StateError,OSError,subprocess.SubprocessError):
+        return False
+
+
+def checked_out_at(owner,branch):
+    """The worktree that has the branch checked out, or None."""
+    p=subprocess.run(['git','-C',owner['root'],'worktree','list','--porcelain','-z'],
+                     capture_output=True,text=True,timeout=10)
+    for entry in p.stdout.split('\0\0') if p.returncode==0 else ():
+        lines=entry.split('\0')
+        if 'branch refs/heads/'+branch in lines:
+            return lines[0].removeprefix('worktree ')
+    return None
+
+
+def branch_exists(owner,branch):
+    if branch==owner['branch']:
+        return True     # checked out; with no commit yet it has no ref
+    p=subprocess.run(['git','-C',owner['root'],'show-ref','--verify','--quiet','refs/heads/'+branch],
+                     capture_output=True,timeout=10)
+    need(p.returncode in (0,1),'git cannot say whether branch '+branch+' exists')
+    return p.returncode==0
+
+
+def archive_raw(owner,name,raw):
+    """Keep `raw` byte for byte under .claude/plan-state-archive/, never over another file."""
+    folder=Path(owner['root'])/'.claude'
+    with own_directory(str(folder),ARCHIVE,True) as fd:
+        stem,suffix=name,0
+        while True:
+            try:
+                os.stat(name,dir_fd=fd,follow_symlinks=False)
+            except FileNotFoundError:
+                break
+            suffix+=1
+            name=stem.removesuffix('.json')+f'.{suffix}.json'
+        replace_raw(fd,name,raw)
+    return str(folder/ARCHIVE/name)
+
+
+def release(owner,directory):
+    """Clear a leftover that holds no live work, keeping a copy: a pointer whose state file
+    is gone, an unfinished run whose branch or folder is gone, a copy of another folder's run,
+    or a legacy display file. The copy comes first and the state file goes last, so an interruption
+    leaves what a second call clears."""
+    raw=read_raw(directory,'plan-progress.json')
+    state=None if raw is None else parsed(raw,'plan-progress.json')
+    pointer=stored_pointer(owner)
+    def keep_pointer():
+        with own_directory(owner['common'],'plan-state-runs') as fd:
+            return archive_raw(owner,pointer['run_id']+'.pointer.json',read_raw(fd,pointer_name(owner)))
+    def done(what,archived,message='cleared; `init` can start the next run',**extra):
+        return {'status':'ok','operation':'release','released':what,'archived':archived,'message':message,**extra}
+    if state is None:
+        if pointer is None:
+            return no_run(owner)
+        kept=keep_pointer()
+        drop_pointer(owner)
+        return done('pointer',[kept],run_id=pointer['run_id'])
+    if isinstance(state,dict) and 'schema_version' not in state:
+        kept=[archive_raw(owner,'legacy-'+hashlib.sha256(raw).hexdigest()[:12]+'.json',raw)]
+        if pointer is not None:
+            kept.append(keep_pointer())     # the run this file was written over is gone
+            drop_pointer(owner)
+        os.unlink('plan-progress.json',dir_fd=directory)
+        return done('legacy display file',kept)
+    validate(state)
+    if not same_worktree(state['owner'],owner):
+        if one_folder(owner,state['owner']['root'],directory):
+            raise StateError('not released: '+second_path(owner,state),'conflict')
+        if not (state['disposition']=='complete' or is_copy(state) or folder_gone(state)):
+            raise StateError('not released: '+foreign_run(owner,state),'conflict')
+        kept=archive_raw(owner,state['run_id']+'.json',raw)     # no operation can go on with it
+        if pointer is not None and pointer['run_id']==state['run_id']:
+            drop_pointer(owner)             # `git worktree move` keeps it
+        os.unlink('plan-progress.json',dir_fd=directory)
+        return done('run',[kept],run_id=state['run_id'])
+    if pointer is not None and pointer['run_id']!=state['run_id']:
+        kept=keep_pointer()                 # that run's state file is gone; this one stays
+        drop_pointer(owner)
+        return done('pointer',[kept],'cleared the pointer; '+run_facts(owner,state),run_id=pointer['run_id'])
+    if state['disposition']=='complete':
+        raise StateError('nothing to release: '+finished(owner,state),'conflict')
+    if not branch_exists(owner,run_branch(owner,state)) and renamed_to(owner,state) is None:
+        kept=archive_raw(owner,state['run_id']+'.json',raw)
+        drop_pointer(owner)
+        os.unlink('plan-progress.json',dir_fd=directory)
+        return done('run',[kept],run_id=state['run_id'])
+    raise StateError('not released: '+next_step(owner,state),'conflict')
+
+
+def no_run(owner):
+    return {'status':'no_active_plan','message':'no run in this folder: '+owner['root']}
+
+
+def finished(owner,state):
+    return run_facts(owner,state)+', and `init` starts over it\nrun: '+init_command(owner)
+
+
+def init_command(owner):
+    return run_command(owner,'init',{'plan':'<plan>','source':'<the owner request, quoted>','scope':'plan'},0)
+
+
+def folder_gone(state):
+    """Whether the folder the run was recorded in is gone and the run has been still for a
+    day. A container sees one folder under another path, so a recent run may be at work."""
+    return (not os.path.lexists(state['owner']['root'])
+            and datetime.datetime.now(datetime.timezone.utc).timestamp()-updated_at(state)>=IDLE_SECONDS)
+
+
+def is_copy(state):
+    """Whether a run recorded in another folder is still on record there, as its state file or
+    in its archive, so the file here is a copy that nobody works from."""
+    try:
+        with own_directory(state['owner']['root'],'.claude') as directory:
+            own=read_json(directory,'plan-progress.json')
+            if isinstance(own,dict) and own.get('run_id')==state['run_id'] and own.get('owner')==state['owner']:
+                return True
+            with own_directory(str(Path(state['owner']['root'])/'.claude'),ARCHIVE) as archive:
+                return read_raw(archive,state['run_id']+'.json') is not None
+    except (StateError,OSError,ValueError,RecursionError):
+        return False
+
+
+def one_folder(owner,there,directory=None):
+    """Whether `there` is this same folder under a second path (a bind mount), so the state
+    file there is this one and no copy. Two mounts of one folder may differ in device number:
+    given our own folder open, a file made in it is looked for there too."""
+    other=Path(there)/'.claude'
+    try:
+        if os.path.samefile(Path(owner['root'])/'.claude',other):
+            return True
+    except OSError:
+        return False        # nothing there to be the same
+    if directory is None:
+        return False
+    probe='.plan-state-probe-'+uuid.uuid4().hex
+    os.close(os.open(probe,os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,0o600,dir_fd=directory))
+    try:
+        return os.path.lexists(other/probe)
+    finally:
+        os.unlink(probe,dir_fd=directory)
+
+
+def second_path(owner,state):
+    there=state['owner']['root']
+    return (f"{run_facts(owner,state)}, and {there}, where that run was started, is the same folder under another path. "
+            "Go on with it from there\nrun: "+run_command({'root':there},'show'))
+
+
+def foreign_run(owner,state):
+    """A state file written in another worktree, copied or moved here."""
+    there=state['owner']['root']
+    if one_folder(owner,there):
+        return second_path(owner,state)
+    if state['disposition']=='complete' or is_copy(state):
+        return (f"{run_facts(owner,state)}, and that run belongs to the folder {there}: "
+                +('it is finished' if state['disposition']=='complete' else 'this file is a copy of its state')
+                +'. This clears it here only\nrun: '+run_command(owner,'release'))
+    if folder_gone(state) and state['disposition'] not in ('working','repairing'):
+        return (f"{run_facts(owner,state)}, and that run belongs to the folder {there}, which is not visible here. It "
+                f"waits, so its silence since {state['updated']} proves nothing: it may be parked under that path, seen "
+                "from a container. Ask the owner; if the folder was moved or deleted, `release` clears the run, keeping "
+                "a copy\nrun: "+run_command({'root':there},'show'))
+    if not os.path.lexists(there) and not folder_gone(state):
+        return (f"{run_facts(owner,state)}, and that run belongs to the folder {there}, which is not visible here. It "
+                f"changed at {state['updated']}, so it may be at work under that path, in a container for one. If the "
+                "folder was moved, `release` clears the run a day after its last change\nrun: "
+                +run_command({'root':there},'show'))
+    if folder_gone(state):
+        return (f"{run_facts(owner,state)}, and that run belongs to the folder {there}, which is gone. A run cannot "
+                "follow a moved folder: clear it, keeping a copy, and `init` its plan again\nrun: "
+                +run_command(owner,'release'))
+    return (f"{run_facts(owner,state)}, and that run belongs to the worktree {there}, not to this one\nrun: "
+            +run_command({'root':there},'show'))
 
 
 def publish_pointer(owner,run_id):
@@ -479,18 +930,35 @@ def read_owned(owner, directory, legacy=False, lost_ok=False):
     with no pointer: that is accepted here, and the next mutation republishes the pointer
     (execute). A pointer with no snapshot is never left by an interruption; only `recover`,
     which exists for that loss, passes lost_ok."""
-    pointer=read_pointer(owner)
+    pointer=stored_pointer(owner)
     state=read_json(directory,'plan-progress.json')
     if state is None:
-        need(pointer is None or lost_ok, 'owned active run has no snapshot')
+        if pointer is not None and (not same_owner(pointer['owner'],owner) or not lost_ok):
+            raise lost_run(owner,pointer)
         return None
-    if legacy and isinstance(state,dict) and 'schema_version' not in state:
-        need(pointer is None, 'legacy snapshot conflicts with v2 pointer')
-        return state
+    if isinstance(state,dict) and 'schema_version' not in state:
+        if legacy and pointer is None:
+            return state
+        raise legacy_file(owner,state,pointer)
     validate(state)
-    need(state['owner']==owner, 'snapshot owned by another worktree or branch','conflict')
-    need(pointer is None or pointer['run_id']==state['run_id'], 'run pointer mismatch')
+    if not same_worktree(state['owner'],owner):
+        raise StateError(foreign_run(owner,state),'conflict')
+    if pointer is not None and pointer['run_id']!=state['run_id']:
+        raise StateError(f"{run_facts(owner,state)}, but the pointer {pointer_file(owner)} names another run, "
+                         f"{pointer['run_id']}, whose state file is gone\nrun: "+run_command(owner,'release'))
+    if not same_owner(state['owner'],owner):
+        raise StateError(finished(owner,state) if state['disposition']=='complete' else next_step(owner,state),'conflict')
+    need(pointer is None or same_owner(pointer['owner'],owner),'run pointer names another branch than its run')
     return state
+
+
+def legacy_file(owner,state,pointer=None):
+    """The refusal for a display file from a version that recorded no owner."""
+    return StateError(f"{state.get('plan')} is {state.get('phase')} in a file from an older version, which records no "
+        f"branch ({state_file(owner)})"+('' if pointer is None else ', written over the run its pointer names')
+        +('. `migrate` carries it over if its work goes on; if not, clear it' if pointer is None else
+          '. If that run goes on, move this file away and `recover` it; if not, clear both')
+        +'\nrun: '+run_command(owner,'release'))
 
 
 def authority(payload):
@@ -899,7 +1367,8 @@ def strategy_review(state,payload):
 
 
 def mutate(state,operation,payload):
-    need(state['disposition']!='complete','terminal run cannot be mutated','conflict')
+    if state['disposition']=='complete':
+        raise StateError('terminal run cannot be mutated: '+finished(state['owner'],state),'conflict')
     record=state.get('recovery')
     if record is not None and record['resolution'] is None:
         need(operation in RECOVERY_ALLOWED,'recovered history is unresolved: '+operation+' refused','conflict')
@@ -921,8 +1390,9 @@ def mutate(state,operation,payload):
         return resolve_recovery(state,payload)
     elif operation=='finish':
         operation_fields(payload,'finish')
-        need(text_field(payload['evidence']) and state['rounds']['active'] is None,
-             'finish needs close-out evidence and no active round','conflict')
+        need(text_field(payload['evidence']),'finish needs close-out evidence','conflict')
+        if state['rounds']['active'] is not None:
+            raise StateError('finish needs no active round: '+next_step(state['owner'],state),'conflict')
         state['disposition']='complete';state['phase']='closeout'
         state['blocker']={'closeout_evidence':payload['evidence']}
     else:
@@ -933,7 +1403,8 @@ def mutate(state,operation,payload):
 def admissible(repo,operation,expected,operation_id):
     """The refusals no payload can change, so a caller can learn them without sending one."""
     owner=owner_of(repo)
-    need(owner['branch'] is not None,'detached HEAD owns no run: switch to a branch first')
+    if owner['branch'] is None:
+        raise detached(owner)
     need(integer(expected) and text_field(operation_id), 'expected revision and operation id required')
     try:
         with own_directory(owner['root'],'.claude') as directory:
@@ -941,65 +1412,69 @@ def admissible(repo,operation,expected,operation_id):
     except FileNotFoundError:
         state=None
     # A legacy file is what `migrate` exists for, so only it may wait for its document.
-    if state is not None and (operation!='migrate' or not isinstance(state,dict) or 'schema_version' in state):
+    if isinstance(state,dict) and 'schema_version' not in state:
+        if operation!='migrate':
+            raise legacy_file(owner,state,stored_pointer(owner))
+    elif state is not None:
         validate(state)
     return {'status':'ok'}
 
 
 def execute(repo,operation,payload,expected=None,operation_id=None):
     owner=owner_of(repo)
-    need(operation=='show' or owner['branch'] is not None,
-         'detached HEAD owns no run: switch to a branch first')
+    if operation not in ('show','release') and owner['branch'] is None:
+        raise detached(owner)
     if operation=='show':
         operation_fields(payload,'show')
         try:
             with own_directory(owner['root'],'.claude') as directory:
                 run=worktree_run(owner,directory)
-                if run and run['disposition']=='complete' and run['owner']['branch']!=owner['branch']:
+                if run and run['disposition']=='complete' and not same_owner(run['owner'],owner):
                     # A finished run on another branch is history, not this branch's run.
-                    return {'status':'no_active_plan'}
+                    return no_run(owner)
                 state=read_owned(owner,directory)
         except FileNotFoundError:
-            need(read_pointer(owner) is None, 'owned run directory missing')
+            pointer=stored_pointer(owner)
+            if pointer is not None:
+                raise lost_run(owner,pointer)
             state=None
-        return {'status':'no_active_plan'} if state is None else {'status':'ok','state':state}
+        return no_run(owner) if state is None else {'status':'ok','state':state}
+    if operation=='release':
+        operation_fields(payload,'release')
+        with own_directory(owner['root'],'.claude',True) as directory, state_lock(directory):
+            return release(owner,directory)
     need(integer(expected) and text_field(operation_id), 'expected revision and operation id required')
     with own_directory(owner['root'],'.claude',True) as directory:
-        lock=os.open('plan-state.lock',os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK,
-                     0o600,dir_fd=directory)
-        try:
-            st=os.fstat(lock)
-            need(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and st.st_nlink==1
-                 and stat.S_IMODE(st.st_mode)==0o600,
-                 'unsafe lock')
-            fcntl.flock(lock,fcntl.LOCK_EX)
-            finished=None
+        with state_lock(directory):
+            over=None;left={}
             if operation=='init':
                 run=worktree_run(owner,directory)
-                if run and run['disposition']=='complete':
+                if run and holds_no_live_work(owner,run,payload):
                     if operation_id in run['receipts']:
-                        # The finished run's own init, replayed: its receipt, never a new run.
+                        # That run's own init, replayed: its receipt, never a new run.
                         old=run['receipts'][operation_id]
                         need(old['request']==digest({'operation':operation,'payload':payload}),
                              'operation id reused with changed payload','conflict')
                         return old['receipt']
-                    finished=run
-                elif run and run['owner']['branch']!=owner['branch']:
-                    raise run_exists(run)
-            state=None if finished else read_owned(owner,directory,legacy=operation=='migrate',
+                    over=run
+            state=None if over else read_owned(owner,directory,legacy=operation=='migrate',
                                                    lost_ok=operation=='recover')
-            if state and state.get('schema_version')==VERSION and read_pointer(owner) is None:
-                # An init or migrate interrupted after its snapshot and before its pointer.
-                publish_pointer(owner,state['run_id'])
+            if state and state.get('schema_version')==VERSION:
+                if state['disposition']=='complete':
+                    # A finish interrupted after its snapshot, or one from before 5.4.0.
+                    left=tidy_pointer(owner)
+                elif read_pointer(owner) is None:
+                    # An init or migrate interrupted after its snapshot and before its pointer.
+                    publish_pointer(owner,state['run_id'])
             request=digest({'operation':operation,'payload':payload})
             if state and state.get('schema_version')==VERSION and operation_id in state['receipts']:
                 old=state['receipts'][operation_id]
                 need(old['request']==request,'operation id reused with changed payload','conflict')
-                return old['receipt']
+                return {**old['receipt'],**left}
             if state and operation_id in state.get('recovery',{}).get('known_operation_ids',()):
                 raise StateError('operation id ran before the snapshot was lost','conflict')
             if operation=='init' and state is not None and state.get('schema_version')==VERSION:
-                raise run_exists(state)
+                raise StateError('run already exists: '+next_step(owner,state),'conflict')
             revision=state.get('revision',0) if state else 0
             need(revision==expected,f'expected revision is stale: the current revision is {revision}','conflict')
             if operation=='strategy-review' and payload=={}:
@@ -1007,12 +1482,13 @@ def execute(repo,operation,payload,expected=None,operation_id=None):
                 return {'status':'ok','run_id':state['run_id'],'revision':revision,
                         **strategy_review(state,payload)}
             details={}
+            filled(payload)
             if operation=='init':
                 operation_fields(payload,'init')
                 need(state is None,'run already exists','conflict')
-                if finished:
-                    archive_run(owner,finished)
                 state=new_state(owner,payload)
+                if over:
+                    details={'archived':archived_run(owner,over)}
             elif operation=='migrate':
                 state=migrate(owner,state,payload)
                 details={'legacy_evidence':payload.get('legacy_evidence'),
@@ -1020,7 +1496,7 @@ def execute(repo,operation,payload,expected=None,operation_id=None):
             elif operation=='recover':
                 state=recover(owner,read_pointer(owner),state,payload,operation_id)
             else:
-                need(state is not None,'no active plan to mutate','state_error')
+                need(state is not None,'no run in this folder: '+owner['root']+'\nrun: '+init_command(owner))
                 completing_active=(state['rounds']['active'] is not None and
                                    operation in ('record-verification','complete-round'))
                 need(len(state['receipts'])<MAX_RECEIPTS
@@ -1038,18 +1514,58 @@ def execute(repo,operation,payload,expected=None,operation_id=None):
             state['receipts'][operation_id]={'request':request,'receipt':receipt}
             state['integrity']=digest({k:v for k,v in state.items() if k!='integrity'})
             validate(state)
+            if operation=='init':
+                said=take_baseline(owner,state['plan'])
+                if said:
+                    receipt['baseline']=said
+                    state['integrity']=digest({k:v for k,v in state.items() if k!='integrity'})
+            if over:
+                archive_run(owner,over)     # only once nothing can refuse the new run
             # Snapshot first, pointer second: an interruption between them leaves a valid
             # snapshot the next mutation repairs, never a pointer with nothing behind it.
             replace_json(directory,'plan-progress.json',state)
             if operation in ('init','migrate'):
                 publish_pointer(owner,state['run_id'])
-            return receipt
-        finally:
-            os.close(lock)
+            elif operation=='finish':
+                # A finished run is read from its snapshot. Its pointer would outlive a
+                # removed worktree and refuse the next one that takes the same name.
+                left=tidy_pointer(owner)
+            return {**receipt,**left}
+
+
+def take_baseline(owner,plan):
+    """Have plan-flip-audit.py copy a plan git does not track, before anything is ticked:
+    without that copy its findings 1, 3, 5 and 11 cannot run. What it did, for the receipt,
+    or None for a tracked plan. A failure is said, never raised: no audit stops a start."""
+    path=Path(owner['root'])/plan
+    try:
+        if not path.is_file():
+            return f'no audit baseline: no plan file at {path}'
+        real=path.resolve()        # the file the audit reads: a tracked link to it is no history
+        tracked=subprocess.run(['git','-C',str(real.parent),'--literal-pathspecs','ls-files','--error-unmatch','--',real.name],
+                               capture_output=True,text=True,timeout=10)
+        if tracked.returncode==0:
+            return None
+        p=subprocess.run([sys.executable,str(Path(__file__).resolve().with_name('plan-flip-audit.py')),str(path),
+                          '--snapshot','--repo',owner['root']],capture_output=True,text=True,timeout=30)
+        said=((p.stdout if p.returncode==0 else p.stderr).strip().splitlines() or ['no output'])
+        if p.returncode==0:
+            return said[0].removeprefix('plan-flip-audit: ')
+        kept=[l for l in said if 'baseline already exists' in l]
+        return 'audit baseline kept from an earlier start' if kept else 'no audit baseline: '+said[-1]
+    except (OSError,ValueError,subprocess.SubprocessError) as e:
+        return 'no audit baseline: '+failure(e)
 
 
 def result(repo,operation,payload,expected=None,operation_id=None):
     return guarded(execute,repo,operation,payload,expected,operation_id)
+
+
+def failure(e):
+    """An OS error by its name and path, any other by its type alone."""
+    if isinstance(e,OSError) and e.errno:
+        return f"OSError {errno.errorcode.get(e.errno,e.errno)} {e.filename or ''}".rstrip()
+    return type(e).__name__
 
 
 def guarded(function,*args):
@@ -1060,7 +1576,7 @@ def guarded(function,*args):
     except (OSError,ValueError,TypeError,KeyError,AttributeError,RecursionError,
             subprocess.SubprocessError) as e:
         # RecursionError: a deeply nested snapshot, pointer or payload is invalid state.
-        return {'status':'state_error','message':'invalid state or instrument failure: '+type(e).__name__}
+        return {'status':'state_error','message':'invalid state or instrument failure: '+failure(e)}
 
 
 def budget_result(repo):

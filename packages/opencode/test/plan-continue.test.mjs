@@ -1,8 +1,8 @@
-// plan-continue.ts: with OPENCODE_PLAN_CONTINUE=1, an `experimental.idle` turn end of the
+// plan-continue.ts: unless OPENCODE_PLAN_CONTINUE is 0, an `experimental.idle` turn end of the
 // session driving a plan run (the one whose shell command last wrote the run's state) whose
 // owned run is in flight and records no stop admits one synthetic message carrying the reason
 // the core classifier returns. Another session, a side chat, is never continued. A recorded stop, a finished run, no run, the cap, an
-// interrupted turn, a child session, pending background work, the variable unset, or a missing
+// interrupted turn, a child session, pending background work, the variable at 0, or a missing
 // or crashing classifier admits nothing, and the hook never throws. The count survives a
 // server restart: it lives in the repo's .claude/.
 import { describe, test, beforeEach, afterEach } from "node:test";
@@ -19,8 +19,8 @@ const KEYS = ["OPENCODE_PLAN_CONTINUE", "OPENCODE_PLAN_CONTINUE_MAX"];
 
 let op = 0;
 function state(repo, verb, rev, payload) {
-  execFileSync("python3", [STATE, verb, "--repo", repo, "--expected-revision", String(rev),
-                           "--operation-id", `op-${++op}`], { input: JSON.stringify(payload), stdio: ["pipe", "ignore", "pipe"] });
+  return execFileSync("python3", [STATE, verb, "--repo", repo, "--expected-revision", String(rev),
+    "--operation-id", `op-${++op}`], { input: JSON.stringify(payload), stdio: ["pipe", "pipe", "pipe"], encoding: "utf8" });
 }
 
 /** A git repo whose owned run is at `how`: working (in a task), blocked, finished, or none. */
@@ -35,6 +35,10 @@ function repoAt(how = "working") {
   if (how === "blocked") {
     state(dir, "set-blocker", 2, { disposition: "awaiting_owner_decision", prevented_operation: "Task 1.1",
                                    evidence: "test", dependency: "owner", remaining_work: ["Task 1.1"] });
+  } else if (how === "handoff") {
+    state(dir, "set-blocker", 2, { disposition: "handoff", prevented_operation: "Task 1.1", evidence: "test",
+                                   dependency: "a fresh session", remaining_work: ["Task 1.1"],
+                                   reason: "rule context: test", handoff_id: "h-0123456789abcdef0123" });
   } else if (how === "finished") {
     state(dir, "finish", 2, { evidence: "test" });
   }
@@ -44,17 +48,29 @@ function repoAt(how = "working") {
 const said = (text) => ({ type: "assistant", content: [{ type: "text", text }], finish: "stop" });
 
 /** The `shell` tool's execute.after for a completed command run by `sessionID`. */
-const ran = (command, sessionID = SID, status = "completed") => ({
+const ran = (command, sessionID = SID, status = "completed", text = "") => ({
   tool: "shell", sessionID, agent: "build", messageID: "msg_1", id: `call_${++op}`, codemode: false,
-  input: { command, description: "run it" }, status, result: { output: "", content: [], metadata: {} },
+  input: { command, description: "run it" }, status,
+  result: { output: "", content: [{ type: "text", text }], metadata: {} },
 });
+/** What plan-state.py printed for the last write of the run in `repo`; "" with no run. */
+const receipt = (repo) => {
+  try {
+    const { run_id, revision } = JSON.parse(readFileSync(join(repo, ".claude/plan-progress.json"), "utf8"));
+    return `{"operation": "transition", "operation_id": "t1", "revision": ${revision}, "run_id": "${run_id}", "status": "ok"}\n`;
+  } catch {
+    return "";
+  }
+};
 const TRANSITION = `echo '{"phase":"task"}' | python3 ${STATE} transition --repo . --expected-revision 2 --operation-id t1`;
-const drive = (rec, sessionID = SID, command = TRANSITION) => fire(rec, "tool.execute.after", ran(command, sessionID));
+const drive = (rec, sessionID = SID, command = TRANSITION, text = receipt(rec.repo)) =>
+  fire(rec, "tool.execute.after", ran(command, sessionID, "completed", text));
 
 async function plugin({ repo, pkg = makePackage(), on = "1", max, messages = [said("Task 1.1 is done.")], session, others = {}, driven = true } = {}) {
   if (on === null) delete process.env.OPENCODE_PLAN_CONTINUE; else process.env.OPENCODE_PLAN_CONTINUE = on;
   if (max === undefined) delete process.env.OPENCODE_PLAN_CONTINUE_MAX; else process.env.OPENCODE_PLAN_CONTINUE_MAX = max;
   const { ctx, rec } = recordingCtx({ directory: repo });
+  rec.repo = repo;
   rec.messages[SID] = messages;
   if (session) rec.sessions[SID] = session;
   for (const [id, msgs] of Object.entries(others)) rec.messages[id] = msgs;
@@ -96,11 +112,29 @@ for (const how of ["blocked", "finished", "none"]) {
   });
 }
 
-test("the variable unset, or set to anything but 1, admits nothing", async () => {
-  for (const on of [null, "0", "yes"]) {   // null: unset
+test("on unless switched off: unset and 1 continue the run, 0 admits nothing", async () => {
+  for (const on of [null, "1", ""]) {   // null: unset
+    const repo = repoAt("working");
+    const rec = await plugin({ repo, on });
+    const reason = expectedReason(repo);
+    assert.equal(await idle(rec), "ok");
+    assert.deepEqual(rec.synthetics.map((m) => m.text), [reason], `red if ${on} admits nothing`);
+  }
+  for (const on of ["0", " 0 ", "off", "False"]) {
     const rec = await plugin({ repo: repoAt("working"), on });
     assert.equal(await idle(rec), "ok");
     assert.equal(rec.synthetics.length, 0, `red if it admits with ${on}`);
+  }
+});
+
+test("unset: background work pending, a handoff, an owner decision or a finished run ends the turn", async () => {
+  let rec = await plugin({ repo: repoAt("working"), on: null });
+  assert.equal(await idle(rec, { background: [{ kind: "subagent" }] }), "ok");
+  assert.equal(rec.synthetics.length, 0, "red if it talks over pending work");
+  for (const how of ["blocked", "handoff", "finished"]) {
+    rec = await plugin({ repo: repoAt(how), on: null });
+    assert.equal(await idle(rec), "ok");
+    assert.equal(rec.synthetics.length, 0, `red if a ${how} run is continued`);
   }
 });
 
@@ -166,7 +200,7 @@ test("a successor that accepts the handoff takes the run over, though the predec
   const repo = repoAt("working");
   const rec = await plugin({ repo, others: { ses_next: [said("Task 1.1 is done.")] } });   // SID drove, then died
   const accept = `python3 /pkg/skills/executing-plans/scripts/handoff-envelope.py accept --root . --handoff-id h-0123456789abcdef0123`;
-  assert.equal(await drive(rec, "ses_next", accept), "ok");
+  assert.equal(await drive(rec, "ses_next", accept, `${repo}/.claude/handoffs/h-0123456789abcdef0123.accepted.json\n`), "ok");
   assert.equal(await fire(rec, "session.experimental.idle", { sessionID: "ses_next", background: [] }), "ok");
   assert.equal(rec.synthetics.length, 1, "red if a dead predecessor's record locks the successor out");
   assert.equal(rec.synthetics[0].sessionID, "ses_next");
@@ -174,15 +208,134 @@ test("a successor that accepts the handoff takes the run over, though the predec
   assert.equal(rec.synthetics.length, 1, "red if the predecessor still drives");
 });
 
+test("an accept from another folder's handoff drives the run in --root, not the predecessor's", async () => {
+  const from = repoAt("handoff");
+  const repo = repoAt("working");
+  const printed = `${from}/.claude/handoffs/h-0123456789abcdef0123.accepted.json\n`;
+  for (const [root, known] of [[`'${repo}'`, true], ['"$DEST"', false], [".", false]]) {
+    const rec = await plugin({ repo, driven: false });
+    const accept = `cd /tmp && python3 /pkg/skills/executing-plans/scripts/handoff-envelope.py accept --root ${root} --handoff-root '${from}' --handoff-id h-0123456789abcdef0123; python3 run-card.py --root '${from}'`;
+    assert.equal(await drive(rec, SID, accept, printed), "ok");
+    assert.equal(existsSync(join(from, ".claude/opencode-plan-continue-driver.json")), false, "red if the predecessor's run gets the record");
+    assert.equal(await idle(rec), "ok");
+    assert.deepEqual(rec.synthetics.map((m) => m.text), known ? [expectedReason(repo)] : [], "red if a --root that is not known is guessed");
+    rmSync(join(repo, ".claude/opencode-plan-continue-driver.json"), { force: true });
+  }
+});
+
+test("an accept in a worktree, reached with cd, does not touch the run of the session's folder", async () => {
+  const repo = repoAt("none");
+  const wt = worktreeRun(repo);
+  state(repo, "init", 0, { plan: join(repo, "plan.md"), source: "test owner", scope: "plan" });
+  const rec = await plugin({ repo, driven: false });
+  const accept = `cd '${wt}' && python3 /pkg/skills/executing-plans/scripts/handoff-envelope.py accept --root . --handoff-id h-0123456789abcdef0123`;
+  assert.equal(await drive(rec, SID, accept, `${wt}/.claude/handoffs/h-0123456789abcdef0123.accepted.json\n`), "ok");
+  assert.equal(existsSync(join(repo, ".claude/opencode-plan-continue-driver.json")), false, "red if the folder's run gets the record");
+  assert.equal(await idle(rec), "ok");
+  assert.deepEqual(rec.synthetics.map((m) => m.text), [expectedReason(wt)]);
+});
+
+test("a run in an unrelated repo is found by --repo", async () => {
+  const repo = repoAt("none");
+  const far = repoAt("working");
+  for (const command of [TRANSITION.replace("--repo .", `--repo ${far}`), TRANSITION.replace("transition --repo .", `\\\n  transition --repo '${far}'`)]) {
+    const rec = await plugin({ repo, driven: false });
+    assert.equal(await drive(rec, SID, command, receipt(far)), "ok");
+    assert.equal(await idle(rec), "ok");
+    assert.deepEqual(rec.synthetics.map((m) => m.text), [expectedReason(far)], "red if --repo is not read");
+  }
+});
+
+test("every kind of write makes the driver by what plan-state.py really prints, and show does not", async () => {
+  const repo = repoAt("working");
+  const more = { source: 'the owner said "go on"', scope: "plan", budget: 5 };
+  const blocked = { disposition: "awaiting_owner_decision", prevented_operation: "x", evidence: "e", dependency: "owner", remaining_work: ["1.1"] };
+  const driver = join(repo, ".claude/opencode-plan-continue-driver.json");
+  let rev = 2;
+  for (const [verb, payload] of [["transition", { phase: "task", stage: 1, task: "1.1", task_desc: "t" }], ["authorize", more],
+                                 ["set-blocker", blocked], ["authorize", more]]) {
+    rmSync(driver, { force: true });
+    const rec = await plugin({ repo, driven: false });
+    assert.equal(await drive(rec, SID, TRANSITION.replace(" transition ", ` ${verb} `), state(repo, verb, rev++, payload)), "ok");
+    assert.equal(existsSync(driver), true, `red if ${verb}'s receipt is not read`);
+  }
+  rmSync(driver);
+  const shown = execFileSync("python3", [STATE, "show", "--repo", repo], { encoding: "utf8" });
+  assert.match(shown, /"operation": "transition"/, "show holds receipts, or this proves nothing");
+  const rec = await plugin({ repo, driven: false });
+  for (const [command, text] of [[`python3 ${STATE} show --repo . ; python3 ${STATE} set-blocker --help`, `${shown}usage: plan-state.py set-blocker\n`],
+                                 [`${TRANSITION}; python3 ${STATE} show --repo .`, `{"message": "expected revision is stale", "status": "conflict"}\n${shown}`]]) {
+    assert.equal(await drive(rec, SID, command, text), "ok");
+    assert.equal(existsSync(driver), false, "red if a stored receipt that show prints makes a driver");
+  }
+});
+
+test("after a restart a newer driver record that no longer holds is passed over", async () => {
+  const repo = repoAt("none");
+  const wt = worktreeRun(repo);
+  state(repo, "init", 0, { plan: join(repo, "plan.md"), source: "test owner", scope: "plan" });
+  const run = JSON.parse(readFileSync(join(repo, ".claude/plan-progress.json"), "utf8")).run_id;
+  writeFileSync(join(repo, ".claude/opencode-plan-continue-driver.json"), JSON.stringify({ run, session: SID }));
+  writeFileSync(join(wt, ".claude/opencode-plan-continue-driver.json"), JSON.stringify({ run: "an earlier run", session: SID }));
+  const rec = await plugin({ repo, driven: false });
+  assert.equal(await idle(rec), "ok");
+  assert.deepEqual(rec.synthetics.map((m) => m.text), [expectedReason(repo)]);
+});
+
 test("a read-only or failed plan command, or another tool, does not make a session the driver", async () => {
   const repo = repoAt("working");
   const rec = await plugin({ repo, driven: false });
-  for (const ev of [ran(`python3 ${STATE} show --repo .`), ran(TRANSITION, SID, "error"),
-                    { ...ran(TRANSITION), tool: "subagent" }, ran("echo plan-state.py is a file name; transition")]) {
+  const wrote = receipt(repo);
+  for (const ev of [ran(`python3 ${STATE} show --repo .`, SID, "completed", wrote), ran(TRANSITION, SID, "error", wrote),
+                    { ...ran(TRANSITION, SID, "completed", wrote), tool: "subagent" },
+                    ran("echo plan-state.py is a file name; transition", SID, "completed", wrote),
+                    // the words of a write, and no write: a search, a help text, a refusal
+                    ran('grep -rn "plan-state.py transition" .', SID, "completed", "notes.md:3: plan-state.py transition"),
+                    ran(`python3 ${STATE} transition --help`, SID, "completed", "usage: plan-state.py transition"),
+                    ran(TRANSITION, SID, "completed", '{"message": "expected revision is stale", "status": "conflict"}'),
+                    ran(TRANSITION, SID, "completed", wrote.replace(/"run_id": "[^"]+"/, '"run_id": "another"')),
+                    ran('grep -rn "handoff-envelope.py accept" .', SID, "completed", "notes.md:4: accept")]) {
     assert.equal(await fire(rec, "tool.execute.after", ev), "ok");
     assert.equal(await idle(rec), "ok");
   }
   assert.equal(rec.synthetics.length, 0, "red if any of these makes the session the driver");
+});
+
+/** A linked worktree of `repo`, which has no run of its own, holding a run in flight. */
+function worktreeRun(repo) {
+  const git = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=probe@invalid", ...a], { stdio: "ignore" });
+  git("add", "-A"); git("commit", "-qm", "base");
+  const wt = join(scratch("wt"), "w t");
+  git("worktree", "add", "-q", "-b", "side", wt);
+  state(wt, "init", 0, { plan: join(wt, "plan.md"), source: "test owner", scope: "plan" });
+  state(wt, "transition", 1, { phase: "task", stage: 1, task: "1.1", task_desc: "t" });
+  return wt;
+}
+
+test("a run in another worktree is continued, named by --repo or by its id, and after a server restart", async () => {
+  for (const how of ["--repo", "id"]) {
+    const repo = repoAt("none");
+    const wt = worktreeRun(repo);
+    const command = how === "--repo" ? TRANSITION.replace("--repo .", `--repo "${wt}"`) : TRANSITION.replace("--repo .", '--repo "$W"');
+    let rec = await plugin({ repo, driven: false });
+    assert.equal(await drive(rec, SID, command, receipt(wt)), "ok");
+    assert.equal(await idle(rec), "ok");
+    assert.deepEqual(rec.synthetics.map((m) => m.text), [expectedReason(wt)], `red if the run named by ${how} is not found`);
+    rec = await plugin({ repo, driven: false });     // a server restart: nothing written since
+    assert.equal(await idle(rec), "ok");
+    assert.equal(rec.synthetics.length, 1, "red if the driver record in the worktree is not found again");
+    assert.equal(await fire(rec, "session.experimental.idle", { sessionID: "ses_chat", background: [] }), "ok");
+    assert.equal(rec.synthetics.length, 1, "red if a side chat is continued");
+  }
+});
+
+test("driving a worktree's run does not make a session the driver of its own folder's run", async () => {
+  const repo = repoAt("working");
+  const wt = worktreeRun(repo);
+  const rec = await plugin({ repo, driven: false });
+  assert.equal(await drive(rec, SID, TRANSITION.replace("--repo .", `--repo '${wt}'`), receipt(wt)), "ok");
+  assert.equal(await idle(rec), "ok");
+  assert.deepEqual(rec.synthetics.map((m) => m.text), [expectedReason(wt)]);
 });
 
 test("an idle that reports no background list admits nothing", async () => {

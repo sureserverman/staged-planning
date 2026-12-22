@@ -31,5 +31,9 @@ features:
     status: native
   - id: context-usage
     status: native
+    note: 'the limit is the point where the session compacts, not the window: on a 1M model the default auto-compact window is 400000 and compaction runs at about 367000 (240 automatic compactions read on 2026-12-22; median 367551 on the model with the most, 210). CLAUDE_CODE_AUTO_COMPACT_WINDOW, autoCompactWindow (/autocompact saves it per model) and CLAUDE_AUTOCOMPACT_PCT_OVERRIDE move it. Checked live on Claude Code 2.1.355, 2026-12-22, by scripts/probes/claude-compact-probe.sh: with a 100000 window the session compacted four times, the latest at 75244, and the reading used that point'
+  - id: run-card
+    status: native
+    note: 'SessionStart with the matcher compact runs hooks/run-card.sh, whose output reaches the model before its next reply; checked live on Claude Code 2.1.355, 2026-12-22 (the card followed 4 of 4 automatic compactions, and none with the entry removed)'
   - id: commands
     status: native

@@ -47,6 +47,7 @@ import datetime
 import hashlib
 import importlib.util
 import json
+import mmap
 import os
 from pathlib import Path
 import re
@@ -315,7 +316,11 @@ def finished(state, root):
         return True  # no plan named: there are no task numbers to own
     path = Path(plan) if os.path.isabs(plan) else Path(root) / plan
     try:
-        with open(path, "rb") as fh:
+        # Non-blocking, and a regular file only: a plan that is a FIFO would hang the read.
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        with open(fd, "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return False
             text = fh.read(MAX_PLAN_BYTES + 1).decode("utf-8", "replace")
     except FileNotFoundError:
         return True  # the plan is gone: no task numbers left to own, as the gates read it
@@ -432,6 +437,53 @@ def other_runs(root):
     finally:
         os.environ.update(saved)
     return runs, unreadable
+
+
+# What plan-state.py prints for a write, as a transcript holds it, with the quotes escaped once
+# or more. Other keys may stand before "operation" and before "revision", and a value may be an
+# object (authorize, set-blocker). `show` prints stored receipts too, but as values inside a
+# larger object, which the lookbehinds refuse.
+RECEIPT_KEYS = rb'(?:[^{}]|\{[^{}]*\}){0,4400}?'
+RECEIPT = re.compile(rb'(?<!": )(?<!":)(?<!, )(?<!\[)\{' + RECEIPT_KEYS + rb'\\*"operation\\*": \\*"[a-z-]+\\*", \\*"operation_id\\*": '
+                     rb'\\*"[^"]{1,300}", ' + RECEIPT_KEYS + rb'\\*"revision\\*": \d+, \\*"run_id\\*": \\*"\Z')
+RECEIPT_END = re.compile(rb'\\*", \\*"status\\*": \\*"ok\\*"')
+
+
+def driven_run(transcript, runs):
+    """The one of `runs`, [(where, state)], that a session drives, or None.
+
+    It drives the run whose state it wrote last: `transcript`, the session's file, holds the
+    receipt. Reading about a run leaves its id there too, and is not driving it. None also
+    for a file that cannot be read. Mapped, not loaded: a transcript can pass 80 MB.
+
+    How deep a receipt is quoted tells the session's own from one it read in another
+    session's transcript, which is a level deeper. Claude Code quotes a command's output
+    once; Codex, whose file opens with a session_meta row, once or twice. A bare receipt
+    printed from a file reads as the session's own."""
+    def last_receipt(text, run_id):
+        most = 3 if b'"session_meta"' in text[:300] else 1
+        at = text.rfind(run_id)
+        while at >= 0:
+            end = at + len(run_id)
+            before = text[max(0, at - 24):at]
+            if b'"run_id' in before and len(before) - len(before[:-1].rstrip(b'\\')) - 1 <= most and RECEIPT_END.match(text[end:end + 60]) \
+                    and RECEIPT.search(text[max(0, at - 5000):at]):
+                return at
+            at = text.rfind(run_id, 0, at)
+        return -1
+
+    runs = [r for r in runs if isinstance(r[1].get("run_id"), str) and r[1]["run_id"]]
+    if not (runs and isinstance(transcript, str) and transcript):
+        return None
+    try:
+        with open(os.open(transcript, os.O_RDONLY | os.O_NONBLOCK), "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                return None
+            with mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as text:
+                at = [last_receipt(text, r[1]["run_id"].encode()) for r in runs]
+    except (OSError, ValueError):
+        return None
+    return runs[at.index(max(at))] if max(at) >= 0 else None
 
 
 def read_state(root):

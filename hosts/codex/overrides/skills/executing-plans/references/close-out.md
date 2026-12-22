@@ -106,13 +106,16 @@ procedure. Work the steps in order.
    explicit user review.
    **Then, before the report — background work this run started.** List the background tasks
    and agents this run started, by the id each launch returned (a background job's pid, a spawned agent's
-   id from `spawn_agent`; `task-execution.md` § Waiting on background work), and stop every
+   name; `list_agents` shows them; `task-execution.md` § Waiting on background work), and stop every
    shell, monitor and agent among them, whether or not its result was used (on Codex, `kill
-   <pid>` for a background shell job; a spawned agent is collected with `wait_agent`). Then, from the
+   <pid>` for a background shell job; `wait_agent` for a spawned agent, or `interrupt_agent` when
+   nobody needs its result). Then, from the
    repo root, run
    `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`.
    It lists each agent the dispatch log shows starting and never stopping. Exit 1 → stop each
-   one the same way, and name it in the report by id and type as stopped. Exit 3 (no log) → the
+   one the same way, and name it in the report by id and type as stopped. One you ended with
+   `interrupt_agent` stays on the list (Codex sends no stop event for it): name it as
+   interrupted; it is not a reason to run the check again. Exit 3 (no log) → the
    report says `unstopped: NOT RUN`.
 
 9. Report to the user with:
@@ -267,11 +270,14 @@ sub-plan that never closed.
 
 ## Last step, every close-out
 
-Run `plan-state.py finish` with actual close-out evidence; retain the
-terminal snapshot, pointer and receipts. The terminal run is immutable: nothing mutates it, and the
+Run `plan-state.py finish` with actual close-out evidence and retain the
+terminal snapshot and its receipts; `finish` removes the run's pointer itself. The terminal run is immutable: nothing mutates it, and the
 next `init`, on this branch or another, moves it to `.claude/plan-state-archive/<run_id>.json`
-itself before starting the new run, so never move state files by hand. Unowned legacy state may still be deleted. Archive `.claude/dispatch-log.jsonl`
-beside it, so the next plan's review claims are checked against a log of its own run. This applies to every close-out,
+itself before starting the new run. Never move or delete a state file by hand unless a refusal asks for
+it: a refusal about a leftover run ends with the command to run, `plan-state.py release` for one whose
+snapshot, branch or folder is gone, and `release` keeps a copy. A damaged file names its fault and no command: report
+it to the owner. Archive `.claude/dispatch-log.jsonl`
+into `.claude/plan-state-archive/` too, so the next plan's review claims are checked against a log of its own run. This applies to every close-out,
 blocked or clean — it is a `##` section rather than a trailing line because a line inside the
 blocked-gate section is one a reader working an unblocked plan never reaches.
 

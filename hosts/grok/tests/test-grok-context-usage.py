@@ -8,6 +8,8 @@ through the BUILT statusline-chain.sh, as Grok runs the row, so the wiring is un
   synthetic   a session read at 100k, a `Stage 1 green` HEAD seen at 150k, then 160k of
               256k: now=160000, window=256000, last stage cost 50000, verdict handoff
               (62.5% > 50%); with --window 1000000 the same reading continues
+  limit       the window unless --limit sets it; percentages are of it, and a first stage
+              above 80% of it hands off
   which       a second session open in the same worktree whose context does not move is
               not read in place of the one working; GROK_SESSION_ID names one outright
   compaction  a reading lower than the last resets the baseline, so the next stage's cost
@@ -26,6 +28,7 @@ through the BUILT statusline-chain.sh, as Grok runs the row, so the wiring is un
               reading, unknown from a daemon-route one
 """
 import datetime
+import importlib.util
 import json
 import os
 import shutil
@@ -119,6 +122,36 @@ try:
     rc, d = read(a, "--window", "1000000")
     check(d.get("verdict") == "continue" and d.get("window") == 1000000,
           "--window wins, and 16% continues")
+
+    # limit
+    rc, d = read(a)
+    check(d.get("limit") == 256000 and d.get("limit_source") == "window"
+          and d.get("verdict") == "handoff", "no --limit: limit is the window, verdict unchanged")
+    rc, d = read(a, "--limit", "400000")
+    check(d.get("pct") == 40.0 and d.get("limit_source") == "flag" and d.get("window") == 256000,
+          f"--limit moves pct: 160000 of 400000 is 40% ({d.get('pct')}, {d.get('limit_source')})")
+    check(d.get("projected_pct") == 52.5 and d.get("verdict") == "handoff",
+          f"the projection is of the limit too: 40% + 50000 of 400000 is 52.5% "
+          f"({d.get('projected_pct')}, {d.get('verdict')})")
+    # The two numbers: HANDOFF_PCT rules the context now, FIT_PCT now plus the next stage.
+    spec = importlib.util.spec_from_file_location("cu", cu)
+    cu_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cu_mod)
+    base = {"now": 40, "window": 100, "window_source": "w", "limit": 100, "limit_source": "flag",
+            "pct": 40.0, "projected_pct": 70.0, "last_stage_cost": 30}
+    cu_mod.HANDOFF_PCT, cu_mod.FIT_PCT = 50.0, 90.0
+    fits = cu_mod.verdict(dict(base))[0]
+    cu_mod.HANDOFF_PCT = 30.0
+    over = cu_mod.verdict(dict(base))[0]
+    check((fits, over) == ("continue", "handoff"),
+          f"the projection is held to FIT_PCT, the context to HANDOFF_PCT ({fits}, {over})")
+    fs = repo_with_plan("fs")
+    row(fs, "s1", 85000)
+    rc, d = read(fs, "--limit", "100000")
+    check(d.get("verdict") == "handoff" and "rule first stage ceiling" in d.get("reason", ""),
+          f"a first stage at 85% of the limit hands off ({d.get('verdict')}: {d.get('reason')})")
+    rc, d = read(fs)
+    check(d.get("verdict") == "continue", "and at 33.2% of the window it continues")
 
     # which session
     row(a, "idle", 30000)

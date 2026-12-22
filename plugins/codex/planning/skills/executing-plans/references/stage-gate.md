@@ -33,10 +33,11 @@ bodies)`.
 ## The gate report's review line
 
 **The gate report names every review that ran, the agent that ran it, and the diff it saw** —
-and, for one that did not, which of the **three** reasons applies: the declared tier never
+and, for one that did not, which of the **four** reasons applies: the declared tier never
 mandated it (state the tier — this is a *scope* statement and needs no excuse), or, where the
-tier did mandate it, an evidenced opt-out (`../references/integration.md` § Review opt-out) or
-a trivial/non-code diff. Do not report a tier-scoped absence as an opt-out; that is how a
+tier did mandate it, an evidenced opt-out (`../references/integration.md` § Review opt-out),
+a trivial/non-code diff, or — for the gate evaluator below `high` only — a recorded goal
+command (§ Skipped when a recorded command decides the goal). Do not report a tier-scoped absence as an opt-out; that is how a
 skipped mandate hides inside a legitimate tier. One line per tier, resolving `<base>` the same
 way the dispatch line does — the previous stage's `"Stage N green"` commit — and naming the
 agent by a role Codex can actually spawn: one of this plugin's installed roles. The
@@ -754,7 +755,8 @@ Three things follow, and the second is the one that generalises:
 A gate's Tier-2 pass and `high`'s second independent pass read the **committed diff**, its
 evaluator reads that diff or, at the plan's last gate, demos the **committed build**, and none
 of them consumes another's findings. Spawn them as one
-batch — every `spawn_agent` before the first `wait_agent` — triage the findings as one set,
+batch — every `spawn_agent`, each with `fork_turns: "none"` (`dispatch.md` § How an agent is
+spawned on Codex: a copy of this session cannot review it), before the first `wait_agent` — triage the findings as one set,
 and land the fixes in one pass. Serialising them buys nothing and costs a full agent
 round-trip each time.
 

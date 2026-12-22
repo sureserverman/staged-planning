@@ -12,7 +12,10 @@ PAYLOAD="$(cat)"
 # bash's own match, not grep: a pipe can SIGPIPE the writer under pipefail.
 [[ $PAYLOAD =~ git|plan-state ]] || exit 0
 command -v python3 >/dev/null 2>&1 || exit 0
-HOOK_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" 2>/dev/null && pwd)"
+# With neither realpath nor readlink -f (older macOS) the path as given: never the working folder.
+SELF="${BASH_SOURCE[0]}"
+SELF="$(realpath -- "$SELF" 2>/dev/null || readlink -f -- "$SELF" 2>/dev/null || printf '%s' "$SELF")"
+HOOK_DIR="$(cd "$(dirname -- "$SELF")" 2>/dev/null && pwd)" || exit 0
 # -I (isolated): the repo the hook runs in never reaches sys.path.
 printf '%s' "$PAYLOAD" | python3 -I "$HOOK_DIR/commit_check.py" || true
 exit 0

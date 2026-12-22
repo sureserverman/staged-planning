@@ -7,7 +7,7 @@ task — whether a `Dispatch: YES` task goes to a subagent is the executor's cal
 exactly like a reviewed one. This file is the reasoning behind what the run still writes
 down — the roster, the executor trailer, the `Review: skip` snapshot — and behind the one
 dispatch class that is still mandated. `executing-plans` keeps the mechanics; the executor
-trailer's rationale stays in the trunk beside the trailer shapes themselves (Step 3.3 rule 7).
+trailer's rationale sits beside the trailer shapes, in `task-execution.md` (loop rule 7).
 
 ### Why a mandated review gets skipped — the precedence rule
 

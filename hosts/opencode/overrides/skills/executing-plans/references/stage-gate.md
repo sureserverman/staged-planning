@@ -1,9 +1,70 @@
-# Stage gate — reports, hooks, evaluator, Tier 2, and what "passed" means
+# Stage gate — its order, reports, hooks, evaluator, Tier 2, and what "passed" means
 
-The trunk (`../SKILL.md` § Step 3.5 — Stage gate) carries the gate's order, its exit
-criterion and its remediation budget. This file carries everything that fires on a branch:
-the report's exact shapes, the two verify hooks, the evaluator's briefing, the Tier-2 pass,
-the decisions sweep, and the reasoning behind each disposition rule.
+The trunk (`../SKILL.md` § Step 3.5 — Stage gate) lists the gate's steps, its exit criterion
+and its remediation budget, and sends every gate here first. § The gate step by step is that
+step in full and binds every gate; `read` returns this file in two pages, so go on at the
+line it names. On OpenCode it lives here because the host cuts a skill
+longer than its load limit, and the trunk stays under it. The rest carries everything that fires on
+a branch: the report's exact shapes, the two verify hooks, the evaluator's briefing, the
+Tier-2 pass, the decisions sweep, and the reasoning behind each disposition rule.
+
+## The gate step by step
+
+> **A gate is green only when its real command ran in the current environment and actually
+> passed. Nothing else counts as green.** **If you cannot make the real check run here, the
+> gate is BLOCKED, not green** — one that ran and failed is RED, and takes the gate-failure
+> procedure below. **Violating the letter of a gate is violating its spirit.** **And a
+> sentence asserting behavior is itself a claim that something was verified** — cite the
+> `file:line`. **Never collapse BLOCKED into GREEN.** **A gate whose commands ran over
+> uncommitted edits proves nothing about what the branch records** — commit first, then
+> run it. A BLOCKED gate takes neither branch: stop on it, name the blocker and the exact
+> command that cannot run, try to unblock it, and escalate — and **write the checklist item
+> as `- [~]`, never `- [x]` with a note explaining it away.** `[~]` is the gate checklist's
+> BLOCKED state and it parses everywhere the plan tooling reads; a ticked box carrying
+> *(amended — exit 2)* is a GREEN check to every reader, so the plan reads as finished.
+> Prohibitions: `honest-gates`.
+
+When every task in the stage is green, run the stage gate:
+
+- Run each check against its specific pass criterion, in order; stop at the first failure
+- **Regressions check runs at stage-scope on intermediate gates:** cheap host-side checks in full, expensive suites (device/instrumented/e2e) restricted to the modules the stage's commits touched — never `clean`. Use the plan's declared `stage-scope:` command when its Preflight carries a "Test-scope commands" block; when the full suite is cheap (<~5 min), just run it in full (none for a stage that changes no code). Policy: `../../planning-projects/references/test-scope-tiers.md`.
+- **The final stage's gate runs at plan-scope**, together with close-out — the plan's one full clean pass, cited when only code-free commits followed a recorded pass. On a master's last sub-plan it runs at stage-scope: the master close-out runs the full pass after the bumps (`close-out.md` step 1).
+- **A review or remediation fix re-runs at `fix-scope` — never the full suite or the
+  stage-scope command**; the gate stands on that plus the recorded stage-scope result
+  (§ *A review fix does not re-earn the full pass*). Never re-run a
+  passed tree (`test-scope-tiers.md` § *Outside a plan, and proven trees*), nor one only
+  code-free commits followed (`test-scope-tiers.md` § *A stage that changes no code*).
+- **The record audit runs at every stage gate:** `python3 <planning-plugin>/skills/executing-plans/scripts/plan-flip-audit.py <plan> --repo <repo-root> --require-all-checks`,
+  plus one `--repo` per further repository the stage's tasks commit in — exit 1, a `blocking` finding, fails the gate. Exit 2 is an error to fix first; name each
+  `advisory` finding (exit 4) in the report. Report each check it lists NOT RUN (exit 3) as
+  unrun.
+- A scoped gate report states what scope actually ran (honest-gates disclosure) — e.g. "gate green — stage-scope: `:payments` instrumented + full `check`."
+- **The gate report states the stage's dispatched-vs-inline counts** — one `dispatch:` line, read off the executor trailers rather than from memory, and reconciled against the roster Preflight declared. An inlined `Dispatch: YES` task is counted, and owes no reason. A stage that dispatched all it marked still says `dispatch: 4 of 4`; silence is never interpreted. **An empty trailer value is `unknown`, never `inline`.**
+- **The gate report names every review that ran, the agent that ran it, and the diff it saw** — and, for one that did not, which of the **four** reasons applies: the declared tier never mandated it (a *scope* statement, needing no excuse), or, where the tier did mandate it, an evidenced opt-out, a trivial/non-code diff, or — for the gate evaluator below `high` only — a recorded goal command that decides the goal (§ Skipped when a recorded command decides the goal). Never report a tier-scoped absence as an opt-out. Name the agent by a name dispatch can actually take — `goal-evaluator` is a **role**, run on OpenCode's `general` agent, not a registered agent.
+  **A mandated review the executor ran itself is a substitution, not a review**, legal only
+  where the **user** authorised it — an undispatchable reviewer is a Stop condition, not a
+  licence. The review line records it, quoting them; **with no recorded reason the gate
+  fails.** Bound: only reviews the declared tier mandates, never a dispatch beyond
+  it — and within it, the mandate IS the authorization to **dispatch** it.
+- **The review line is held to the dispatch log**, before the report is final:
+  `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --plan <plan> --stage <N> --repo <repo root> --report <draft gate report>`.
+  Exit 1 fails the gate; exit 3 is reported as NOT RUN (§ Checked against the dispatch log).
+- **One `ACTION NEEDED:` block, or none** (§ ACTION NEEDED — the one place a report asks the user for something).
+- **After the gate's own checks**, a stage-verify skill for the platform, and on a redesign
+  stage the design-fidelity loop (§ Platform stage-verify hook, § Design-fidelity verify hook (redesign stages)).
+- **Reviews of the same diff go out together, not in sequence**: the Tier-2 pass, `high`'s
+  second pass and the evaluator in one batch, one triage, one round of fixes.
+- **The final gate and close-out carry the decisions-conformance check**, whose own section
+  below gives its two legal resolutions.
+
+**Findings are not the only way a gate fails.** The platform stage-verify hook, the
+decisions-conformance sweep and an unrecorded review substitution each fail it on their own,
+whatever the finding list says.
+
+**The passing gate's report** also states the remediation rounds spent, every Suggestion
+recorded, and any finding escalated rather than fixed, so "green" never reads as "nothing was
+found". Mark the stage complete, then § If the gate passes. A failing gate takes
+§ If the gate fails.
 
 ## The gate report's dispatch line
 
@@ -35,10 +96,11 @@ bodies)`.
 ## The gate report's review line
 
 **The gate report names every review that ran, the agent that ran it, and the diff it saw** —
-and, for one that did not, which of the **three** reasons applies: the declared tier never
+and, for one that did not, which of the **four** reasons applies: the declared tier never
 mandated it (state the tier — this is a *scope* statement and needs no excuse), or, where the
-tier did mandate it, an evidenced opt-out (`../references/integration.md` § Review opt-out) or
-a trivial/non-code diff. Do not report a tier-scoped absence as an opt-out; that is how a
+tier did mandate it, an evidenced opt-out (`../references/integration.md` § Review opt-out), a
+trivial/non-code diff, or — for the evaluator below `high` only — a recorded goal command
+(§ Skipped when a recorded command decides the goal). Do not report a tier-scoped absence as an opt-out; that is how a
 skipped mandate hides inside a legitimate tier. One line per tier, resolving `<base>` the same
 way the dispatch line does — the previous stage's `"Stage N green"` commit — and naming the
 agent by a name dispatch can actually take. `goal-evaluator` is a **role**, not a registered
@@ -95,7 +157,7 @@ to the `residuals:` line. This adds no third destination; `residuals:` keeps the
 **One block per report, or none.** Scattering asks through the narrative is the same defect
 with better manners: three asks in three paragraphs is three chances to miss one.
 
-**Record the halt in the state before the report.** With `OPENCODE_PLAN_CONTINUE=1` the
+**Record the halt in the state before the report.** Unless `OPENCODE_PLAN_CONTINUE=0`, the
 package's idle hook continues a run whose state reads `working` — the disposition a gate
 report is written under — so a block written without the record is answered by the asker.
 With the hook off, nothing resumes the session past its own question. Either way run
@@ -337,8 +399,8 @@ verifies *goals* black-box; this is the complementary *white-box* pass: dispatch
 `code-reviewer` (read-only) over the **full stage diff** plus the stage's collected
 `**Review notes (Task N.M):**` lines. Describe the dispatch as `Stage N Tier-2 review`; the
 ledger check counts it only when its description names the stage and the review role. Tier-1's Important findings are carried to the gate as advisory, in those
-notes, and this pass decides each. It is a gate criterion, not advisory — a **Critical**
-here is a **gate failure**. Important findings are **not free either**: each leaves the gate
+notes, and this pass decides each. It is a gate criterion, not advisory — a **Critical** here is a
+**gate failure**. Important findings are **not free either**: each leaves the gate
 **fixed**, per the exit criterion, which governs every gate pass and not only one reached
 through the failure branch. Suggestions are recorded. This is the only point where findings
 are judged against the *coherent stage*, so cross-task issues Tier-1 could not see
@@ -349,7 +411,8 @@ whatever set that line belongs to. **Brief it to audit the stage's behavioral cl
 set**, per `honest-gates` and its rule that a behavioral claim is a gate too — the stage view is where a
 claim that was true when written and false after a later task shows up. Brief it, as the
 evaluator is briefed, that it returns only after its own background work has finished or been
-stopped, and says which.
+stopped, and says which. An Important fix closes on its fix-scope run: only a Critical fix
+re-dispatches the reviewer, over the fix diff (§ Independent evaluator for non-command checks).
 
 **Environment checklist.** When the stage diff reads or writes system files, runs as another
 user, or talks to a peer over a protocol, the brief carries these lines, and the reviewer
@@ -367,13 +430,15 @@ in one round.
 
 ## Decisions-conformance check (gate criterion, not advisory)
 
-**Run it at the final stage gate and at close-out, over the plan's cumulative diff — not at
-every intermediate gate.** A contradiction is a **gate failure wherever it is found**,
+**The Decisions-conformance check runs at the final stage gate and at close-out, over the
+plan's cumulative diff — not at every intermediate gate.** A contradiction is a **gate failure wherever it is found**,
 and finding one at an intermediate gate still fails that gate; what the position sets is how
 often the sweep is *repeated* over a diff that is still growing. Re-running it at every gate
 re-reads mostly the same diff and re-reaches mostly the same verdict, and the one reading that
 can be complete is the one over the finished diff. An intermediate stage that knowingly lands
 a contradiction does not wait for the final gate to say so — raise it when you see it.
+The executor reads it itself; no agent is dispatched for it
+(`review-scope.md` § Conformance lines do not fund an evaluator).
 
 A change that contradicts a decision in force, without a `Supersedes` citation on its
 task, is a **gate failure**. Two legal resolutions, and only two:
@@ -487,8 +552,8 @@ So the boundary is not a decision point:
 - **A green gate is a commit, not a question.** Commit the gate, write the handoff note, run
   `python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py` from the repo
   root in the next `shell` tool call, and — on `continue` or `unknown` — issue the next
-  stage's first tool call. On OpenCode a turn that ends here waits for the user unless the
-  idle hook is on (`OPENCODE_PLAN_CONTINUE=1`). No "should I continue?", no "ready to start Stage
+  stage's first tool call. On OpenCode a turn that ends here waits for the user when the
+  idle hook is off (`OPENCODE_PLAN_CONTINUE=0`). No "should I continue?", no "ready to start Stage
   3", no summary offered in place of the work. Only its `handoff` verdict ends the turn
   (`session-handoff.md`).
 - **The announcement and the call ship together.** If you name the next task, the tool call
@@ -497,9 +562,8 @@ So the boundary is not a decision point:
   announcement the trunk mandates is still made — in the same turn as the call, never in
   place of it, or instead of it where the sentence was yours to choose. This is
   run-to-completion at the granularity of a single turn.
-- **Waiting is not stopping.** If a host re-invokes the run on completion, its supported
-  wait may end the turn while a reviewer or suite is outstanding. Otherwise wait in the
-  current turn, with concise commentary. Thirty of the thirty-nine measured turn ends were
+- **Waiting is not stopping.** OpenCode re-invokes the run when a reviewer or a suite it runs in
+  the background reports, so that wait may end the turn. Thirty of the thirty-nine measured turn ends were
   exactly this, and they cost nothing.
 - **To stop on purpose, use one of the two documented forms** — an `ACTION NEEDED:` block
   naming the decision that blocks the next stage, recorded with `set-blocker` first (§ ACTION NEEDED — the one place a report asks the user for something), or a documented
@@ -507,10 +571,10 @@ So the boundary is not a decision point:
   dependency and remaining work (legacy: `phase: "blocked"`). Trailing off
   into a summary is neither.
 
-On OpenCode the backstop for when this rule is read and still not followed is opt-in: with
-`OPENCODE_PLAN_CONTINUE=1` the package's idle hook sends the run's driving session the reason
-to continue when its turn ends while the run is `working` (`plan-continue-hook.md`). It adds
-input and never holds a turn. Without it, the rule is the whole control.
+On OpenCode the backstop for when this rule is read and still not followed is on by
+default: unless `OPENCODE_PLAN_CONTINUE=0`, the package's idle hook sends
+the run's driving session the reason to continue when its turn ends while the run is `working` (`plan-continue-hook.md`). It adds
+input and never holds a turn. Switched off, the rule is the whole control.
 
 ## If the gate fails
 
@@ -533,6 +597,23 @@ like fresh news.
    Proof drift the repair causes is reported by the record audit as advisory. The run
    moves on: a record binds the blobs it proved, and a later edit to one of them is named
    for the reader, never re-proven to pass the gate.
+
+**Remediation budget — default 2 rounds per gate.** A plan may override it, and the gate
+report states the count.
+**Before dispatching a further round, run `python3 <planning-plugin>/skills/executing-plans/scripts/plan-progress.py --budget-check` from the repo root** —
+untiered, a command not a dispatch, read-only; read it by what it printed
+(`gate-failure-procedure.md` § The read-only budget projection). On OpenCode a
+refused permission under `opencode run` can also end a command with exit 0 and no answer, so
+the printed token decides — `budget_exhausted:`, `state_error:`, or neither — never the exit
+status alone. V2 reads validated completed/active accounts:
+finish authorized active work at the ceiling; admit new work only via begin-round.
+`budget_exhausted` is a Stop condition: escalate the residual list. On OpenCode the state
+write that records the spent budget is what stops the idle hook continuing the run, when it
+is on; it cannot hold the session, so the escalation is this turn's last act, and nothing
+after it starts another round. `state_error`
+requires instrument diagnosis, never permission or proof of exhaustion. Strategy
+assessment grants no round; original extensions survive restart. Mechanics:
+`execution-state-contract.md`; repair bounds: `gate-failure-procedure.md`.
 
 **Required verification belongs to the active round.** A re-dispatched review (over the fix diff only) or
 evaluator owed to a Critical / Blocking fix verifies that reserved repair; it

@@ -54,6 +54,9 @@ NOT_WIRED = {
     ("executing-plans", "statusline-install-grok.py"): "one-shot installer, run by hand",
     ("executing-plans", "context-usage.py"):
         "reads the session transcript; its stdout is parsed JSON at every gate",
+    ("executing-plans", "run-card.py"):
+        "printed by a hook when a session starts or is compacted; plan-flip-audit.py and "
+        "prove-claim.py, which the same run calls, carry the warning",
     ("planning-projects", "validate-gate-checks.py"): "validator over the plan paths it is given",
     ("planning-projects", "validate-dispatch.py"): "validator over the plan paths it is given",
     ("executing-plans", "validate-stack-routing.py"): "validator over in-repo tables",

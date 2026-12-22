@@ -233,7 +233,7 @@ consequence when it widens the diff into a risk-listed area: `references/bug-is-
    decisions** — treat its absence as *"not recorded"*, never *"none apply"*, and run the
    Preflight scan.
 
-Create a todo_write list mirroring the plan: one task per stage, sub-items per task. Mark the current stage as `in_progress` only when Preflight passes.
+When this session has a task-list tool (`todo_write` or the like), mirror the plan in it: one task per stage, sub-items per task, the current stage `in_progress` only when Preflight passes. The plan's `Status:` fields and the execution state are the record either way.
 
 ## Phase 2 — Preflight
 

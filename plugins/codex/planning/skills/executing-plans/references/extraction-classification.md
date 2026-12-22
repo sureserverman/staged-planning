@@ -3,7 +3,7 @@
 Classifies every trunk heading for extraction: what stays in the trunk, and what may move
 to a reference file. The `bytes` column is each section's size in the trunk, measured with
 `python3 scripts/trunk-sections.py --all-levels core/skills/executing-plans/SKILL.md`:
-**57866 B** across **31 headings**, plus 664 B of scaffolding (title, preamble, and rules
+**57982 B** across **31 headings**, plus 664 B of scaffolding (title, preamble, and rules
 sitting outside any heading); the two sum to the file size exactly. The `markers` column
 counts the section's rows in the retention-marker table. Both are re-taken from the current
 tree, and a figure here that disagrees with the command is stale.
@@ -62,11 +62,11 @@ enforces set equality against the trunk's real headings.
 `bytes` is the section's size in the trunk and `markers` its retention-marker count, both
 measured as stated at the top of this file.
 
-### unconditional — 15 sections, 23529 B
+### unconditional — 15 sections, 23611 B
 
 | bytes | markers | section | reason |
 |---|---|---|---|
-| 2543 | 3 | Phase 1 — Load and critique | runs on every plan |
+| 2659 | 3 | Phase 1 — Load and critique | runs on every plan |
 | 2430 | 3 | The plan is the authorization — dispatch without a confirmation turn | dispatch-bound obligation; binds every dispatch decision |
 | 1876 | 1 | Reference map | the index — without it no reference is reachable |
 | 1326 | 3 | Phase 2 — Preflight | phase header + the check list itself |
@@ -80,7 +80,7 @@ measured as stated at the top of this file.
 | 270 | 1 | Step 3.1 — Identify what can run now | every stage start |
 | 228 | 1 | Step 3.4 — Propagate unblock | every green task |
 | 58 | 1 | Phase 3 — Stage execution | phase header |
-| 3290 | 2 | Host notes (Codex) | what Codex does in place of each dispatch, ask, progress and stop mechanism; binds every run on this host |
+| 3256 | 2 | Host notes (Codex) | what Codex does in place of each dispatch, ask, progress and stop mechanism; binds every run on this host |
 
 ### rule+elaboration — 14 sections, 36219 B
 

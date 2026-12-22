@@ -3,13 +3,15 @@
 
   context-usage.py  reads a Codex session rollout: `now` is the last token_count row's
                     input tokens and the window its model_context_window; a rollout with
-                    no token_count row is verdict `unknown`, never a guess
+                    no token_count row is verdict `unknown`, never a guess; `limit` is where
+                    Codex compacts, and every percentage is of it
   plan-progress.py  core's file, renderer included (3.0.0 removed the fork): a payload
                     naming a folder with no plan prints nothing; the budget check
                     refuses a hand-written legacy round
-  hooks.json        wires exactly Stop, PreToolUse and PostToolUse (Bash), SubagentStart and SubagentStop
-                    to files the build ships
+  hooks.json        wires exactly Stop, PreToolUse and PostToolUse (Bash), SubagentStart, SubagentStop
+                    and SessionStart to files the build ships
 """
+import importlib.util
 import json
 import os
 import re
@@ -29,6 +31,8 @@ def check(ok, msg):
 
 
 tmp = tempfile.mkdtemp(prefix="codex-forks-test-")
+os.environ["CODEX_HOME"] = os.path.join(tmp, "codex-home")      # never the real one
+os.makedirs(os.environ["CODEX_HOME"])
 try:
     out = os.path.join(tmp, "out")
     subprocess.run([sys.executable, os.path.join(REPO, "build", "build.py"), "--host", "codex",
@@ -73,6 +77,125 @@ try:
     got = disjoint_now()
     check(got is True, f"no --plan: the run state's plan decides Stage 3's disjointness (got {got!r})")
     os.remove(state)
+    # The limit: the window unless --limit sets it; a first stage hands off above 80% of it.
+    def reading(path, *extra):
+        r = subprocess.run([sys.executable, os.path.join(scripts, "context-usage.py"), "--transcript",
+                            path, "--format", "json", *extra], cwd=repo, capture_output=True, text=True)
+        try:
+            return json.loads(r.stdout)
+        except ValueError:
+            return {"_raw": r.stdout + r.stderr}
+    for path, want in ((rollout, "continue"), (staged, "continue")):
+        d = reading(path)
+        check(d.get("limit") == d.get("window") == 1000000 and d.get("limit_source") == "window"
+              and d.get("verdict") == want,
+              f"no --limit: limit is the window, the verdict stays {want} ({d.get('limit')}, "
+              f"{d.get('limit_source')}, {d.get('verdict')})")
+    d = reading(rollout, "--limit", "600000")
+    check(d.get("pct") == 75.0 and d.get("limit_source") == "flag" and d.get("window") == 1000000
+          and d.get("verdict") == "continue", f"--limit moves pct: 450000 of 600000 is 75% ({d})")
+    d = reading(rollout, "--limit", "529412")
+    check(d.get("pct") == 85.0 and d.get("verdict") == "handoff"
+          and "rule first stage ceiling" in d.get("reason", ""),
+          f"a first stage at 85% of the limit hands off ({d.get('verdict')}: {d.get('reason')})")
+    costed = os.path.join(tmp, "costed-rollout.jsonl")
+    def count(n):
+        return {"type": "event_msg", "payload": {"type": "token_count", "info": {
+            "last_token_usage": {"input_tokens": n}, "model_context_window": 1000000}}}
+    with open(costed, "w") as fh:
+        fh.write("\n".join(json.dumps(x) for x in
+                           [rows[0], count(100000), count(150000), green, count(160000)]) + "\n")
+    d = reading(costed, "--limit", "220000")
+    check(d.get("last_stage_cost") == 50000 and d.get("pct") == 72.7 and d.get("projected_pct") == 95.4
+          and d.get("verdict") == "handoff",
+          f"the projection is of the limit too: 72.7% + 50000 of 220000 is over 90% "
+          f"({d.get('last_stage_cost')}, {d.get('projected_pct')}, {d.get('verdict')})")
+    d = reading(costed)
+    check(d.get("projected_pct") == 21.0 and d.get("verdict") == "continue",
+          f"and of the window with no --limit ({d.get('projected_pct')}, {d.get('verdict')})")
+    # Where Codex compacts. `model_context_window` in a rollout is 95% of the model's window.
+    home = os.environ["CODEX_HOME"]
+    def model(name, window, **more):
+        return {"slug": name, "context_window": window, "effective_context_window_percent": 95, **more}
+    def cache(*models):
+        with open(os.path.join(home, "models_cache.json"), "w") as fh:
+            json.dump({"models": list(models)}, fh)
+    def config(text):
+        with open(os.path.join(home, "config.toml"), "w") as fh:
+            fh.write(text)
+    def on(name):
+        return {"type": "turn_context", "payload": {"model": name}}
+    def ctx(n, window=475000):
+        return {"type": "event_msg", "payload": {"type": "token_count", "info": {
+            "last_token_usage": {"input_tokens": n}, "model_context_window": window}}}
+    turn = {"type": "event_msg", "payload": {"type": "task_started"}}
+    compacted = {"type": "compacted", "payload": {"message": ""}}
+    def limit(label, want, *body, args=(), verdict=None):
+        path = os.path.join(tmp, "limit-rollout.jsonl")
+        with open(path, "w") as fh:
+            fh.write("\n".join(json.dumps(x) for x in [rows[0], turn, *body]) + "\n")
+        d = reading(path, *args)
+        got = (d.get("limit"), d.get("limit_source"))
+        check(got == want and (verdict is None or d.get("verdict") == verdict[0] and verdict[1] in d.get("reason", "")),
+              f"{label}: limit={want[0]} limit_source={want[1]} {verdict or ''} "
+              f"(got {got}, {d.get('verdict')}: {d.get('reason') or d})")
+    cache(model("gpt-9-sol", 500000), model("gpt-9-astra", 272000), model("gpt-9-low", 500000, auto_compact_token_limit=200000))
+    sol = on("gpt-9-sol")
+    limit("a 500,000-token model, no config", (450000, "model-default"), sol, ctx(100000), verdict=("continue", "first stage"))
+    limit("a 272,000-token model", (244800, "model-default"), on("gpt-9-astra"), ctx(100000, 258400))
+    limit("a model with a limit of its own", (200000, "model-default"), on("gpt-9-low"), ctx(100000))
+    limit("a window set in the config is the one the rollout records", (270000, "model-default"), sol, ctx(100000, 285000))
+    limit("a model the list does not have", (475000, "window"), on("gpt-9-new"), ctx(100000))
+    limit("94.2% of the window, no green commit", (450000, "model-default"), sol, ctx(447351),
+          verdict=("handoff", "first stage ceiling"))
+    limit("a 180,000-token stage still fits", (450000, "model-default"), sol, ctx(10000), ctx(190000), green, ctx(200000),
+          verdict=("continue", "projected 84.4%"))
+    limit("a 180,000-token stage no longer fits", (450000, "model-default"), sol, ctx(60000), ctx(240000), green, ctx(240000),
+          verdict=("handoff", "projects 93.3%"))
+    config("model_auto_compact_token_limit = 300000\n")
+    limit("a limit in config.toml", (300000, "config"), sol, ctx(100000))
+    limit("--limit wins over it", (111000, "flag"), sol, ctx(100000), args=("--limit", "111000"))
+    limit("with a model the list does not have", (300000, "config"), on("gpt-9-new"), ctx(100000))
+    config("model_auto_compact_token_limit = 480000\n")
+    limit("Codex caps a configured limit at 90% of the model's window", (450000, "config"), sol, ctx(100000))
+    config("model_auto_compact_token_limit = 1000000\n")
+    limit("nor above 90% for a model the list does not have", (450000, "config"), on("gpt-9-new"), ctx(100000))
+    for bad in ("model_auto_compact_token_limit = true\n", "a = " + "[" * 100000, "model_auto_compact_token_limit = 0\n", "not toml [",
+                "[other]\nmodel_auto_compact_token_limit = 300000\n"):
+        config(bad)
+        limit(f"config.toml holds {bad[:50]!r}", (450000, "model-default"), sol, ctx(100000))
+    grown = [sol, ctx(300000), ctx(448000), compacted, ctx(0), ctx(60000)]
+    limit("a compaction seen in this session", (448000, "observed"), *grown)
+    config("model_auto_compact_token_limit = 300000\n")
+    limit("it wins over the config", (448000, "observed"), *grown)
+    config("")
+    limit("/compact by hand is its own turn, and is not the limit", (450000, "model-default"),
+          sol, ctx(80000), ctx(90000), turn, compacted, ctx(20000))
+    limit("a turn that began over the limit says nothing exact", (450000, "model-default"),
+          sol, ctx(80000), turn, ctx(490000), compacted, ctx(20000))
+    limit("a compaction on a model with another window is not this one's", (450000, "model-default"),
+          on("gpt-9-astra"), ctx(200000, 258400), ctx(244000, 258400), compacted, sol, ctx(20000))
+    limit("a compaction on another model of the same window is not this one's", (200000, "model-default"),
+          *grown, on("gpt-9-low"), ctx(70000))
+    limit("a later /compact does not hide the one seen", (448000, "observed"), *grown, turn, compacted, ctx(20000))
+    for broken in ("{", '{"models": 3}', '{"models": [3, {"slug": "gpt-9-sol", "context_window": "many"}]}'):
+        with open(os.path.join(home, "models_cache.json"), "w") as fh:
+            fh.write(broken)
+        limit(f"a model list that reads {broken[:14]!r}", (475000, "window"), sol, ctx(100000))
+    # The two numbers: HANDOFF_PCT rules the context now, FIT_PCT now plus the next stage.
+    spec = importlib.util.spec_from_file_location("cu", os.path.join(scripts, "context-usage.py"))
+    cu_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cu_mod)
+    base = {"now": 40, "window": 100, "window_source": "w", "limit": 100, "limit_source": "flag",
+            "pct": 40.0, "projected_pct": 70.0, "last_stage_cost": 30}
+    check((cu_mod.HANDOFF_PCT, cu_mod.FIT_PCT) == (80.0, 90.0),
+          f"above 80% no stage starts, above 90% none may end ({cu_mod.HANDOFF_PCT}, {cu_mod.FIT_PCT})")
+    cu_mod.HANDOFF_PCT, cu_mod.FIT_PCT = 50.0, 90.0
+    fits = cu_mod.verdict(dict(base))[0]
+    cu_mod.HANDOFF_PCT = 30.0
+    over = cu_mod.verdict(dict(base))[0]
+    check((fits, over) == ("continue", "handoff"),
+          f"the projection is held to FIT_PCT, the context to HANDOFF_PCT ({fits}, {over})")
     with open(rollout, "w") as fh:
         fh.write(json.dumps(rows[0]) + "\n")
     r = subprocess.run([sys.executable, os.path.join(scripts, "context-usage.py"), "--transcript",
@@ -168,9 +291,9 @@ try:
 
     with open(os.path.join(out, "hooks", "hooks.json")) as fh:
         hooks = json.load(fh)["hooks"]
-    check(set(hooks) == {"Stop", "PreToolUse", "PostToolUse", "SubagentStart", "SubagentStop"}
+    check(set(hooks) == {"Stop", "PreToolUse", "PostToolUse", "SubagentStart", "SubagentStop", "SessionStart"}
           and all(hooks[e][0].get("matcher") == "Bash" for e in ("PreToolUse", "PostToolUse")),
-          f"hooks.json wires the five events, PreToolUse and PostToolUse on Bash ({sorted(hooks)})")
+          f"hooks.json wires the six events, PreToolUse and PostToolUse on Bash ({sorted(hooks)})")
     named = [re.search(r"\$\{PLUGIN_ROOT\}/(\S+?)\"", h["command"]).group(1)
              for ev in hooks.values() for m in ev for h in m["hooks"]]
     check(all(os.path.isfile(os.path.join(out, n)) for n in named),

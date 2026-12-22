@@ -14,10 +14,8 @@ transcript file: it records every model call's token accounting in its own sessi
 (the SQLite `opencode.db` under OpenCode's data directory, opened read-only). The script
 reports the exact context in use — the last assistant message's `input + cache read + cache
 write` tokens, not a guess; a message that recorded no usage (an errored or unfinished call)
-is skipped — against the context limit for that message's provider and model, plus the
-context each `Stage N green` commit in this session cost. The limit is the first OpenCode
-applies: a `limit.context` set in the project's or the user's `opencode.json`, else the model
-catalog in that same store (version 1's `models.json` cache is read last):
+is skipped — against `limit`, the tokens at which OpenCode compacts this session, plus the
+context each `Stage N green` commit in this session cost:
 
 ```
 python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py \
@@ -31,9 +29,17 @@ measure the wrong one; the script names the session it read in `reason:`, and a 
 sees the wrong one re-runs it with `--session`.
 
 **The window.** `--window N` wins. Otherwise the first of these that lists the model decides:
-the project's `opencode.json`, the user's, the store's model catalog, then version 1's
-`models.json` cache. A model none of them lists is `unknown`. There is no live-window sidecar on OpenCode: only the Claude Code planning
+a `limit.context` in OpenCode's config files, the store's model catalog, then version 1's
+`models.json` cache. A model none of them lists is `unknown` unless `--limit` is given. There is no live-window sidecar on OpenCode: only the Claude Code planning
 mod writes one.
+
+**The limit.** Every percentage below is of `limit`: the tokens at which this host compacts,
+which sits under the window. The first that answers wins, and the verdict line names it,
+`window=<n> limit=<n> limit_source=<word>`: `--limit N` (`flag`); `compaction.auto: false` in
+OpenCode's config, which leaves the window (`no-auto-compaction`); an automatic compaction this
+session already had, when it is near the point the settings give (`observed`); `compaction.buffer` there, a token count or a share, taken
+off the window (`config`); else the window less 15% (`model-default`: 891,290 of 1,048,576).
+A setting in a remote or a system config is not seen: pass `--limit`.
 
 **When.** Once per stage gate and once per sub-plan gate, **after** the gate commit, **in a
 separate `shell` tool call**. A call still running is not a completed part of the session, so
@@ -58,17 +64,18 @@ Evaluated in this order; the script names the rule that fired and its numbers in
    stage's gate commit. At the final gate there is no next task to hand off: the run goes
    on to close-out, which writes no `RESUME HERE`, and its report says the request arrived.
 2. **Sub-plan boundary** (master plans, `--sub-plan-boundary`): handoff, unless the context is
-   under 25% of the window. A sub-plan boundary is the natural reset point; below 25% the fresh
+   under 25% of the limit. A sub-plan boundary is the natural reset point; below 25% the fresh
    session buys too little to be worth the resume. **The floor does not apply when the next
    sub-plan runs in another repository** and a version-2 reader is advertised: pass the sub-plan
    that just closed as `--plan`, and the verdict is `handoff` at any percentage, so the work is
    listed under the project it belongs to and meets that folder's own trust. With no such reader
    the floor rules as before. Without `--plan`, or with one that cannot be resolved, the floor
    also rules and the `reason:` says the repository was not checked: read it before continuing.
-3. **Context**: handoff when `now > 50` percent of the window, or when now plus
-   `last_stage_cost` would pass 50%. Exactly 50% continues. **The first stage of a session
-   always runs** — with no `Stage N green` commit in this session there is no cost history,
-   and the verdict is `continue` whatever the percentage.
+3. **Context**: handoff above 60% of the limit, or when now plus `last_stage_cost` would
+   pass 90%. Exactly 60%, or exactly 90%, continues. **The first stage of a session
+   runs up to 80%** — with no `Stage N green` commit in this session there is no cost history,
+   so the verdict is `continue`; above 80% of the limit it is `handoff`
+   (`rule first stage ceiling`).
 4. **Dead weight**: handoff when the next stage's `Scope:` / `Test:` paths are `disjoint`
    from every stage finished in this session **and** the context is above 25%. Nothing the
    session holds helps the next stage, so it pays for context it does not use. A stage with
@@ -89,7 +96,7 @@ Stated with the rules, not after them: every dispatch rule states its bound in t
 breath, because a rule without one gets over-corrected into its inverse. A stop
 rule has the same failure shape, so the same discipline applies here.
 
-- **`unknown` never stops.** A missing store, an unlisted model, a stage without
+- **`unknown` never stops.** A missing store, an unlisted model with no `--limit`, a stage without
   `Scope:` — the script says `unknown`, the gate report says so, and execution continues.
   The one exception is the owner's request (rule 1): a missing measurement does not cancel it.
 - **No rule applies before a gate.** A handoff happens at a stage or sub-plan gate, after its
@@ -99,6 +106,21 @@ rule has the same failure shape, so the same discipline applies here.
   only the run's state: a `RESUME HERE` block written without the handoff recorded is sent
   back to work, but nothing reads the block's `reason:` line, so this rule is its only
   enforcement (`plan-continue-hook.md`).
+
+## After a compaction
+
+A compaction drops the calls and the skill section the run was working from. The run card
+puts them back: the plan, the stage and task, the calls that phase uses with this run's
+values in them, and the section of `../SKILL.md` to read before the next step. On OpenCode
+the package adds the card by itself, before the next answer, in the session that drives the
+run. This prints it at any time:
+
+```
+python3 <planning-plugin>/skills/executing-plans/scripts/run-card.py
+```
+
+It prints nothing when no run is in flight, when the run's state has not moved for 12 hours,
+which reads as abandoned, or when the state file predates run ownership.
 
 ## On `continue`
 
@@ -122,7 +144,7 @@ the owner's request. A supervisor must resolve its project directory to the same
 
    (`../scripts/handoff-envelope.py`; it prints `h-` and 20 hex characters.)
 1. First, stop every background shell, monitor and agent this run started,
-   whether or not its result was used (on OpenCode by `kill` of its pid or process group —
+   whether or not its result was used (on OpenCode with the `cancel` tool and its id, or `kill` of its pid or process group —
    `task-execution.md` § Waiting on background work). Then run `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`
    and stop each agent it lists (exit 1) the same way. The notes' `running:` line then reads
    `running: none`; with no log (exit 3), `running: NOT RUN` beside the ids noted at launch,
@@ -175,8 +197,8 @@ the owner's request. A supervisor must resolve its project directory to the same
      --root <repo root> --handoff-id <id> --plan <absolute plan path>
    ```
 
-   With no supervisor present (no `PLANNING_SUPERVISOR_ID_CMD`, or a command that gives no
-   valid id; `../../../references/handoff-protocol.md`) it writes nothing, prints
+   It prints the envelope's path when it published one. Without a session id to publish under
+   (no `PLANNING_SUPERVISOR_ID_CMD`, or a command that gives no valid id; `../../../references/handoff-protocol.md`) it writes nothing, prints
    `unsupervised` and exits 0: the id still rides the block and the state file, and the
    manual resume (**Resuming**, below) works as it does without a supervisor. A command that is set but gives no id also
    prints one line on stderr naming why (`PLANNING_SUPERVISOR_ID_CMD is set but gave no
@@ -184,11 +206,15 @@ the owner's request. A supervisor must resolve its project directory to the same
    handoff. The command runs with `PLANNING_HANDOFF_ROOT` set in its environment to the
    resolved `--root`, where the envelope is written or the request read; a supervisor may
    record it as where this session's envelopes appear, one that ignores it loses nothing,
-   and a command that takes no arguments still works. If that line appears, or it exits 1 (`refused`), say so in step 5's line, so
-   the user resumes by hand.
-5. End the turn with the reason and one line telling the user to resume in a fresh session
-   pointed at the plan path. That line is not an `ACTION NEEDED:` block — nothing is being
-   decided.
+   and a command that takes no arguments still works. That line, a printed code
+   (exit 3) and `refused: …` (exit 1) each go into step 5's second line.
+5. End the turn with the reason and one closing line, chosen by what `ready` printed:
+   - it printed a path: `Handoff <id> is published: <the path ready printed>.`
+   - anything else: `Handoff <id> is not published: <what ready printed>. To go on, type in
+     a fresh session: execute the plan <absolute plan path>`
+
+   Say nothing about whether another session has started or will: this one cannot see it.
+   The line is not an `ACTION NEEDED:` block — nothing is being decided.
 
 **From step 3 on, the session owns nothing.** Its only remaining actions are step 4's
 envelope and step 5's last line. It starts no task or gate, flips no `Status:`, and edits no
@@ -198,7 +224,8 @@ plan now belongs to whoever resumes it; a supervisor may start that session as s
 
 **Resuming.** The new session reads the plan in full, finds the last `RESUME HERE` block, and
 starts at the task it names; the Research Summary, `Status:` flips and handoff notes carry
-everything else. A block too thin to resume from is the bug to fix. Close-out writes no
+everything else. In the root that holds the run, `init` refuses while it is held and prints the
+`set-blocker` call that resumes it: run that one, not `finish`. A block too thin to resume from is the bug to fix. Close-out writes no
 `RESUME HERE` — there is no next task.
 
 ## Adopting a handoff (`--adopt-handoff <id>`)
@@ -220,9 +247,12 @@ command and its exit, and runs no task. Before step 5 it writes no state file.
      --root <repo root> --handoff-id <id>
    ```
 
-   It prints the plan the `ready` envelope names. On exit 3 (`no-ready`) run `fail --root
-   <repo root> --handoff-id <id> --code no-ready` (no `--plan`: none is known) and end the
-   turn as step 2 does.
+   It prints the plan the `ready` envelope names. If it prints `resume-held`, there is
+   no envelope and this root's held run names the id: the lines after it are the block's fields, and
+   step 2's checks have passed. Take the plan from the `plan:` line and go on at step 3.
+   On exit 3 it prints a code (`no-ready` or another): run
+   `fail --root <repo root> --handoff-id <id> --code <printed code>` (no `--plan`: none is
+   proven) and end the turn as step 2 does.
 2. **Verify.**
 
    ```

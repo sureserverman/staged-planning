@@ -87,6 +87,8 @@ def flat(text):
 
 
 def read(path):
+    if path.endswith(TRUNK):
+        return _helper.trunk_text(path)
     with open(path, encoding="utf-8") as fh:
         return fh.read()
 

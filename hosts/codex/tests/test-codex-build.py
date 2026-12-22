@@ -7,6 +7,8 @@ this proves the fresh build is right.
 
   frontmatter  every SKILL.md opens with frontmatter that parses, whose name is its
                directory and whose description fits Codex's 120-character catalog budget
+  long skills  a SKILL.md longer than what a shell read returns whole says so in its first
+               lines, and how to read the rest; those lines survive a cut in the middle
   rewrites     no Markdown file keeps ${CLAUDE_PLUGIN_ROOT} or a /planning:<skill> call
   manifest     .codex-plugin/plugin.json carries VERSION, names the hooks file, and no
                root plugin.json ships (on Codex one hides every plugin hook)
@@ -57,6 +59,23 @@ try:
         desc = (doc or {}).get("description")
         check(isinstance(desc, str) and 0 < len(desc) <= LIMIT,
               f"{name}: description within {LIMIT} characters ({len(desc or '')})")
+    # A run started with plain words reads SKILL.md through the shell, whose output Codex cuts
+    # in the middle: of 17,000 tokens, 7,573 and 9,463 were lost (2026-12-21).
+    KEPT, TAIL, NOTE = 30000, 8000, "**This file is long.**"
+    long = {n: open(os.path.join(out, "skills", n, "SKILL.md"), encoding="utf-8").read()
+            for n in sorted(os.listdir(os.path.join(out, "skills")))}
+    long = {n: t for n, t in long.items() if len(t) > KEPT}
+    check("executing-plans" in long, f"the trunk is among the long skills ({sorted(long)})")
+    for name, text in long.items():
+        cut = text[:KEPT] + "\n…truncated…\n" + text[-TAIL:]
+        head = " ".join(cut.splitlines()[:12])
+        step = re.search(r"sed -n '1,(\d+)p'", head)
+        check(NOTE in head and "truncated" in head and step,
+              f"{name}: its first 12 lines say to read a cut file again in ranges")
+        if step:
+            lines, n = text.splitlines(True), int(step.group(1))
+            most = max(len("".join(lines[i:i + n])) for i in range(0, len(lines), n))
+            check(most < KEPT, f"{name}: a range of {n} lines comes back whole ({most} characters at most)")
     md = [os.path.join(d, n) for d, _, ns in os.walk(out) for n in ns if n.endswith(".md")]
     left = [os.path.relpath(p, out) for p in md
             if re.search(r"\$\{CLAUDE_PLUGIN_ROOT\}|(^|[^$\w/.])/planning:",

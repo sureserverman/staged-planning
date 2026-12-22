@@ -15,7 +15,7 @@ import sys
 import uuid
 
 sys.dont_write_bytecode=True
-from plan_state import MAX_BYTES, StateError, digest, fields, need, owner_of
+from plan_state import MAX_BYTES, StateError, digest, failure, fields, need, owner_of
 
 HASH=re.compile(r'^[0-9a-f]{64}$')
 ID=re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$')
@@ -93,7 +93,7 @@ def read_bytes(directory,name):
     fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory)
     with os.fdopen(fd,'rb') as f:
         st=os.fstat(f.fileno())
-        need(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and st.st_nlink==1
+        need(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and st.st_nlink<=1
              and not st.st_mode & 0o002 and st.st_size<=MAX_BYTES,'unsafe or oversized receipt')
         raw=f.read(MAX_BYTES+1);need(len(raw)<=MAX_BYTES,'receipt too large');return raw
 
@@ -262,7 +262,7 @@ def main():
         output=execute(args,json.loads(raw or b'{}'))
     except StateError as exc: output={'status':exc.status,'message':str(exc)}
     except (OSError,ValueError,TypeError,KeyError,RecursionError,subprocess.SubprocessError) as exc:
-        output={'status':'state_error','message':'invalid receipt or instrument failure: '+type(exc).__name__}
+        output={'status':'state_error','message':'invalid receipt or instrument failure: '+failure(exc)}
     print(json.dumps(output,sort_keys=True));return {'ok':0,'reused':0,'state_error':3,'conflict':4}[output['status']]
 
 

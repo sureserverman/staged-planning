@@ -33,10 +33,18 @@ a stale ceiling carries it explicitly. So the summary states the total
 unmeasured headroom rather than implying the ratchet covers everything -- a
 count of budgeted trunks says nothing about what is NOT budgeted.
 
+**A host's load limit is a hard ceiling beside the ratchet.** A host that cuts a long
+skill on load records where in its `hosts/<host>/host.yaml` (`skill_load_max_bytes`,
+`skill_load_max_lines`). Every skill that host's build ships is held to
+LOAD_SHARE of either: the built file, not its source, because a build adds bytes, and
+with each `skill_load_path_token` in it counted as the long path it becomes. A host
+with neither limit is not checked.
+
 Read-only: never writes to the repo. Exit 0 when every trunk is within its
-ceiling and no ceiling is stale, 1 otherwise.
+ceiling, no ceiling is stale and every built skill fits its host, 1 otherwise.
 """
 import argparse
+import glob
 import json
 import os
 import sys
@@ -44,6 +52,13 @@ import sys
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUDGETS_PATH = os.path.join(REPO_ROOT, "scripts", "trunk-budget.txt")
 DEFAULT_MIN_SIZE = 10000
+# The share of a host's load limit a built skill may use. The rest is what the host wraps
+# around the text it returns (its folder, its file list) and room for an edit.
+LOAD_SHARE = 0.94
+# A host that writes the package's folder into a skill as it loads names the token it
+# replaces (`skill_load_path_token`). The folder is the user's, so it is counted at this
+# length: a package under a home folder's cache is about 70 to 110 characters.
+PATH_ALLOWANCE = 140
 
 # Shared with check-frontmatter-budget.py and check-extraction-integrity.py so
 # the rules that must agree are defined once, per _frontmatter_common's own
@@ -52,6 +67,9 @@ DEFAULT_MIN_SIZE = 10000
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _frontmatter_common import EXCLUDE_SEGMENTS, load_lines  # noqa: E402
 from _layout import GENERATED  # noqa: E402
+
+sys.path.insert(0, os.path.join(REPO_ROOT, "build"))
+import host_schema  # noqa: E402
 
 EXCLUDE_PARTS = EXCLUDE_SEGMENTS
 
@@ -123,6 +141,37 @@ def measure(root, budgets, min_size):
     return rows
 
 
+def load_limit_problems(root):
+    """(files checked, problems): each built skill against its host's load limit."""
+    checked, problems = 0, []
+    for path in sorted(glob.glob(os.path.join(root, "hosts", "*", "host.yaml"))):
+        host = os.path.basename(os.path.dirname(path))
+        doc = host_schema.load_yaml(path) or {}
+        limits = [(unit, doc[key]) for unit, key in (("bytes", "skill_load_max_bytes"),
+                                                     ("lines", "skill_load_max_lines"))
+                  if key in doc]
+        if not limits:
+            continue
+        built = sorted(glob.glob(os.path.join(root, str(doc.get("out")), "skills", "*", "SKILL.md")))
+        if not built:
+            problems.append(f"{host}: records a load limit and its build {doc.get('out')} "
+                            "ships no skill, so nothing was checked")
+        for skill in built:
+            checked += 1
+            with open(skill, "rb") as fh:
+                data = fh.read()
+            token = str(doc.get("skill_load_path_token") or "").encode()
+            grown = data.count(token) * max(PATH_ALLOWANCE - len(token), 0) if token else 0
+            size = {"bytes": len(data) + grown, "lines": len(data.splitlines())}
+            for unit, limit in limits:
+                cap = int(limit * LOAD_SHARE)
+                if size[unit] > cap:
+                    problems.append(
+                        f"{host}: {os.path.relpath(skill, root)} is {size[unit]} {unit} as loaded, over "
+                        f"{cap} ({LOAD_SHARE:.0%} of the {limit} {unit} {host} loads of a skill)")
+    return checked, problems
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="check-trunk-budget")
     ap.add_argument("--root", default=REPO_ROOT)
@@ -164,8 +213,11 @@ def main(argv=None):
         if size < args.min_size:
             floor_bytes += args.min_size - size
 
+    loaded, unloadable = load_limit_problems(args.root)
+
     if args.json:
         print(json.dumps({"rows": rows, "unbudgeted": unbudgeted,
+                          "load_limit": unloadable,
                           "stale": [r["path"] for r in stale],
                           "unmeasured_headroom": slack_bytes + floor_bytes},
                          indent=2))
@@ -189,6 +241,11 @@ def main(argv=None):
             print(f"  NO-BUDGET  {rel}  "
                   f"({os.path.getsize(os.path.join(args.root, rel))} B)")
 
+        print(f"{loaded} built skill(s) checked against a host's load limit; "
+              f"{len(unloadable)} over.")
+        for p in unloadable:
+            print(f"  CUT-ON-LOAD  {p}")
+
     if stale:
         print("\nSTALE ceiling(s) -- the trunk shrank and the ceiling did not. "
               "Paste these lines into scripts/trunk-budget.txt:", file=sys.stderr)
@@ -196,7 +253,7 @@ def main(argv=None):
             print(f"  {r['path']} {r['size']}"
                   f"    # was {r['budget']} ({r['headroom']:+d})", file=sys.stderr)
 
-    return 1 if (over or unbudgeted or stale) else 0
+    return 1 if (over or unbudgeted or stale or unloadable) else 0
 
 
 if __name__ == "__main__":

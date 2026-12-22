@@ -3,6 +3,8 @@ description: Use to research ONE candidate architecture — a pattern plus concr
 mode: subagent
 # deny, not ask: headless `opencode run` auto-rejects an ask, and that rejection ends the
 # whole subagent; a deny is refused and the agent carries on (measured, OpenCode 1.19.3).
+# The package's hooks (src/read-only-shell.ts) refuse the writes this list matches: a redirect
+# to a file, `find -delete`, `git branch <name>`, `cargo tree` without --locked.
 permissions: [{"action":"edit","resource":"*","effect":"deny"},{"action":"shell","resource":"*","effect":"deny"},{"action":"shell","resource":"git log*","effect":"allow"},{"action":"shell","resource":"git show*","effect":"allow"},{"action":"shell","resource":"git branch*","effect":"allow"},{"action":"shell","resource":"ls*","effect":"allow"},{"action":"shell","resource":"cat*","effect":"allow"},{"action":"shell","resource":"find*","effect":"allow"},{"action":"shell","resource":"cargo tree*","effect":"allow"},{"action":"shell","resource":"npm ls*","effect":"allow"},{"action":"shell","resource":"pip list*","effect":"allow"},{"action":"shell","resource":"go list*","effect":"allow"},{"action":"webfetch","resource":"*","effect":"allow"}]
 ---
 
@@ -84,9 +86,9 @@ you have, and mark every finding that depends on that assumption.
 ## Rules
 
 - Read-only toward the project: you never Write or Edit files. `shell` is for read-only
-  inspection (`ls`, `git log`, dependency-tree listings), never mutation. (`shell` could
-  technically write; the caller accepts prompt-level enforcement here so you can run
-  `git log` and dependency listings — honor it strictly.)
+  inspection (`ls`, `cat`, `find`, `git log`, `git show`, branch lists, `cargo tree --locked`,
+  `npm ls`, `pip list`, `go list`), never mutation. OpenCode refuses a call with anything else
+  in it, a `$` or a redirect to a file; honor the rule where it does not.
 - Cite in a consistent format: a URL for web evidence, `<path>:<line>` for in-repo
   evidence, `lib@version → <doc URL>` for library claims — the caller merges several
   researcher returns and must not normalize citation styles by hand.

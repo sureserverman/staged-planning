@@ -3,6 +3,8 @@ name: executing-plans
 description: "Execute a staged, master or light plan: Red-Green loops, stage gates, parallel dispatch, honest close-out."
 ---
 
+> **This file is long.** If the output you got was cut ("truncated"), read the file again before you act on it: `sed -n '1,300p'`, then the next 300 lines, to the last line.
+>
 > On Codex, `<planning-plugin>` is this plugin's installed folder: the folder that holds `skills/` and `.codex-plugin/`, which is `../..` from this SKILL.md. In a shell command use its absolute path, quoted.
 
 # Executing Plans
@@ -173,7 +175,7 @@ dispatch that fails, or a task role that is not installed, is not on that list: 
 inline under `Executor: inline (dispatch failed)`. *"I wasn't sure whether to fan out"* has
 never been on it either.
 
-**Every message you spawn an agent with carries the background-work rules.** The agent waits on a background job by
+**Every message you spawn an agent with says to spawn none, and carries the background-work rules.** The agent waits on a background job by
 its own completion (`references/task-execution.md` § Waiting on background work), and an
 agent returns only after its own background work has finished or been stopped, and says which.
 
@@ -248,10 +250,10 @@ consequence when it widens the diff into a risk-listed area: `references/bug-is-
    decisions** — treat its absence as *"not recorded"*, never *"none apply"*, and run the
    Preflight scan.
 
-Codex has no task-list tool. The plan's own `Status:` fields and the execution state are the
-checklist; mirror them into `update_plan` when this session lists that tool, one step per
-task of the current stage, and mark the current stage in progress only when Preflight
-passes (`references/progress-state-file.md` § Readers on Codex). **The substitute is a state
+When this session lists a task-list tool (`update_plan`), mirror the plan in it: one step per
+task of the current stage, which is in progress only when Preflight passes. The plan's own
+`Status:` fields and the execution state are the record either way
+(`references/progress-state-file.md` § Readers on Codex). **Progress is a state
 write or a tool call, never a message**: a checklist posted as a reply is noise in the turn,
 and a reply that ends the turn waits for the user.
 
@@ -271,6 +273,7 @@ Run every check in the Preflight section and report pass/fail:
 - **The dispatch roster is declared** — every `Dispatch: YES` task, with its route: an installed role, or the table-routed inline; see below
 - **Pre-existing `Review: skip` annotations are recorded** — the list, at the commit the run starts from; see below
 - **Review scope is declared** — which tier the plan's diff warrants, and why; see below
+- **The sandbox and the hooks are reported** — run `python3 <planning-plugin>/scripts/host-check.py --project <repo>` in the sandbox, without asking for approval, and repeat its three lines in the report; none of them stops the run
 
 **If any check fails, stop and report which check failed and how it failed.** Do not
 proceed to Stage 1.
@@ -438,7 +441,7 @@ Scan the stage's tasks. A task is **dispatchable** when every task in its `Depen
 
 - Tasks with `Dispatch: NO` → work in the main session, always
 - Tasks with `Dispatch: YES` → your call, made as they become ready:
-  - two or more ready together → dispatch them per `references/dispatch.md`, concurrently (at most 6 spawned at once on Codex — `[agents] max_threads`)
+  - two or more ready together → dispatch them per `references/dispatch.md`, concurrently, as many as Codex has free slots
   - one task whose work would crowd this session's context (a wide sweep, long tool output) → dispatch it
   - otherwise → run it inline
 
@@ -631,7 +634,7 @@ Exact report shapes, both hooks' full procedure, the evaluator's briefing, and t
 pass: `references/stage-gate.md`.
 
 **Reviews reading the same diff are dispatched together, not in sequence** — on Codex, every
-`spawn_agent` of the batch before the first `wait_agent`. A gate's Tier-2
+`spawn_agent` of the batch, each with `fork_turns: "none"`, before the first `wait_agent`. A gate's Tier-2
 pass, `high`'s second pass and the gate evaluator (or its demo of the committed build) depend
 on none of each other's findings — one batch, one triage, one round of fixes. Only Tier-1 stays
 sequential: it reads one task's diff, before its commit. Why:
@@ -890,10 +893,10 @@ for, when it fires, and the **Review opt-out** rules: `references/integration.md
 What Codex does where this skill dispatches, asks, tracks or stops.
 
 - **Dispatch is explicit.** Codex never spawns an agent on its own. Where this skill says
-  "dispatch", call `spawn_agent` with the role the routing table names, and collect it with
-  `wait_agent`. At most 6 run at once (`[agents] max_threads`, default 6), so more ready
-  tasks go out in batches; a spawned agent cannot spawn another (`max_depth` 1), so every
-  dispatch round is owned by this session and a task that decomposes further escalates.
+  "dispatch", call `spawn_agent` with the role the routing table names and
+  `fork_turns: "none"`, or the child is a copy of this conversation; collect it with
+  `wait_agent`. No more at once than Codex's free slots; a child spawns none, so a task that
+  decomposes further escalates (`references/dispatch.md` § How an agent is spawned on Codex).
 - **The roles are installed, not shipped.** A Codex plugin cannot carry agent roles, so the
   plugin's installer writes `planning:architecture-researcher`,
   `planning:design-handoff-reproducer`, `planning:code-reviewer`, `planning:claim-verifier`
@@ -912,7 +915,7 @@ What Codex does where this skill dispatches, asks, tracks or stops.
 - **Asking the user.** There is no structured question prompt. Record the stop with
   `plan-state.py set-blocker` first, then ask in prose, options numbered, in the one
   `ACTION NEEDED:` block, and wait for the reply.
-- **Progress.** No task-list tool or band; the footer bar is opt-in. The plan's
+- **Progress.** No band; the footer bar is opt-in. The plan's
   `Status:` fields and the execution state are the record; `update_plan` mirrors them when
   this session lists it (`references/progress-state-file.md`). Commentary is an update within
   a turn; the turn's final message ends it.
@@ -925,5 +928,5 @@ What Codex does where this skill dispatches, asks, tracks or stops.
   alone, so the plugin's proof guard checks commands run there, not an edit made with the
   patch tool. The opt-in git reference gate and `plan-flip-audit.py` still check what lands
   in a commit. Like every plugin hook, the guard runs only once trusted.
-- **Context.** `context-usage.py` reads this session's Codex rollout, whose rows record the
-  window, so no model table is involved (`references/session-handoff.md`).
+- **Context.** `context-usage.py` reads this session's Codex rollout and measures against
+  the tokens at which Codex compacts (`references/session-handoff.md`).

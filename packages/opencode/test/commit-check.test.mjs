@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { call, fire, loadIndex, makePackage, newRepo, pluginOf, recordingCtx } from "./helpers.mjs";
@@ -43,6 +43,21 @@ test("an unproven task commit is added to the result, after the command's own ou
   assert.match(ev.result.content[1].text, /NOT PROVEN[\s\S]*Task 1\.1 claim 1: no record/);
   assert.equal(ev.result.content.length, 2);
   assert.equal((await after(rec, "git status")).result.content.length, 1, "told twice for one HEAD");
+});
+
+test("a note told before comes back as the script's one line; another session is told in full", async () => {
+  const { repo, rec } = await running();
+  mkdirSync(join(repo, "proof"));
+  writeFileSync(join(repo, "proof", "notes.txt"), "a note\n");
+  execFileSync("git", ["-C", repo, "add", "-f", "proof"]);
+  const told = async (over) => {
+    commit(repo, "Stage 1 green");
+    return (await after(rec, "git commit -m x", over)).result.content[1].text;
+  };
+  const full = /^  - [0-9a-f]{10}: proof\/notes\.txt: not a proof record/m;
+  assert.match(await told(), full);
+  assert.match(await told(), /^commit check: same 1 note\(s\) as before \([0-9a-f]{10}: proof\/notes\.txt: [^\n]*\)$/);
+  assert.match(await told({ sessionID: "ses_child" }), full);
 });
 
 test("a failed call carries it at the end of its message", async () => {

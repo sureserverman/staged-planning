@@ -30,10 +30,11 @@ bodies)`.
 ## The gate report's review line
 
 **The gate report names every review that ran, the agent that ran it, and the diff it saw** —
-and, for one that did not, which of the **three** reasons applies: the declared tier never
+and, for one that did not, which of the **four** reasons applies: the declared tier never
 mandated it (state the tier — this is a *scope* statement and needs no excuse), or, where the
-tier did mandate it, an evidenced opt-out (`../references/integration.md` § Review opt-out) or
-a trivial/non-code diff. Do not report a tier-scoped absence as an opt-out; that is how a
+tier did mandate it, an evidenced opt-out (`../references/integration.md` § Review opt-out),
+a trivial/non-code diff, or — for the gate evaluator below `high` only — a recorded goal
+command (§ Skipped when a recorded command decides the goal). Do not report a tier-scoped absence as an opt-out; that is how a
 skipped mandate hides inside a legitimate tier. One line per tier, resolving `<base>` the same
 way the dispatch line does — the previous stage's `"Stage N green"` commit — and naming the
 agent by a type dispatch can actually take. `goal-evaluator` is a **role**, not a registered

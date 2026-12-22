@@ -122,7 +122,8 @@ def dispatching_files():
 
     `overrides` also holds every agent definition a host adds under `add/agents/`
     (Codex ships its roles that way, beside no core counterpart for some): an agent
-    definition is what a dispatched agent reads, whatever its name or format."""
+    definition is what a dispatched agent reads, whatever its name; the folder may also hold
+    data, such as Codex's list of shipped roles."""
     try:
         out = subprocess.run(DISPATCH_GREP, cwd=REPO, capture_output=True, text=True,
                              check=True).stdout
@@ -136,7 +137,8 @@ def dispatching_files():
     core = sorted(set(out.split()) | set(DISPATCH_EXTRA))
     names = {p[len("core/"):] for p in core}
     overrides = sorted(p for p in tracked.split()
-                       if "/add/agents/" in p or p.split("/overrides/", 1)[1] in names)
+                       if ("/add/agents/" in p and p.endswith((".md", ".toml")))
+                       or ("/overrides/" in p and p.split("/overrides/", 1)[1] in names))
     return core, overrides, ""
 
 

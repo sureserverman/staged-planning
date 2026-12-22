@@ -22,9 +22,15 @@ WHAT IT DOES. For each new commit whose SUBJECT names a task of the plan, or tha
 stage (subject `Stage N green`, or a newly ticked box under `### Stage N Gate`), it reads
 that commit's proof records and stage reports and validates them against that commit's tree
 and the plan's wording. It owes what plan-flip-audit owes (pfa.owed_claims). A commit that
-fails there is judged once more on HEAD: proof added by a LATER commit counts, so nothing
-that was pushed has to be rewritten. What is still missing is handed to the agent as
+fails there is judged again on HEAD, then on the commits between: proof added by a LATER
+commit counts, on the tree it was proven on, so nothing that was pushed has to be rewritten
+and code that moves on does not undo it. What is still missing is handed to the agent as
 additionalContext, once per HEAD, and again when HEAD moves until it is proven.
+
+IT SAYS A NOTE ONCE. The notes a reader (a session, or one agent in it) was told in a run are
+kept, as hashes, in SHOWN beside the run's plan-progress.json. A note told before is counted
+in one line instead of repeated. A NOT PROVEN finding is never shortened that way: it comes
+first, at every new HEAD, until it is proven. A note that cannot be remembered is repeated.
 
 IT CANNOT REFUSE a commit: it runs after the command. plan-flip-audit.py, which every stage
 gate runs, is what fails the gate on a missing record. This check is the early warning.
@@ -32,6 +38,7 @@ gate runs, is what fails the gate on a missing record. This check is the early w
 IT FAILS OPEN on its own errors and names them. A record it cannot read is a problem with
 the record, not an error of the check: it is reported.
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -47,6 +54,10 @@ SCRIPTS = HOOKS.parent / "skills" / "executing-plans" / "scripts"
 MARKER = "planning-commit-check.json"
 FRESH = 120     # seconds: with no run, how new a commit must be to be this command's
 GOOD_MAX = 50   # heads remembered as judged good
+SHOWN = "commit-check-shown.json"
+SHOWN_MAX = 2000    # notes remembered as shown
+TEXT_MAX = 9500     # characters handed to the agent
+LATER_SECONDS = 5   # for reading the commits after a finding; the hosts stop the hook at 30
 
 
 def load(name, path):
@@ -59,26 +70,32 @@ def load(name, path):
 class Verdict(BaseException):
     """How judging one repo ended. A BaseException, so no `except Exception` around a
     record or report swallows it. kind: good | bad | skip (nothing to judge, or the
-    check's own failure)."""
+    check's own failure). missing: what a `bad` one found, a line each; tail: what to do
+    about it; notes: [(heading or None, [line])]. shown_in: (the run's state folder, the run),
+    or None with no run."""
 
-    def __init__(self, kind, text=""):
-        super().__init__(kind, text)
-        self.kind, self.text = kind, text
+    def __init__(self, kind, missing=(), tail="", notes=(), plan=""):
+        super().__init__(kind)
+        self.kind, self.missing, self.tail = kind, list(missing), tail
+        self.notes, self.plan, self.shown_in = list(notes), plan, None
+
+    def says(self):
+        return bool(self.missing or self.tail or self.notes)
 
 
 def allow(note=None):
-    raise Verdict("skip", note or "")
+    raise Verdict("skip", notes=[(None, [note])] if note else [])
 
 
 def refuse(text):
-    raise Verdict("bad", text.rstrip())
+    raise Verdict("bad", tail=text.rstrip())
 
 
 class Marker:
     """The last HEADs judged good for the run in flight, in this worktree's git dir."""
 
     def __init__(self, path):
-        self.path, self.data = path, {}
+        self.path, self.data, self.shown_in = path, {}, None
         try:
             data = json.loads(path.read_text())
             good = data.get("good")
@@ -117,14 +134,16 @@ def judge(repo, pcc, committed):
     except Verdict as v:
         outcome = v
     except Exception as e:  # noqa: BLE001 — the check's own failure never reads as a finding
-        outcome = Verdict("skip", f"internal error ({e.__class__.__name__}: {e}); not checked")
+        outcome = Verdict("skip", notes=[
+            (None, [f"internal error ({e.__class__.__name__}: {e}); not checked"])])
     if outcome is None:
         return
+    outcome.shown_in = marker.shown_in
     if outcome.kind == "good":
         marker.data["good"] = ([head] + [g for g in marker.data.get("good", []) if g != head])[:GOOD_MAX]
         marker.data["reported"] = None
         marker.save()
-    elif outcome.text:
+    elif outcome.says():
         if marker.data.get("reported") == head:
             return
         marker.data.setdefault("good", [])
@@ -162,7 +181,7 @@ def _judge(repo, pcc, committed, git, head, marker):
                 "--not", *data["good"])
         rows = [ln.split(" ", 2) for ln in r.stdout.splitlines()]
         if len(rows) >= 200:
-            notes.append("over 200 new commits; only the newest 200 checked")
+            notes.append((None, ["over 200 new commits; only the newest 200 checked"]))
         unpushed = set(git("rev-list", "--max-count=400", head, "--not", "--remotes").stdout.split())
         ident = re.search(r"<([^>]*)>", git("var", "GIT_COMMITTER_IDENT").stdout)
         me = ident.group(1) if ident else None
@@ -214,7 +233,8 @@ def _judge(repo, pcc, committed, git, head, marker):
                        + ", ".join(str(wt) for wt, _ in runs)
                        + ") and this one holds none, so none can judge it. Commit from the worktree "
                        "whose run this is; if this commit is no run's, reword its subject. A stale "
-                       "run keeps counting until it is finished or its state file is moved away.")
+                       "run keeps counting until it is finished or cleared: `plan-state.py release` "
+                       "in that worktree clears it, or names the command that does.")
         allow()
 
 
@@ -243,6 +263,8 @@ def _judge(repo, pcc, committed, git, head, marker):
         allow("state_error; execution snapshot cannot establish a plan; not checked")
     root, state = resolve_run_root(state)
     run = state.get("run_id") or f"plan:{state.get('plan')}" if isinstance(state, dict) else None
+    if run:
+        marker.shown_in = (root / ".claude", run)
     if pcc.finished(state, root):
         # Retained terminal evidence over a plan with no open task owns no new commits. The
         # command that finished the run may also have made its last commit: judged once.
@@ -483,7 +505,8 @@ def _judge(repo, pcc, committed, git, head, marker):
                             moved = pc.blob_drift(record(sha, rel), blobs)
                             if moved:
                                 named.append(f"{short} Stage {stage}: proof drift — "
-                                             f"{', '.join(moved[:5])} changed since {rel} was "
+                                             f"{', '.join(moved[:5])}"
+                                             f"{f' and {len(moved) - 5} more' if len(moved) > 5 else ''} changed since {rel} was "
                                              f"proven (Task {t} {kind} {k})")
             except Exception as e:  # noqa: BLE001 — a crash here is named; the task commit validated the record
                 named.append(f"{short} Stage {close[:12]} proof drift: unreadable "
@@ -547,7 +570,32 @@ def _judge(repo, pcc, committed, git, head, marker):
         return missing, deviations, advisory, named
 
 
+    def settled_later(sha, short, tasks, closes, missing):
+        """(the findings of `sha` no later commit settles, the deviations that settled some).
+        Each later commit that may hold new proof is judged on its own tree. A finding is known
+        by what it is about, its text up to the first ": "; what is wrong with it may differ."""
+        def about(m):
+            return m.split(": ", 1)[0]
+
+        # Local records are in no commit, so there any later tree may be the proven one.
+        path = [] if local else ["--", f"{pc.PROOF_DIR}/{stem}"]
+        later = git("rev-list", "--reverse", "--ancestry-path", f"{sha}..{head}", *path)
+        deviations = []
+        for c in later.stdout.split() if later.returncode == 0 else []:
+            if not missing or time.monotonic() > give_up:
+                break
+            found = examine(c, short, tasks, closes)
+            open_ = {about(m) for m in found[0]}
+            if any(a.endswith(" reports") for a in open_):
+                continue    # its reports could not be judged: that settles nothing
+            if any(about(m) not in open_ for m in missing):
+                missing = [m for m in missing if about(m) in open_]
+                deviations += found[1]
+        return missing, deviations
+
+
     missing, deviations, advisory, named = [], [], [], []
+    give_up = time.monotonic() + LATER_SECONDS
     for sha in added:
         subject = git("log", "-1", "--format=%s", sha).stdout.strip()
         tasks = sorted(t for t in pfa.subject_tasks(subject) if t in blocks)
@@ -569,26 +617,25 @@ def _judge(repo, pcc, committed, git, head, marker):
             later = examine(head, sha[:10], tasks, closes)
             if not later[0]:
                 found = later
+            else:
+                still, settled_by = settled_later(sha, sha[:10], tasks, closes, found[0])
+                found = (still, found[1] + settled_by, *found[2:])
         for into, new in zip((missing, deviations, advisory, named), found):
             into.extend(new)
 
     if named:
-        notes.append("named, not a failure — proof drift and files under proof/ that are not "
-                     "records:\n" + "\n".join(f"  - {n}" for n in dict.fromkeys(named)))
+        notes.append(("named, not a failure — proof drift and files under proof/ that are not "
+                      "records:", list(dict.fromkeys(named))))
     if not missing:
         if deviations:
-            notes.append("recorded as deviations — name each in the gate report:\n"
-                         + "\n".join(f"  - {d}" for d in dict.fromkeys(deviations)))
+            notes.append(("recorded as deviations — name each in the gate report:",
+                          list(dict.fromkeys(deviations))))
         if advisory:
-            notes.append("advisory — requirements with no record (finding 9, not blocking):\n"
-                         + "\n".join(f"  - {a}" for a in dict.fromkeys(advisory)))
-        raise Verdict("good", "\n".join(notes))
+            notes.append(("advisory — requirements with no record (finding 9, not blocking):",
+                          list(dict.fromkeys(advisory))))
+        raise Verdict("good", notes=notes)
 
-    shown = "\n".join(f"  - {m}" for m in missing[:20])
-    more = f"\n  (+{len(missing) - 20} more)" if len(missing) > 20 else ""
-    refuse(
-        f"{len(missing)} proof record(s) or stage report(s) missing or stale in the commit(s) just "
-        f"made, judged by the plan in flight, {plan_path.name}:\n{shown}{more}\n\n"
+    raise Verdict("bad", missing, notes=notes, plan=plan_path.name, tail=(
         "Fix this before any other work, and do not push. A task the plan marks `Proof: required` "
         "must prove its first claim and every claim that names its break (red if …). Run "
         "prove-claim.py claim for each on the committed code (a claim no repo patch can break: "
@@ -597,8 +644,112 @@ def _judge(repo, pcc, committed, git, head, marker):
         "whether or not it is owed: one proven before the last code change is stale, so re-prove "
         "it. If the commit's subject names a task or stage it does not belong to, amend the "
         "subject, unless it is pushed. If that plan is no longer being run, tell the user: its "
-        "state in .claude/plan-progress.json is left over." + ("\n" + "\n".join(notes) if notes else "")
-    )
+        "state in .claude/plan-progress.json is left over."))
+
+
+class Shown:
+    """The notes one reader (a session, or one agent in it) has been told in one run, as
+    hashes. With no run, or a file that cannot be read, nothing counts as told."""
+
+    def __init__(self, shown_in, reader):
+        self.path, self.run, self.reader, self.keys = None, None, reader, []
+        if shown_in is None or shown_in[0].is_symlink():
+            return
+        folder, self.run = shown_in
+        self.path = folder / SHOWN
+        try:
+            if self.path.is_file():     # a FIFO would hang the read
+                data = json.loads(self.path.read_text())
+                if data.get("run") == self.run and isinstance(data.get("shown"), list):
+                    self.keys = [k for k in data["shown"] if isinstance(k, str)]
+        except (OSError, ValueError, AttributeError, RecursionError):
+            pass
+
+    def key(self, line):
+        """Drift and stray-file lines open with the commit they were read at. The next commit
+        raises the same note, so that id is not part of it."""
+        line = re.sub(r"^[0-9a-f]{10}:? ", "", line)
+        return hashlib.sha256(f"{self.reader}\n{line}".encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+    def has(self, line):
+        return self.key(line) in self.keys
+
+    def add(self, lines):
+        if self.path is None or not lines:
+            return
+        self.keys = (self.keys + [self.key(ln) for ln in lines])[-SHOWN_MAX:]
+        try:
+            fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=f".{SHOWN}-")
+        except OSError:
+            return      # not remembered: these notes are given in full again
+        try:
+            with os.fdopen(fd, "w") as fh:
+                json.dump({"run": self.run, "shown": self.keys}, fh)
+            os.replace(tmp, self.path)
+        except OSError:
+            Path(tmp).unlink(missing_ok=True)
+
+
+def told(v, repo, reader, limit, several=False):
+    """What to tell `reader` of one verdict, at most `limit` characters, "" for nothing. A
+    finding is never shortened to the one line: until it is proven it is owed, and whoever
+    was told before may be gone. A note given in full is remembered; one the limit cut is not."""
+    shown, parts, before, fresh = Shown(v.shown_in, reader), [], [], []
+    for heading, lines in v.notes:
+        # The same note raised by several commits is one note; the newest names it.
+        lines = list({shown.key(ln): ln for ln in reversed(lines)}.values())[::-1]
+        first = [ln for ln in lines if not shown.has(ln)]
+        before += [ln for ln in lines if shown.has(ln)]
+        fresh += first
+        if first:
+            parts.append(f"{heading}\n" + "\n".join(f"  - {ln}" for ln in first) if heading
+                         else "\n".join(first))
+    same = ""
+    if before:
+        words = " ".join(before[0].split())
+        same = (f"commit check{f' ({repo})' if several else ''}: same {len(before)} note(s) as before "
+                f"({words[:80].rstrip()}{'…' if len(words) > 80 else ''})")
+    opening = f"commit check{': NOT PROVEN' if v.kind == 'bad' else ''} ({repo}): "
+    if v.tail:
+        parts.insert(0, v.tail)
+    if v.missing:
+        intro = (f"{len(v.missing)} proof record(s) or stage report(s) missing or stale in the "
+                 f"commit(s) just made, judged by the plan in flight, {v.plan}:")
+        # As many as fit with what to do about them; the notes take what is left.
+        room = limit - len(same) - len(opening) - len(intro) - len(v.tail) - 30
+        listed = []
+        for m in v.missing:
+            room -= len(m) + 5
+            if listed and room < 0:
+                break
+            listed.append(f"  - {m}")
+        if len(listed) < len(v.missing):
+            listed.append(f"  (+{len(v.missing) - len(listed)} more)")
+        parts.insert(0, "\n".join([intro, *listed]) + "\n")
+    text = (opening + "\n".join(parts))[:max(0, limit - len(same) - 1)] if parts else ""
+    shown.add([ln for ln in fresh if ln in text])
+    return "\n".join(p for p in (text, same) if p)
+
+
+def say_all(verdicts, reader):
+    """What to tell `reader` of each (repo, verdict), in their order, TEXT_MAX in all. An equal
+    share each, the shortest first: what it leaves goes to the others."""
+    def size(v):
+        return sum(map(len, [v.tail, *v.missing, *(ln for _, lines in v.notes for ln in lines)]))
+
+    said, left = {}, TEXT_MAX
+    order = sorted(range(len(verdicts)), key=lambda i: size(verdicts[i][1]))
+    for n, i in enumerate(order):
+        repo, v = verdicts[i]
+        try:
+            text = told(v, repo, reader, left // (len(order) - n) - 2, len(order) > 1)
+        except Exception as e:  # noqa: BLE001 — one repo's trouble never silences another
+            sys.stderr.write(f"commit check: {repo}: {e.__class__.__name__}: {e}\n")
+            continue
+        if text:
+            said[i] = text
+            left -= len(text) + 2
+    return [said[i] for i in sorted(said)]
 
 
 def reached(command, cwd):
@@ -617,7 +768,10 @@ def reached(command, cwd):
         try:
             r = subprocess.run(["git", "-C", str(p), "rev-parse", "--show-toplevel"],
                                capture_output=True, text=True, timeout=10)
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except ValueError:
+            continue
+        except (OSError, subprocess.SubprocessError) as e:
+            sys.stderr.write(f"commit check: {p}: {e.__class__.__name__}: {e}\n")
             continue
         top = Path(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
         if top and top not in repos:
@@ -640,21 +794,23 @@ def main():
         return
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
     pcc = load("plan_continue_classify", HOOKS / "plan_continue_classify.py")
-    said = []
+    # A subagent's tool call carries its agent_id: what it was told, its caller was not.
+    reader = "\n".join(str(payload.get(k) or "") for k in ("session_id", "agent_id"))
+    verdicts = []
     for repo in reached(command, cwd):
         try:
             judge(repo, pcc, pcc.mentions_git_commit(command))
         except Verdict as v:
-            if v.text:
-                said.append(f"{'commit check: NOT PROVEN' if v.kind == 'bad' else 'commit check'}"
-                            f" ({repo}): {v.text}")
+            if v.says():
+                verdicts.append((repo, v))
         except Exception as e:  # noqa: BLE001 — a hook that fails says so and decides nothing
             sys.stderr.write(f"commit check: {repo}: {e.__class__.__name__}: {e}\n")
+    said = say_all(verdicts, reader)
     if said:
         event = str(payload.get("hook_event_name") or "")
         event = "PostToolUseFailure" if "failure" in event.lower() else "PostToolUse"
         print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": event, "additionalContext": "\n\n".join(said)[:9500]}}))
+            "hookEventName": event, "additionalContext": "\n\n".join(said)}}))
 
 
 if __name__ == "__main__":

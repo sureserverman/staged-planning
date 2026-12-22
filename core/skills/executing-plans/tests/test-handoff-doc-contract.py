@@ -44,6 +44,13 @@ MASTER_PLACE = re.compile(r'(?:under|beneath|below|into|in)\s+the\s+(?:master(?:
 OTHER_ROOT = 'In another root the block goes in the closing sub-plan'
 STOP_ALL = 'whether or not its result was used'
 RUN_ON = re.compile(r'stop each whose result was used|name each one still running|one still running is named|Exit 1 → name each one in the report')
+RESUME_HELD = ("If it prints `resume-held`, there is no envelope and this root's held run names the id: the lines "
+               "after it are the block's fields, and step 2's checks have passed. Take the plan from the `plan:` "
+               "line and go on at step 3.")
+# Step 5's two closing lines: what `ready` printed decides, and nothing says who resumes.
+CLOSING = ('Handoff <id> is published: <the path ready printed>.',
+           'Handoff <id> is not published: <what ready printed>. To go on, type in a fresh session: '
+           'execute the plan <absolute plan path>')
 PLACEMENT = 'At a sub-plan boundary in this same root, the block goes in the next sub-plan'
 TEMPLATE_LINE = re.compile(r'^\s*(?:\*\*)?RESUME HERE \(', re.M)
 # An instruction to make the block by hand: a verb, up to four words, then the block. Only
@@ -105,12 +112,26 @@ for path in copies:
     check(f'{rel}: names the closing sub-plan for another root',
           OTHER_ROOT in ' '.join(text.split()))
 
+BUILT = [ROOT / 'plugins' / h / 'planning/skills/executing-plans/references/session-handoff.md'
+         for h in ('claude', 'codex', 'grok')]
+BUILT.append(ROOT / 'packages/opencode/skills/executing-plans/references/session-handoff.md')
+for path in BUILT:
+    rel = path.relative_to(ROOT)
+    on = section(path.read_text(), '## On `handoff`') or ''
+    step5 = ' '.join(on[on.find('\n5. '):on.find('**From step 3 on')].split())
+    for line in CLOSING:
+        check(f'{rel}: step 5 gives the closing line "{line[:34]}…"', line in step5, step5[:300])
+    check(f'{rel}: step 5 claims nothing about a supervisor',
+          bool(step5) and not re.search(r'picked (?:it |the handoff )?up|no supervisor', step5, re.I), step5[:300])
+
 for path in carrying:
     rel = path.relative_to(ROOT)
     text = path.read_text()
     adopt = section(text, '## Adopting a handoff (`--adopt-handoff') or ''
     resume = adopt.find('plan-state.py set-blocker')
     accept = adopt.find('handoff-envelope.py accept')
+    step1 = ' '.join(adopt[adopt.find('1. **Find the plan.**'):adopt.find('2. **Verify.**')].split())
+    check(f'{rel}: step 1 says what resume-held means', RESUME_HELD in step1, step1[-300:])
     check(f'{rel}: adoption resumes the run (set-blocker) before accept',
           0 <= resume < accept, f'set-blocker at {resume}, accept at {accept}')
 

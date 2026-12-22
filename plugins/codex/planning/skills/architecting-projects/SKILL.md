@@ -84,12 +84,10 @@ get explicit approval before writing the doc.
 ## Phase 3 — Research in parallel
 
 Spawn **one `planning:architecture-researcher` agent per candidate, concurrently**, with
-`spawn_agent`: send every spawn in one batch (2–4 candidates fit the batch limit of 6),
-then wait for all of them. Each spawn's message carries: the candidate (name + layout
+`spawn_agent` and `fork_turns: "none"`: send every spawn in one batch, up to Codex's free
+slots, the rest as agents finish, then wait for all of them. Each spawn's message carries: the candidate (name + layout
 sketch), the stack (with pinned versions where known), the constraints from Phase 1, and
-the codebase path or an explicit greenfield flag. Spawned agents run at depth 1 and
-cannot spawn agents of their own, so each researcher works its candidate alone.
-Each message also says: wait on a background job by its own completion
+the codebase path or an explicit greenfield flag. Each message also says: spawn no agents; wait on a background job by its own completion
 (`../executing-plans/references/task-execution.md` § Waiting on background work), and an agent returns
 only after its own background work has finished or been stopped, and says which.
 
@@ -260,8 +258,8 @@ the tree directly is `executing-plans`' job, gated by the plan.
 
 - **Researchers are spawned from an installed role.** A Codex plugin cannot ship agent
   roles, so this plugin's installer writes `planning:architecture-researcher` as a role under
-  `$CODEX_HOME/agents`. Spawn the researchers together with `spawn_agent`, at most 6 per
-  batch, then wait for every one. Never spawn them one at a time.
+  `$CODEX_HOME/agents`. Spawn the researchers together, then wait for every one; how:
+  `../executing-plans/references/dispatch.md` § How an agent is spawned on Codex.
 - **No role installed?** Research each candidate in this session, one after another, to
   the same output shape the role returns. Say so in the matrix's evidence column
   ("researched in-session: `planning:architecture-researcher` not installed"). Never present
@@ -270,7 +268,7 @@ the tree directly is `executing-plans`' job, gated by the plan.
   user, the approval gate included, is a numbered list in your reply, and the run waits
   for the answer.
 - **The decisions entry is written in this session.** A researcher is research-only and
-  runs at depth 1, so it cannot invoke `$planning:decisions`. Write the `DEC-NNN` entry
+  never invokes `$planning:decisions`. Write the `DEC-NNN` entry
   yourself once the architecture doc lands.
 - **Skill paths resolve inside the plugin.** `../decisions/references/decisions-format.md`
   is the sibling `decisions` skill of this installed plugin.

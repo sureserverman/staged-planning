@@ -1,9 +1,119 @@
-# Task execution — parallelism, test-first, Tier 1, and the executor trailer
+# Task execution — parallelism, the Red-Green loop, Tier 1, and the executor trailer
 
 The trunk (`../SKILL.md` § Step 3.2 — Split by parallelism and § Step 3.3 — Red-Green loop
-(per task)) carries the rules. This file carries what makes each of them hold up: the
-reasons behind them, the machinery that only fires on a branch, and the failure modes
-that appear when the reasoning is forgotten.
+(per task)) states what each step owes and sends every stage here before its first task. The
+first two sections are those steps' rules, and bind every task (an agent or a stack skill
+that is not installed: § Why there is no third execution mode). On OpenCode they live here
+because the host cuts a skill longer than its load limit, and the trunk stays under it. The rest
+carries what makes each rule hold up: the reasons, the machinery that only fires on a branch,
+and the failure modes that appear when the reasoning is forgotten.
+
+## Splitting the ready tasks
+
+- Tasks with `Dispatch: NO` → work in the main session, always
+- Tasks with `Dispatch: YES` → your call, made as they become ready:
+  - two or more ready together → dispatch them per `dispatch.md`, concurrently
+  - one task whose work would crowd this session's context (a wide sweep, long tool output) → dispatch it
+  - otherwise → run it inline
+
+**`Dispatch: YES` marks a task that is safe to hand to a subagent** — independent of its
+ready siblings, with a `Scope:`. The executor decides whether it goes to one. A `YES` task run
+inline is an ordinary outcome: its `Executor: inline` trailer records it, and it owes no
+reason. A `Dispatch: NO` task is never handed to a subagent. No confirmation turn either way
+(`../SKILL.md` § The plan is the authorization — dispatch without a confirmation turn).
+
+**File-conflict check:** two ready tasks that edit the same file never run at the same
+moment. Before dispatching, verify no two parallel tasks edit the same file; if they do,
+serialize the dispatches, or run one in the main session and dispatch the other once it is
+done.
+
+**If a dispatch you chose fails**, run the task in the main session and let the trailer
+record `Executor: inline (dispatch failed)`, with the reason in the commit body. A failed task
+dispatch is not a Stop condition; an undispatchable review is.
+
+## The Red-Green loop rule by rule
+
+Every task follows this loop. **The test is written first and must go RED for the right
+reason before any implementation is attempted.** No task is "done" until its test is green.
+
+```
+ Write the test → Run it → RED for the named reason?
+                              │              │
+                              no            yes
+                              ↓              ↓
+              the TEST is wrong,        Implement → Test → Pass? ──yes──► Next task
+              not the code —                        │
+              repair and re-run                     no
+              (not an implementation                ↓
+               cycle)                            Diagnose → Fix → Retest
+                                                    (max `Red-Green max cycles` per task)
+```
+
+A test written after the implementation cannot distinguish "the behavior is missing" from "my
+test is wrong" — both print RED. **Repairing a wrong RED is not an implementation cycle** and
+does not consume the budget, which bounds failed *fix hypotheses about the product*; repairs
+are still bounded by honesty — never weaken an assertion to reach green (`honest-gates`).
+**When the plan names a `pytest <file> -k <expr>` selector, name the tests to match it as you
+write them.** The reasons behind all three: § Why test-first is a rule and not a preference.
+
+**Loop rules:**
+
+1. **One fix per cycle.** Don't shotgun. Isolate, fix that one thing, retest.
+2. **Diagnose before fixing, then fix the class.** Read the error, form a hypothesis, confirm it against the code, then write the fix. On the **second** RED cycle for a task, stop improvising and diagnose evidence-first: one failed targeted fix is bad luck, two says the hypothesis is wrong rather than the patch. Once the diagnosis holds, the repair is class-scoped — `../SKILL.md` § **A bug found during execution is a class** applies here exactly as it does at a gate, and a RED test is the earliest, cheapest place it fires.
+3. **Respect the cycle budget** (plan-set, default 3). On exhaustion stop and escalate — three failed targeted fixes means the approach is wrong, not the implementation. If the user skips rather than re-plans, `backlog add` the task; don't silently drop it.
+4. **Never skip the test — and never widen it into a regression sweep.** The task's Test field is the gate; "it looks right" is not green. It is also the **whole** of the task's testing: **do not run the plan's `stage-scope:` command inside a task**. The stage gate runs it once, at the gate. Widening within the task's own subject — the whole test file instead of one filter, or the class a fix touched — is task-scope and needs no permission; a genuine class sweep is likewise untouched.
+4a. **Prove it, where the plan asks.** A task carrying
+   `Proof: required` is proven with `prove-claim.py claim` before its Status flips. With the
+   work staged, run `python3 <planning-plugin>/skills/executing-plans/scripts/prove-claim.py claim` for the task's **first claim
+   and each claim marked `(red if …)`** — `--test` a command from the task's `Test:`;
+   revert the fix (not the test) as `--break`, a patch in the repo's `.claude/`:
+
+   ```
+   python3 <planning-plugin>/skills/executing-plans/scripts/prove-claim.py claim --repo <repo> --plan <plan> --task <N.M> --claim 1 --break <patch> --test "<a command from the task's Test:>" --build "<the project's build command>"
+   ```
+
+   It writes
+   a record only after watching that test pass, go RED under the break and the tree come
+   back — `git add proof/` with the commit. Any other task goes from green to its commit.
+   A requirement may be recorded — checkable → `prove-claim.py req`, else `prove-claim.py
+   deviation`; finding 9 reports the rest of a task that owes a proof or has a
+   record. It runs on the host, **never on a device, VM
+   or instrumented suite**: prove it against the host-side test guarding the same line, or
+   record the device-only claim with `prove-claim.py deviation --claim`. Corollaries: enumerate the
+   population **as a command, before patching**; **build fixtures from the requirement,
+   never from observed behavior**; and before writing a CHECKER rather than a test, ask
+   whether the mechanism can decide the property at all. Why:
+   `../../honest-gates/SKILL.md` § *A test does not exist until its mutant dies*.
+
+5. **Flip the task's Status to `[x]` the moment its test is green**, in the same change as the work — except for a plan the repo does not contain, where rule 7 says what happens instead. It is the authoritative done-marker; downstream tools (backlog unify) read it rather than guessing from gates or git. **The flip records that the task is done, never who did it** — an inlined task and a dispatched one write the identical `[x]`, so rule 7's trailer is the only artifact carrying that.
+6. **Quick review gate (Tier 1) — `high` tier's risk-listed tasks and `Review: required` tasks only.** Whether it runs comes from `review-scope.md`; do not re-derive it. **At `none`, `light` and `standard` there is no per-task review**: a green task goes straight to its commit, and the stage's Tier-2 pass is where its diff is read. When it does run: after the test is green and Status is flipped but **before** the commit, dispatch `code-reviewer` (read-only) as a **fresh dispatch seeing only the task diff** — never the executor self-reviewing. A **Critical is blocking** (fix inline, sweep its class, re-run at fix-scope, re-dispatch over the fix diff only — all against the same cycle budget); **Important / Suggestion are advisory**, appended to the plan as `**Review notes (Task N.M):** …` for the gate's deep review to triage. Trivial/non-code diffs skip it — but a docs change *asserting* a command, flag, exit code, default or path is not trivial. Full machinery: § Tier 1 — the quick per-task review.
+7. **Commit after each green task** (`"Stage 2 Task 2.3: parse config entries"`), including the work, any Tier-1 fixes, and — where this repo contains the plan — the flipped `Status: [x]`. The per-task commit is the unit of record and what makes a mid-plan stop recoverable. A passed gate adds its own `"Stage N green"` commit: keep **both** granularities, never collapse to one.
+
+   **The plan file may sit outside the repo it plans** — a records resolver can
+   put the records home outside the repo, in no git repository: edit the plan at its
+   absolute path and run every git command from the repo root, never `cd` to the plan's
+   directory first (a chained `git add` there dies on `fatal: not a git repository` after the
+   plan edit landed). A plan outside the repo has its `Status: [x]` flip ride no commit
+   (§ Committing a task whose plan lives outside the repo).
+
+   **Every per-task commit ends with an executor trailer** — the last line of the message, taking one of these shapes:
+
+   ```
+   Executor: inline
+   Executor: dispatched — <agent>
+   Executor: dispatched — <agent>, <agent>                    (one task, several agents)
+   Executor: inline (dispatch failed)                          (the body says why)
+   ```
+
+   **Keep the trailer to one physical line** — an unindented wrap ends the trailer block, so
+   the trailer vanishes from every `%(trailers:…)` query with no error at all. Put the reason
+   in the body; keep the trailer bare. **Name the actual agent that ran the work** — the
+   name the subagent tool was given, without a leading `@` (`Executor: dispatched —
+   code-reviewer`) — not the routing table's suggestion, and say so when a dispatch failed and finished inline.
+   **A trailer that misstates who ran the task is worse than none** — it converts a visible
+   gap into a false record. A routed agent that cannot commit does not become an inline task:
+   the trailer records who did the work, not who typed `git commit`
+   (the executor-trailer section of this file).
 
 ## Why a file conflict serializes
 
@@ -49,7 +159,9 @@ file name when the package loads, other subagents are whatever the user installe
 routing table's fallback is OpenCode's built-in `general`. An agent the table names that is
 missing sends its task inline under `Executor: inline (dispatch failed)`, the agent named in
 the commit body, rather than falling through to a `general` run with no domain knowledge.
-Only a missing `code-reviewer` stops the run: the mandated reviews need it.
+If the matched stack skill is not installed, do the
+work without it and say so in the result. Only a missing `code-reviewer` stops the run: the
+mandated reviews need it.
 
 ## Why test-first is a rule and not a preference
 
@@ -109,19 +221,25 @@ boundary, not after every task.
 
 **Waiting is different and is fine.** If the next task cannot start because a dispatched
 reviewer, an evaluator or a background suite has not reported, say what you are waiting on
-and end the turn — on a host that re-invokes you when it lands. **On OpenCode nothing
-re-invokes the session:** a `subagent` call returns only when its subagent finishes, so a
-dispatched reviewer or evaluator is waited on inside the turn, and a background shell job is
-waited on with `wait <pid>` or its sentinel file before the turn ends. End a turn on a wait
-only when the wait is the user's, and name it: naming the thing you are waiting for is what
-separates a legitimate pause from an abandoned promise. With the idle hook on, an owned run
-still `working` is continued over that wait; record it with `set-blocker` first
+and end the turn. **OpenCode wakes the session when it lands:** a `subagent` call returns at
+once, and the agent's result arrives later as a `<background-result>` message; so does the
+result of a shell command OpenCode runs in the background. Name what you are waiting for: that
+is what separates a legitimate pause from an abandoned promise. End a turn this way only when
+such a result is due. A job you put in the background yourself (`&`, `nohup`) wakes nobody:
+wait for it before the turn ends. The idle hook leaves a turn with background work pending alone
 (`plan-continue-hook.md`).
 
 ## Waiting on background work
 
-Wait on a background job by its own completion: `wait <pid>` for a job this shell started,
-or a sentinel file the job writes as its last act (OpenCode sends no harness notification). Each of those fires when *that job* ends.
+Wait on a background job by its own completion: its `<background-result>`, `wait <pid>` for a
+job this shell started, or a sentinel file the job writes as its last act. Each of those fires
+when *that job* ends.
+
+**OpenCode moves a shell command that outlasts its timeout to the background itself**, says so
+in the call's result, and sends a `<background-result>` when it ends. Do other work meanwhile,
+or end the turn; never `sleep` to poll for it, and never start a second copy. A command known
+to be long gets a larger timeout in its call. A result that is long overdue is looked at once,
+in the output file the call named: a stuck job sends nothing, and nobody else will notice.
 
 A process-name search does not. This loop never returns:
 `until ! pgrep -f run-tests.sh; do sleep 5; done` — the loop matches its own shell:
@@ -135,7 +253,7 @@ searcher: match on a pattern its own command line cannot contain
 every background shell, monitor and agent the run started, whether or not its result was
 used, before the report or the handoff's block (`close-out.md`, `session-handoff.md` § On
 `handoff`).
-The list is kept from what the launches returned: a background shell job's pid, and a
+The list is kept from what the launches returned: a background shell job's id and pid, and a
 dispatched agent's child session id (below, for what stopping each means on OpenCode).
 No tool lists them afterwards, so note each id when it is
 launched — in the gate report, and at a handoff in the `running:` line of the notes
@@ -145,14 +263,14 @@ since a successor session has no transcript to recover them from. For agents,
 A background subagent's own commands keep running after the subagent returns, so a result in
 hand is not proof the work behind it stopped.
 
-**On OpenCode, what "stop" means.** There is no task-stop tool and no harness notification.
-A `subagent` call returns when its subagent finishes, so a dispatched agent is waited on by its
-own call's return, and the dispatch log pairs its `start` and `stop` by the child session's
-id. An aborted `subagent` call returns nothing: its `start` stays unpaired, and a shell command its
-subagent started can outlive the abort in a process group of its own — stop that group with
-`kill`. A background shell job is stopped with `kill <pid>`, from the pid noted when it was
-launched, and waited on with `wait <pid>` or its sentinel file; none is left running past
-the report or the handoff. `close-out.md` and `session-handoff.md` mean exactly
+**On OpenCode, what "stop" means.** The `cancel` tool stops a background shell command or an
+agent by the id its launch returned (a shell id, a child session id). A cancelled job sends no
+`<background-result>`; the call's own answer is the last word on it. Where a session has no
+`cancel` tool, and for a job you put in the background yourself, use `kill` with the pid noted
+at launch. The dispatch log pairs an agent's `start` and `stop` by the child session's id. An
+agent ended early can leave its `start` unpaired, and a shell command it started can outlive it
+in a process group of its own — stop that group with `kill`. None is left running past the
+report or the handoff. `close-out.md` and `session-handoff.md` mean exactly
 this when they say "stop".
 
 ## A task test has a time budget
@@ -251,7 +369,7 @@ preserving run-to-completion.
 
 **Keep the trailer to one physical line.** Git folds a continuation into the preceding
 trailer only when it is **indented**; an unindented wrap ends the block instead, so the
-trailer vanishes from every `%(trailers:…)` query with no error at all. The rule in the trunk
+trailer vanishes from every `%(trailers:…)` query with no error at all. The rule above
 is deliberately stricter than git — one physical line, never a folded continuation — because
 "indent it and it still parses" is a detail nobody checks at commit time and the failure
 is silent. Put the reason in the body; keep the trailer bare.

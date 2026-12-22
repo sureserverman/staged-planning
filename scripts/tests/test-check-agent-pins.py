@@ -116,6 +116,30 @@ def cases():
             _, built, probs = pins.sweep(root)
         check(built == [rel] and probs == [], f"a bare built agent at {rel} passes ({probs})")
 
+    # Codex roles are TOML, and their model is a tier with a version.
+    def role(model="gpt-6.1-terra", effort="medium"):
+        return 'name = "planning:a"\n' + (f'model = "{model}"\n' if model else "") \
+            + (f'model_reasoning_effort = "{effort}"\n' if effort else "") + "developer_instructions = 'x'\n"
+
+    for label, text, want in (
+        ("a role on a listed model", role(), None),
+        ("a tier's model newer than the sample list", role("gpt-9.4-terra"), None),
+        ("a role on a model Codex is retiring", role("gpt-5.6-terra"), "RETIRED-PIN"),
+        ("a role on a tier Codex does not list", role("gpt-6.1-tera"), "BAD-VALUE"),
+        ("a role on a name without a version", role("terra"), "BAD-VALUE"),
+        ("a role with no model", role(model=None), "MISSING-MODEL"),
+        ("a role with no effort", role(effort=None), "MISSING-EFFORT"),
+        ("a role with a typo in its effort", role(effort="med"), "BAD-VALUE"),
+        ("a role above the effort ceiling", role(effort="high"), "HIGH-PIN"),
+        ("a role that is not TOML", "name = ", "NO-FRONTMATTER"),
+    ):
+        p = run({"hosts/codex/add/agents/a.toml": text})
+        check(p == [] if want is None else len(p) == 1 and want in p[0], f"{label}: {want or 'passes'} ({p})")
+    p = run({"hosts/codex/add/agents/a.toml": role("gpt-5.6-terra")})
+    check("December 23, 2026" in p[0] and "gpt-6.1-terra" in p[0], f"...and it says when, and what to use ({p})")
+    check(run({"hosts/codex/add/other/a.toml": "x = 1\n", "p/agents/a.toml": "x = 1\n"}) == [],
+          "a TOML file that is not a Codex role is not read as one")
+
     # Population rules: READMEs and test data are not agents.
     with tempfile.TemporaryDirectory() as root:
         write(root, "p/agents/README.md", "# not an agent\n")
@@ -137,6 +161,7 @@ def real_tree():
           f"the sweep sees the shipped agents and is not empty (saw {len(files)})")
     check(not any(f.replace(os.sep, "/").startswith(("plugins/", "packages/")) for f in files),
           f"the sweep reads the sources, never the generated copies ({files})")
+    check(sum(f.endswith(".toml") for f in files) >= 5, f"the Codex role templates are among them ({files})")
     _, built, _ = pins.sweep(pins.REPO_ROOT)
     hosts = {b.replace(os.sep, "/").split("/")[0] + "/" + b.replace(os.sep, "/").split("/")[1]
              for b in built}

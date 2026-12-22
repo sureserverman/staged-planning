@@ -61,19 +61,31 @@ inline.
 ## Continuing a run at the end of a turn
 
 OpenCode has no Stop hook that can refuse a turn's end, so the package continues a run
-another way, and only when you switch it on. Start the OpenCode server with
-`OPENCODE_PLAN_CONTINUE=1` in its environment: when a session's turn ends while its plan's
-owned run is in flight and records no stop, the package's `experimental.idle` hook sends the
+another way. It is on by default; start the server with `OPENCODE_PLAN_CONTINUE=0` to turn it
+off. When a session's turn ends while its plan's owned
+run is in flight and records no stop, the package's `experimental.idle` hook sends the
 session the reason to continue, and the session answers it in the same execution. The hook
 adds input; it never holds a turn. It leaves a turn ended at a recorded blocker, a measured
 handoff, a finished run, an interrupted turn, a subagent's session, a session other than the
 one driving the run, and after `OPENCODE_PLAN_CONTINUE_MAX` continuations (default 25) with
-no progress. Without the variable, a turn that ends waits for you: to carry on after a stop,
+no progress. Switched off, a turn that ends waits for you: to carry on after a stop,
 start a session and name `executing-plans` again.
+
+## Context and compaction
+
+OpenCode compacts a session by itself at 15% under the model's window (or its input limit),
+and at least 16,000 tokens under it from a 32,000-token window up. A compaction drops detail a run needs, so after each stage gate the run
+measures its context against that point: above 60% of it, or when the next stage would pass
+90%, it hands off to a fresh session. The verdict names the point as `limit=` and where it was
+read as `limit_source=`. `compaction.buffer` and `compaction.auto` in your `opencode.json` are
+followed.
+
+When a session does compact while it drives a run, the package adds the run card before the
+model's next answer: the plan, the stage and task, and the calls that phase uses.
 
 ## Hooks
 
-Two adapters run inside the plugin on OpenCode's permission, tool and session events:
+These adapters run inside the plugin on OpenCode's permission, tool and session events:
 - **proof-guard** (`shell` calls). It denies a commit while a
   `prove-claim.py` run has, or may have left, the code broken.
 - **commit-check** (`shell` calls). While a plan is in flight it looks at each new
@@ -83,6 +95,8 @@ Two adapters run inside the plugin on OpenCode's permission, tool and session ev
 - **dispatch-log** (`subagent` calls). Logs each dispatch, with its agent and description, and
   each subagent start and stop, so `review-ledger-check.py` can check a gate's claimed
   reviews against the agents that actually ran. It never blocks a call.
+- **read-only shell** (`shell` calls of `code-reviewer` and `architecture-researcher`). It
+  refuses any call that is not one of the reads their descriptions list.
 
 ## Where artifacts live
 
@@ -120,11 +134,11 @@ record landed where the records home says, and treat a missing one as a failed r
 ## What differs from the Claude Code build
 
 The progress bar draws above the prompt from the package's `plugins` entry, the same rows as in Claude Code's status line. There is no band or plan pane. Continuing a run at
-the end of a turn is opt-in (`OPENCODE_PLAN_CONTINUE=1`) and runs on OpenCode's idle hook. A design handoff is read from a local export only: OpenCode has no design tool.
+the end of a turn is on by default (`OPENCODE_PLAN_CONTINUE=0` turns it off) and runs on OpenCode's idle hook. A design handoff is read from a local export only: OpenCode has no design tool.
 A handoff works as on every host: the same tool writes the `RESUME HERE` block and tells a
 supervisor (`ready`), and a session started with `--adopt-handoff <id>` verifies and accepts
 it. With no supervisor, `ready` writes nothing and the next session is started by hand. Context use is measured from OpenCode's own
-session store, against the window its config or model catalog gives. The repository's `docs/host-matrix.md` lists every
+session store (§ Context and compaction). The repository's `docs/host-matrix.md` lists every
 feature's status on each host.
 
 ## License

@@ -391,19 +391,19 @@ class Run:
         return not outside, f"outside the cache: {outside}" if outside else ""
 
     def hook_case(self, p, mine):
-        seen = sorted((h.get("eventName"), h.get("matcher")) for h in mine)
-        want = sorted((e, m) for e, m, _, _ in p["hooks_expected"])
+        seen = sorted(((h.get("eventName"), h.get("matcher")) for h in mine), key=repr)  # a matcher may be None
+        want = sorted(((e, m) for e, m, _, _ in p["hooks_expected"]), key=repr)
         return seen == want, "" if seen == want else f"saw {seen}, hooks.json defines {want}"
 
     def render_case(self, p, mine):
         if not p["hooks_expected"]:
             return (None, "ships no hooks.json") if not mine else (False, f"{len(mine)} hooks seen")
         root = p.get("installed") or ""
-        want = sorted((e, m, (c or "").replace("${PLUGIN_ROOT}", root), t,
-                       str(Path(root) / "hooks/hooks.json"))
-                      for e, m, c, t in p["hooks_expected"])
-        seen = sorted((h.get("eventName"), h.get("matcher"), h.get("command"),
-                       h.get("timeoutSec"), h.get("sourcePath")) for h in mine)
+        want = sorted(((e, m, (c or "").replace("${PLUGIN_ROOT}", root), t,
+                        str(Path(root) / "hooks/hooks.json"))
+                       for e, m, c, t in p["hooks_expected"]), key=repr)
+        seen = sorted(((h.get("eventName"), h.get("matcher"), h.get("command"),
+                        h.get("timeoutSec"), h.get("sourcePath")) for h in mine), key=repr)
         return seen == want, "" if seen == want else "rendered hooks differ from hooks.json"
 
     def agent_cases(self, p):
@@ -491,7 +491,7 @@ def compare(evidence_dir):
             problems.append(f"{p['id']}: the output now emits {now}, Codex discovered "
                             f"{p.get('skills_seen')}")
         hooks_now = [list(h) for h in hook_definitions(out)]
-        if sorted(map(tuple, hooks_now)) != sorted(map(tuple, p.get("hooks_expected", []))):
+        if sorted(map(tuple, hooks_now), key=repr) != sorted(map(tuple, p.get("hooks_expected", [])), key=repr):
             problems.append(f"{p['id']}: hooks.json changed since the recorded run")
         if len(p.get("hooks_seen") or []) != len(hooks_now):
             problems.append(f"{p['id']}: Codex discovered {len(p.get('hooks_seen') or [])} "

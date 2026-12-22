@@ -199,8 +199,9 @@ class Recovery(Case):
                      '--expected-revision', '0', '--operation-id', 'r'+str(i)], stdin=subprocess.PIPE,
                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for i in range(2)]
         raw = json.dumps(self.payload())
-        statuses = sorted(json.loads(p.communicate(raw, timeout=20)[0])['status'] for p in processes)
-        self.assertEqual(statuses, ['conflict', 'ok'])
+        answers = [json.loads(p.communicate(raw, timeout=20)[0]) for p in processes]
+        statuses = sorted(a['status'] for a in answers)
+        self.assertEqual(statuses, ['conflict', 'ok'], answers)
         self.assertEqual(self.state()['revision'], 1)
 
     def test_unresolved_history_refuses_new_work_and_completion(self):

@@ -14,7 +14,7 @@ admits one synthetic message when a turn goes idle makes the session take a seco
                  The built planning package continues a plan run. The plan is copied into a
                  scratch repository and its owned run is put in flight (the package's
                  plan-state.py: init, then Task 1.1) before OpenCode starts with the package
-                 as its one plugin and OPENCODE_PLAN_CONTINUE=1 (OPENCODE_PLAN_CONTINUE_MAX=3,
+                 as its one plugin and OPENCODE_PLAN_CONTINUE unset (OPENCODE_PLAN_CONTINUE_MAX=3,
                  to bound the model calls). The prompt asks the model to write Task 1.1's note
                  and end its turn early. The verdict:
                    - the package's hook admitted a message (metadata source plan-continue)
@@ -291,7 +291,7 @@ def run_case(args):
         copy_auth(home, provider)
         env = dict(bar.host_env(home), **{LOG_VAR: log_path})
         if args.package:
-            env.update(OPENCODE_PLAN_CONTINUE="1", OPENCODE_PLAN_CONTINUE_MAX=str(CONTINUE_MAX))
+            env.update(OPENCODE_PLAN_CONTINUE_MAX=str(CONTINUE_MAX))
         try:
             r = subprocess.run(["opencode", "run", "--standalone", "--format", "json",
                                 *(["--auto"] if args.package else []),

@@ -14,10 +14,13 @@
  *   start     event `session.created` whose data has a parentID ->
  *             {"hook_event_name":"SubagentStart","agent_id":data.sessionID,"agent_type":data.agent}
  *   stop      the first `session.execution.succeeded|failed|interrupted` of a child
- *             session seen starting -> {"hook_event_name":"SubagentStop","agent_id":data.sessionID}
+ *             session -> {"hook_event_name":"SubagentStop","agent_id":data.sessionID}. One this
+ *             process saw starting is known; any other is looked up, as a child outlives a
+ *             server restart and its end would else never be written. A child resumed after
+ *             a restart can get a second stop line, which pairs with the same start.
  * A V2 subagent always runs in the background: its tool call returns at once with the
  * child's sessionID and status "running", so the call's end is not the child's. The stop
- * is the child's own end. A child resumed later is not logged again, so
+ * is the child's own end. A child resumed in the same process is not logged again, so
  * review-ledger-check.py --unstopped pairs one start with one stop.
  *
  * IT NEVER THROWS OR WAITS. A throw from a tool hook fails the call, and a dispatch must
@@ -73,6 +76,17 @@ export function createDispatchLog(opts: Options = {}) {
       return chain;
     };
     const open = new Set<string>();
+    const ended = new Set<string>();
+    // Bounded: events are handled one at a time, so a lookup that hangs would stop the log.
+    const isChild = async (id: string): Promise<boolean> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const late = new Promise<undefined>((done) => { timer = setTimeout(done, Math.min(timeoutMs, 2000), undefined); });
+        return str((await Promise.race([ctx.session.get({ sessionID: id }), late]))?.parentID) !== undefined;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
     const onEvent = async (ev: any): Promise<void> => {
       try {
         const data = ev?.data;
@@ -83,7 +97,9 @@ export function createDispatchLog(opts: Options = {}) {
           open.add(id);
           while (open.size > OPEN_MAX) open.delete(open.values().next().value as string);
           await feed({ hook_event_name: "SubagentStart", agent_id: id, agent_type: str(data.agent) });
-        } else if (ENDS.includes(ev.type) && open.delete(id)) {
+        } else if (ENDS.includes(ev.type) && !ended.has(id) && (open.delete(id) || await isChild(id))) {
+          ended.add(id);
+          while (ended.size > OPEN_MAX) ended.delete(ended.values().next().value as string);
           await feed({ hook_event_name: "SubagentStop", agent_id: id });
         }
       } catch {

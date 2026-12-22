@@ -39,6 +39,7 @@ cd "$REPO" || exit 1
 # listed explicitly below.
 EXTRA_VALIDATORS=(
   "core/skills/executing-plans/scripts/validate-stack-routing.py"
+  "scripts/codex-shipped-roles.py"
 )
 
 # Generated output: plugins/<host>/planning and packages/<host> are copies of core/ +

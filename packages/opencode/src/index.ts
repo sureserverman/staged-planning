@@ -53,7 +53,9 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDispatchLog } from "./dispatch-log.ts";
-import { createPlanContinue } from "./plan-continue.ts";
+import { createPlanContinue, createRunDriver } from "./plan-continue.ts";
+import { createRunCard } from "./run-card.ts";
+import { createReadOnlyShell, GUARDED } from "./read-only-shell.ts";
 import { createProofGuard } from "./proof-guard.ts";
 import { createCommitCheck } from "./commit-check.ts";
 
@@ -319,9 +321,11 @@ function names(listed: unknown): Set<string> {
 // What one setup() registered of each kind: name -> the value a replacing copy would not
 // share (a skill's path, an agent's system prompt, a command's description), and the
 // files already named on stderr. Per setup: OpenCode may load the plugin once per location.
-type Ours = Map<string, { rel: string; mark: string }>;
-type State = { ours: Record<"skill" | "agent" | "command", Ours>; told: Set<string> };
-const newState = (): State => ({ ours: { skill: new Map(), agent: new Map(), command: new Map() }, told: new Set() });
+type Ours = Map<string, { rel: string; mark: string; shell?: string[] }>;
+// `held`: the read-only hook is in place, so a guarded agent may keep its shell.
+type State = { ours: Record<"skill" | "agent" | "command", Ours>; told: Set<string>; held: boolean };
+const newState = (): State =>
+  ({ ours: { skill: new Map(), agent: new Map(), command: new Map() }, told: new Set(), held: false });
 
 async function registerSkills(ctx: any, root: string, st: State): Promise<void> {
   const list = readAll(skillDirs(join(root, "skills")), (n) => `skills/${n}`, () => {});
@@ -347,18 +351,55 @@ async function registerAgents(ctx: any, root: string, st: State): Promise<void> 
   await ctx.agent.transform((editor: any) => {
     for (const a of list) {
       if (editor.get(a.name)) { kept(a.rel, `an agent named ${a.name}`, st.told); continue; }
-      st.ours.agent.set(a.name, { rel: a.rel, mark: withRoot(a.body, root) });
+      st.ours.agent.set(a.name, { rel: a.rel, mark: withRoot(a.body, root), shell: shellRules(rules(a.data.permissions)) });
       editor.update(a.name, (agent: any) => {
         for (const k of ["mode", "hidden", "color", "steps"]) {
           if (a.data[k] !== undefined && a.data[k] !== null) agent[k] = a.data[k];
         }
         if (descOf(a.data.description) !== undefined) agent.description = descOf(a.data.description);
         agent.system = withRoot(a.body, root);
-        agent.permissions = [...(Array.isArray(agent.permissions) ? agent.permissions : []), ...rules(a.data.permissions)];
+        agent.permissions = [...(Array.isArray(agent.permissions) ? agent.permissions : []), ...rules(a.data.permissions),
+                             // Its list alone would let a write through: no hook, no shell.
+                             ...(GUARDED.has(a.name) && !st.held ? [{ action: "shell", resource: "*", effect: "deny" }] : [])];
         delete agent.model;
       });
     }
   });
+}
+
+const shellRules = (list: any): string[] =>
+  (Array.isArray(list) ? list : []).filter((r: any) => r?.action === "shell")
+    .map((r: any) => JSON.stringify([r.resource, r.effect]));
+
+/** Whether every one of `ours` is in `listed`, in order. OpenCode lists the user's own rules,
+ *  global ones too, with an agent's, so more rules than ours say nothing about whose it is. */
+const holdsRules = (listed: string[], ours: string[]): boolean => {
+  let at = 0;
+  for (const r of listed) if (r === ours[at]) at++;
+  return at === ours.length;
+};
+
+/**
+ * False only when the listed agent of that name is known to be the user's: neither its prompt
+ * nor its shell rules are ours. While our rules are in it, whatever was added, it needs the hook.
+ */
+async function agentIsOurs(ctx: any, st: State, name: string): Promise<boolean> {
+  const ours = st.ours.agent.get(name);
+  if (!ours) return false;
+  try {
+    const listed = await ctx.agent.list();
+    const arr: any[] = Array.isArray(listed) ? listed : Array.isArray(listed?.data) ? listed.data : [];
+    const found = arr.find((a) => (a?.id ?? a?.name) === name);
+    return !found || typeof found.system !== "string" || found.system === ours.mark
+      || (ours.shell !== undefined && holdsRules(shellRules(found.permissions), ours.shell));
+  } catch {
+    return true;
+  }
+}
+
+async function holdReadOnly(ctx: any, _root: string, st: State): Promise<void> {
+  await createReadOnlyShell((name) => agentIsOurs(ctx, st, name))(ctx);
+  st.held = true;
 }
 
 async function registerCommands(ctx: any, root: string, st: State): Promise<void> {
@@ -471,13 +512,16 @@ export default {
     const st = newState();
     for (const [what, step] of [
       ["skills", registerSkills],
+      ["read-only shell", holdReadOnly],       // before the agents, which need it
       ["agents", registerAgents],
       ["commands", registerCommands],
       ["permission", allowPackageReads],
       ["proof-guard", (c: any) => createProofGuard()(c)],
       ["commit-check", (c: any) => createCommitCheck()(c)],
       ["dispatch-log", (c: any) => createDispatchLog()(c)],
+      ["run-driver", (c: any) => createRunDriver()(c)],
       ["plan-continue", (c: any) => createPlanContinue()(c)],
+      ["run-card", (c: any) => createRunCard()(c)],
       ["replaced copies", async (c: any, _r: string, s: State) => watchReplaced(c, s)],
     ] as Array<[string, (ctx: any, root: string, st: State) => Promise<unknown>]>) {
       try {

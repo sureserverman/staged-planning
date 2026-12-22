@@ -6,6 +6,8 @@
 PROSE contracts, not behavior: the suite asserts each rule is stated in every copy an
 executor reads (core and every `hosts/*/overrides/` copy of the executing-plans trunk),
 using the shared negation screening (test-gate-remediation-contract.py's affirms_claim).
+Where a host moved the rule to a reference (its `## Moved for the load limit` table), the
+section of that reference stands for the trunk's paragraph.
 What it pins:
 
   1. An Important fix is not re-reviewed. Step 3.5's **Deep code review (Tier 2)**
@@ -61,15 +63,22 @@ def flat(text):
 
 
 def read(path):
+    if path.endswith(TRUNK):
+        return _helper.trunk_text(path)
     with open(path, encoding="utf-8") as fh:
         return fh.read()
 
 
 def paragraph(text, head):
-    """The bold-headed paragraph starting `**<head>`, up to the next blank line."""
+    """The bold-headed paragraph starting `**<head>`, up to the next blank line; in a
+    reference that holds the rule as a section of its own, that section."""
     m = re.search(r"^\*\*" + re.escape(head), text, re.M)
     if not m:
-        return ""
+        m = re.search(r"^## " + re.escape(head.rstrip("*").rstrip(".")) + r"$", text, re.M)
+        if not m:
+            return ""
+        end = re.search(r"^## ", text[m.end():], re.M)
+        return text[m.start(): m.end() + end.start()] if end else text[m.start():]
     end = re.search(r"\n\s*\n", text[m.start():])
     return text[m.start(): m.start() + end.start()] if end else text[m.start():]
 
@@ -95,13 +104,13 @@ def main():
         check(f"{label}: an Important fix is not re-reviewed",
               IMPORTANT in tier2
               and affirms_claim(tier2, r"An Important fix closes on its fix-scope run")
-              and "`references/stage-gate.md`" in tier2,
+              and ("`references/stage-gate.md`" in tier2 or tier2.startswith("## ")),
               f"Tier 2 paragraph: {tier2[:400]}")
         conf = flat(paragraph(text, "Decisions-conformance check (gate criterion, not advisory).**"))
         check(f"{label}: the executor reads conformance",
               EXECUTOR in conf
               and affirms_claim(conf, r"The executor reads it itself")
-              and "`references/review-scope.md` " + CONFORMANCE_REF in conf,
+              and "review-scope.md` " + CONFORMANCE_REF in conf,
               f"conformance paragraph: {conf[:400]}")
 
     # The pointers land on text that says the same thing.

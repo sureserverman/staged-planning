@@ -105,6 +105,20 @@ FAILURES = []
 RAN = []
 
 
+def trunk_text(path):
+    """The rules a run of this trunk is sent to: the trunk, and each reference its host
+    moved rules to (`## Moved for the load limit` in the host's extraction-classification.md,
+    held by scripts/check-trunk-retention.py). A trunk with no such table is read alone."""
+    path = Path(path)
+    text = path.read_text(encoding="utf-8")
+    table = path.parent / "references" / "extraction-classification.md"
+    rows = table.read_text(encoding="utf-8") if table.is_file() else ""
+    rows = rows.split("## Moved for the load limit", 1)[1] if "## Moved for the load limit" in rows else ""
+    for name in dict.fromkeys(re.findall(r"\| `\.\./(references/[\w.-]+\.md)` \|", rows)):
+        text += "\n\n" + (path.parent / name).read_text(encoding="utf-8")
+    return text
+
+
 def ws(pattern):
     """A literal phrase as a wrap-tolerant pattern: every space may be any whitespace run."""
     return re.sub(r" ", r"\\s+", pattern)
@@ -1433,12 +1447,12 @@ def main():
     check("session-handoff: the owner request is `rule requested`",
           "rule requested" in _rules,
           "the owner-request stop rule is not named by the script's `rule requested` reason")
-    check("session-handoff: the context rule is `now > 50`, or now plus last_stage_cost past 50%",
-          affirms_claim(_rules, r"handoff when `now > 50`")
-          and re.search(_ws(r"`last_stage_cost` would pass 50%"), _rules) is not None,
+    check("session-handoff: the context rule is above 80% of the limit, or now plus last_stage_cost past 90%",
+          affirms_claim(_rules, r"handoff above 80% of the limit")
+          and re.search(_ws(r"`last_stage_cost` would pass 90%"), _rules) is not None,
           "the context threshold is not stated as a handoff rule")
-    check("session-handoff: the first stage of a session always runs",
-          re.search(_ws(r"first stage of a session always runs"), _rules) is not None,
+    check("session-handoff: the first stage of a session runs up to 80%",
+          re.search(_ws(r"first stage of a session runs up to 80%"), _rules) is not None,
           "the first-stage bound is gone — a fresh session could hand off before doing work")
     check("session-handoff: dead weight needs disjoint AND the 25% floor",
           re.search(_ws(r"`disjoint`.{0,120}above 25%"), _rules, re.S) is not None,

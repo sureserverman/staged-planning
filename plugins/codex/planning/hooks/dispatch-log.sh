@@ -16,9 +16,9 @@
 #     tool-use hook could log, so this hook is wired to SubagentStart and SubagentStop
 #     only, whose payloads carry the role (`agent_type`) and the agent's id.
 #
-# INERT UNLESS A PLAN IS IN FLIGHT. It writes nothing unless the project's
-# .claude/plan-progress.json (or, in a worktree with none, the one run among the others)
-# exists. A `.claude` or log that is a symlink is never written through.
+# INERT UNLESS A PLAN IS IN FLIGHT. It writes nothing unless the session drives a run of
+# this repo, or the project's .claude/plan-progress.json (or, in a worktree with none, the
+# one run among the others) exists. A `.claude` or log that is a symlink is never written through.
 #
 # ONE LINE PER EVENT, appended to <project>/.claude/dispatch-log.jsonl:
 #   {"ts", "event": "start"|"stop", "session_id", "agent_type", "agent_id"}
@@ -28,7 +28,7 @@
 # One Python process reads the payload from stdin once: an environment string is capped
 # at 128 KiB, and SubagentStop's payload carries the agent's last message.
 DISPATCH_HOOKS="${BASH_SOURCE[0]%/*}" python3 -I -c '
-import datetime, importlib.util, json, os, subprocess, sys
+import datetime, glob, importlib.util, json, os, re, subprocess, sys
 from pathlib import Path
 try:
     p = json.loads(sys.stdin.read())
@@ -53,8 +53,37 @@ def logs_here(root):
         and (claude / "plan-progress.json").is_file() and not log.is_symlink()
 
 
-# .claude/plan-progress.json is git-ignored, so each worktree has its own. With no run in
-# flight here (no state, or a finished run), the line goes to the log of the one run in
+def session_rollout():
+    """The rollout of the session that spawned the agent. Codex names the rollout of the child
+    in a start payload and that of the parent in a stop payload, and gives the thread id of the
+    parent as session_id in both (codex-cli 0.179.0). A child rollout holds no receipt."""
+    named, sid = p.get("transcript_path"), p.get("session_id")
+    if isinstance(sid, str) and re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", sid):
+        home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+        days = Path(named).parents[3] if isinstance(named, str) and named.count("/") > 4 \
+            else Path(home) / "sessions"
+        found = glob.glob(glob.escape(str(days)) + "/*/*/*/rollout-*-" + sid + ".jsonl")
+        if found:
+            return found[0]
+    return named
+
+
+def started(root):
+    """Whether the log there holds a start of this agent."""
+    text = reader.read_own_file(root / ".claude" / "dispatch-log.jsonl", 64 * 1024 * 1024) or ""
+    for row in text.splitlines():
+        try:
+            row = json.loads(row)
+        except Exception:
+            continue
+        if isinstance(row, dict) and row.get("event") == "start" and row.get("agent_id") == p["agent_id"]:
+            return True
+    return False
+
+
+# .claude/plan-progress.json is git-ignored, so each worktree has its own. A stop goes where
+# the start of its agent went, while that run is in flight. Else the run the session drives comes first: its rollout holds
+# the receipts of the state it wrote (driven_run). When it holds none: with no run in flight here (no state, or a finished run), the line goes to the log of the one run in
 # flight among the others, and with two or more to neither: a line in the log of the wrong run
 # would pass the review check of that run.
 try:
@@ -66,7 +95,15 @@ try:
     state = reader.read_state(repo) if logs_here(repo) else None
     if isinstance(state, dict) and state.get("state_status") == "state_error":
         sys.exit(0)
-    if state is None or reader.finished(state, repo):
+    known = [(repo, state)] * (state is not None) + reader.other_runs(repo)[0]
+    known = [r for r in known if logs_here(r[0]) and isinstance(r[1], dict)
+             and r[1].get("state_status") != "state_error" and not reader.finished(r[1], r[0])
+             and reader.stale_message(r[1]) is None]
+    driven = next((r for r in known if ev == "SubagentStop" and started(Path(r[0]))), None) \
+        or reader.driven_run(session_rollout(), known)
+    if driven:
+        root, state = Path(driven[0]), driven[1]
+    elif state is None or reader.finished(state, repo):
         runs, _ = reader.other_runs(repo)
         if len(runs) != 1 or not logs_here(runs[0][0]):
             sys.exit(0)

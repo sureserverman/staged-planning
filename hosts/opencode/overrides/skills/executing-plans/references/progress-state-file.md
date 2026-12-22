@@ -7,7 +7,8 @@ it (the tree glyph under a master, the 20-cell bar, the same colours). That slot
 session only, so the home screen shows no bar: `src/tui.tsx`, exported as `./tui`, through
 the same `plan-progress.py` renderer every host ships, so a run started in any agent shows
 here. It shows once the package is
-listed in `plugins` in `~/.config/opencode/cli.json`, which loads a plugin's TUI part. The
+listed in `plugins` in `~/.config/opencode/opencode.json`; that one entry loads its TUI part
+too. The
 core plugin's status-line installer, its chain script and the Claude Code band have no
 OpenCode surface, and this package ships none of them. The file is written at every
 transition whether or not the slot shows it, because it is the recoverable execution state:
@@ -15,9 +16,11 @@ the gate checks, the next session and any reader learn from it where the run got
 
 Every run is an owned v2 run, started by `init` at Preflight. The
 [execution-state contract](execution-state-contract.md) operations are the only writers.
-Keep the snapshot after finish; deleting it loses the owning pointer's required evidence.
+Keep the snapshot after finish: it is the run's terminal evidence.
 The next `init` moves a finished snapshot to `.claude/plan-state-archive/<run_id>.json`
-itself, on the run's branch or another; never move state files by hand.
+itself, on the run's branch or another; never move state files by hand unless a refusal asks for it. A
+refusal about a leftover run ends with the command to run (`plan-state.py release` for one whose snapshot,
+branch or folder is gone). A damaged file names its fault and no command: report it to the owner.
 
 ## When to call each operation
 
@@ -58,8 +61,8 @@ Historical legacy display transitions:
 | A stage gate runs | `phase: "gate"`, `stage`, and on a re-run `remediation_round` (+ `remediation_budget` if the plan overrode the default 2) |
 | Close-out starts | `phase: "closeout"` |
 | A Stop condition halts execution | `phase: "blocked"`, `stage`/`task` if known, `note` (one line, e.g. "cycle budget exhausted") |
-| The executor stops at a stage gate on a `handoff` verdict from `context-usage.py` | `phase: "handoff"`, `stage`, `reason` (that script's `reason:` text verbatim, e.g. "context 52% > 50%") |
-| Close-out finishes (last step) | **delete the file** |
+| The executor stops at a stage gate on a `handoff` verdict from `context-usage.py` | `phase: "handoff"`, `stage`, `reason` (that script's `reason:` text verbatim, e.g. "context: … is 72.9% > 60%") |
+| Close-out finishes (last step) | clear it with `plan-state.py release`, which keeps a copy |
 
 Schema (all on one line is fine):
 
@@ -90,8 +93,8 @@ read by the next session and anyone who opens the file:
 
 ## Readers on OpenCode
 
-**The idle hook reads it, when it is on.** OpenCode has no Stop hook. With
-`OPENCODE_PLAN_CONTINUE=1` the package's `experimental.idle` hook reads the state when a turn
+**The idle hook reads it.** OpenCode has no Stop hook. Unless
+`OPENCODE_PLAN_CONTINUE=0`, the package's `experimental.idle` hook reads the state when a turn
 ends and continues a run that is in flight (`plan-continue-hook.md`); a state write never
 holds the session. The `phase` values stay a contract all the same — `blocked`,
 `closeout` and `handoff` are what a stop on purpose looks like to the next reader, and a
@@ -118,11 +121,12 @@ Done/total counts are **not** in the file — they come from the plan's authorit
 fields, so a forgotten update can never record wrong progress, only a wrong current-task
 label. The file is private local derived state: never commit it — during the git bootstrap,
 ensure `.claude/plan-progress.json` is gitignored (append it if the repo doesn't already
-ignore it), together with `.claude/dispatch-log.jsonl`, which the package's dispatch logger
+ignore it), together with `.claude/commit-check-shown.json`, the notes
+the commit check has shown in this run, and `.claude/dispatch-log.jsonl`, which the package's dispatch logger
 appends to while a plan is in flight (`prove-claim.py` does not count untracked files in the
 top-level `.claude/`, so this is hygiene, not a proof prerequisite). For a master plan, the
 state file always points at the **sub-plan** currently executing.
 
 **Not shipped here:** the status-line installer and chain script, the Claude Code band and
 `/plan-view`, and the live-window sidecar `.claude/plan-context.json` that only the Claude
-Code planning mod writes. The bar needs only the `cli.json` entry above.
+Code planning mod writes. The bar needs only the `plugins` entry above.

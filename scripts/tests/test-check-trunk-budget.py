@@ -192,6 +192,38 @@ def report_cases():
               "reporting run exits 0 when compliant")
 
 
+def load_limit_cases():
+    """A built skill longer than its host loads is a failure naming the host."""
+    def run(size, keys="skill_load_max_bytes: 1000\n", source=None, lines=1, head=""):
+        with tempfile.TemporaryDirectory() as root:
+            write(os.path.join(root, "hosts/h/host.yaml"), f"host: h\nout: packages/h\n{keys}")
+            if size is not None:
+                write(os.path.join(root, "packages/h/skills/s/SKILL.md"),
+                      "\n" * (lines - 1) + head + "x" * (size - lines + 1 - len(head)))
+            if source is not None:
+                write(os.path.join(root, "hosts/h/overrides/skills/s/SKILL.md"), "x" * source)
+            rc = budget.main(["--root", root, "--budgets", os.path.join(root, "b.txt")])
+            return rc, "\n".join(budget.load_limit_problems(root)[1])
+    rc, why = run(950)
+    check(rc == 1 and why.startswith("h: packages/h/skills/s/SKILL.md is 950 bytes as loaded"),
+          f"a 950-byte skill on a 1000-byte host fails, naming host and file ({why})")
+    check(run(930) == (0, ""), "a 930-byte skill passes")
+    check(run(5000, keys="")[0] == 0, "a host with no key is not checked at any size")
+    check(run(950, source=900)[0] == 1, "the built file is measured, not its shorter source")
+    rc, why = run(100, keys="skill_load_max_lines: 20\n", lines=19)
+    check(rc == 1 and "19 lines as loaded, over 18" in why, f"the line limit is held too ({why})")
+    token = "skill_load_max_bytes: 1000\nskill_load_path_token: '<pkg>'\n"
+    rc, why = run(900, keys=token, head="<pkg>")
+    check(rc == 1 and "is 1035 bytes as loaded" in why,
+          f"a path token is counted as the path it becomes, not as the file holds it ({why})")
+    check(run(800, keys=token, head="<pkg>")[0] == 0, "a skill that fits with its path written in passes")
+    checked, problems = budget.load_limit_problems(budget.REPO_ROOT)
+    check(checked >= 11 and not problems,
+          f"this repo's OpenCode host still records its limit, and its {checked} skills fit")
+    rc, why = run(None)
+    check(rc == 1 and "ships no skill" in why, "a limit with no built skill is not a pass")
+
+
 def empty_sweep_cases():
     with tempfile.TemporaryDirectory() as root:
         bf = os.path.join(root, "b.txt")
@@ -217,6 +249,8 @@ if __name__ == "__main__":
     unmeasured_headroom_cases()
     print("reporting:")
     report_cases()
+    print("load limit:")
+    load_limit_cases()
     print("empty sweep:")
     empty_sweep_cases()
     if FAILURES:

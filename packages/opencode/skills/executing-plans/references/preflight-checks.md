@@ -5,6 +5,14 @@ checks imposes on every run. This file carries the procedure, the worked
 reasoning and the reasons behind them — read the entry for the check
 you are actually running.
 
+## Keep the output: the record audit reads it
+
+Write each check's command and what it printed to `evidence/<plan>-preflight.txt` as it runs,
+and commit that file before Stage 1. The first gate's record audit (`plan-flip-audit.py`,
+finding 3) blocks on ticked Preflight boxes that no committed probe record backs. Take private
+paths, host names, secrets and other projects' names out first. Where the repo ignores
+`evidence/`, commit the one file with `git add -f`.
+
 ## Baseline: once, and never on a proven tree
 
 Before the baseline runs, read the tree hash: `git rev-parse HEAD^{tree}`.

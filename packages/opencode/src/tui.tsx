@@ -5,7 +5,7 @@
 // one column, the 20-cell bar, the counts, the stage and task, in the renderer's colours.
 //
 // Measured on opencode 2.6.4 (scripts/probes/statusline-surfaces-probe.sh): the binary
-// serves `@opencode/plugin/tui` itself; every slot under the prompt shares one row with the
+// serves `@opencode/plugin/tui` itself; every slot below the prompt shares one row with the
 // location and OpenCode's hints, which squeezed the bar, while session.composer.top is a
 // full-width column of its own. It exists in a session only, so the home screen shows no
 // bar. A timer updating a Solid signal redraws the slot, and the box's onSizeChange (the

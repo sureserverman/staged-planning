@@ -299,6 +299,7 @@ def ignored_world(td):
         "core/tests/test-tracked.py": "import sys\nsys.exit(0)\n",
         # The runner's fixed steps, made to pass here so the run's exit is the suites'.
         "core/skills/executing-plans/scripts/validate-stack-routing.py": "",
+        "scripts/codex-shipped-roles.py": "",
         "hosts/opencode/add/test/index.js": "require('node:test')('ok', () => {});\n",
         ".claude/tests/test-local-failing.py": "import sys\nsys.exit(1)\n",
         ".claude/tests/test-local-other.rb": "exit 1\n",

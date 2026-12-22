@@ -2097,7 +2097,7 @@ def build_model(cwd, with_detail=False):
         rows.append(row)
     model = {"groups": rows, "detail": detail, "details": details}
     if state_error:
-        model.update(state_status='state_error', state_message=state_error)
+        model.update(state_status='state_error', state_message=state_error.splitlines()[0])
     return model
 
 

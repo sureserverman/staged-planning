@@ -59,6 +59,28 @@ test("each way a child ends is a stop", async () => {
   }
 });
 
+test("a child that outlives a server restart gets its stop line from the new process", async () => {
+  const repo = newRepo({ plan: true });
+  const { ctx, rec } = recordingCtx({ directory: repo, project: repo });
+  const parents = { ses_old: "ses_parent", ses_top: undefined };
+  ctx.session = { ...ctx.session, get: async ({ sessionID }) => {
+    if (sessionID === "ses_hangs") return parents.ses_hangs;
+    if (!(sessionID in parents)) throw new Error("no such session");
+    return { id: sessionID, parentID: parents[sessionID] };
+  } };
+  assert.equal(await call(def.setup, ctx), "ok");
+  parents.ses_hangs = new Promise(() => {});
+  // No session.created here: that event went to the process before the restart.
+  rec.emit(childEnded("ses_top"));
+  rec.emit(childEnded("ses_gone"));
+  rec.emit(childEnded("ses_hangs"));
+  rec.emit(childEnded("ses_old"));
+  await until(() => logLines(repo).length === 1);
+  rec.emit(childEnded("ses_old"));
+  await settle();
+  assert.deepEqual(logLines(repo).map((l) => [l.event, l.agent_id]), [["stop", "ses_old"]]);
+});
+
 test("a shell call, a top-level session, and an unknown session's end write nothing", async () => {
   const repo = newRepo({ plan: true });
   const rec = await logged(repo);

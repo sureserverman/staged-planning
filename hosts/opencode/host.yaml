@@ -75,6 +75,27 @@ co_visible_roots:
 external_directory:
   default: rejected
   with_permission: allowed
+# What the `skill` tool returns of one skill before it cuts the middle out. Read from the
+# 2.6.4 binary on 2026-12-21 (its tool-output defaults, `rbH=2000,XeH=51200`), and seen in
+# 11 of 11 plan runs: 50,901 to 50,911 characters of a 65,138-byte trunk, truncated.
+# opencode.json's `tool_output` raises it for every tool whose output it cuts, so the package
+# fits the default instead. The `read` tool has its own page of the same size and loses
+# nothing: it says at which line to go on (2.6.4 binary, 2026-12-22). scripts/check-trunk-budget.py fails a built skill above 94% of either.
+skill_load_max_bytes: 51200
+skill_load_max_lines: 2000
+# The plugin writes the package's folder in place of this token as a skill loads
+# (add/src/index.ts), so the text that meets the limit is longer than the file. Measured
+# 2026-12-22 on 2.6.4 (opencode-probe.sh --case skill-load) with a 91-character folder: the
+# 45,305-byte trunk came back as 48,030 bytes, of which 1,110 are the 15 paths and the rest
+# OpenCode's own header, base folder and sampled file list.
+skill_load_path_token: '<planning-plugin>'
+# Where OpenCode compacts a session by itself: 15% under the model's window, and never less
+# than 16,000 tokens under it when the window holds 32,000 or more. Read from the 2.6.4
+# binary on 2026-12-22; seven real sessions compacted at 887,544 to 891,370 of 1,048,576
+# (computed: 891,290). `compaction.buffer` in opencode.json sets another distance, a share or
+# a count, and `compaction.auto: false` turns it off. Near the point OpenCode prepares the
+# summary in the background and applies it at the next step; `session.compaction.started` and
+# `.ended` then reach a plugin after the session hook `experimental.step` has run (2.6.4, live).
 probe_date: 2026-12-15
 probe_script: scripts/probes/opencode-probe.sh
 # The owner's rulings on the probe evidence. Each names the probe and its date.
@@ -96,6 +117,8 @@ exclude:
   # Claude Code's command hook; OpenCode continues a run through src/plan-continue.ts on its
   # experimental.idle session hook, deciding with the shipped plan_continue_classify.py.
   - hooks/plan-continue.sh
+  # Prints run-card.py's card from a command hook's payload; src/run-card.ts runs the script itself.
+  - hooks/run-card.sh
   # The status-line bar's installer and chain: OpenCode runs no status-line command; its
   # bar is the package's TUI slot, src/tui.tsx.
   - skills/executing-plans/scripts/statusline-install.py
@@ -166,13 +189,13 @@ features:
     note: 'no plugin manifest ships agents: the plugin''s setup creates the four through ctx.agent.transform, each named by its file name, with mode subagent, a `permissions` list and no model; the server''s agent list held them with no model (probe, 2.5.1). Lost: the per-agent model and effort pins core agents carry, as setup sets neither; reopen if OpenCode gains a provider-neutral per-agent model or effort setting a package can ship'
   - id: review-dispatch
     status: native
-    note: 'a review is a subagent-tool dispatch of code-reviewer and an evaluator runs on the built-in general agent; the review ledger reads the dispatch log''s agent_name rows'
+    note: 'a review is a subagent-tool dispatch of code-reviewer and an evaluator runs on the built-in general agent; the review ledger reads the dispatch log''s agent_name rows. The reviewer''s shell is held by src/read-only-shell.ts: OpenCode matches an agent''s shell rules against the text of each command, the last match deciding and * crossing spaces, so a rule cannot tell a redirect or an option from an argument; the hook reads the whole call before it runs and lets only reads through (live, 2.6.4: its reads ran, an agent told to write was refused)'
   - id: parallel-dispatch
     status: native
-    note: 'every selected task is dispatched through the subagent tool before waiting on any; on 2.5.1 a subagent runs in the background and its call returns at once, so the dispatches overlap; not measured live'
+    note: 'every selected task is dispatched through the subagent tool before waiting on any; on 2.5.1 a subagent runs in the background and its call returns at once, so the dispatches overlap; not measured live. A server restart ends no child: OpenCode wakes each session again, so a run waits for the agents already sent (session store, 2.6.4)'
   - id: stop-continue
     status: equivalent
-    note: 'plan-continue.ts answers OpenCode''s experimental.idle session hook: when a turn ends while the owned run is working or repairing, it admits core''s classifier reason with ctx.session.synthetic and the session answers it in the same execution (probed on 2.6.4); the hook adds input and cannot veto a stop; opt-in with OPENCODE_PLAN_CONTINUE=1 on the server, capped by OPENCODE_PLAN_CONTINUE_MAX (default 25), one session driving a run'
+    note: 'plan-continue.ts answers OpenCode''s experimental.idle session hook: when a turn ends while the owned run is working or repairing, it admits core''s classifier reason with ctx.session.synthetic and the session answers it in the same execution (probed on 2.6.4); the hook adds input and cannot veto a stop; on by default, off with OPENCODE_PLAN_CONTINUE=0 on the server, capped by OPENCODE_PLAN_CONTINUE_MAX (default 25), one session driving a run'
   - id: proof-guard
     status: equivalent
     note: 'proof-guard.ts runs core''s proof-guard.sh from a permission evaluate hook on the shell action, fed the call''s full command from execute.before, and sets effect deny with the script''s reason, which the model sees; it fails open; the package''s node suite checks the deny, no live session has exercised it yet'
@@ -199,7 +222,10 @@ features:
     note: 'a local handoff pack only; DesignSync is a Claude Code connector that OpenCode does not have'
   - id: context-usage
     status: equivalent
-    note: 'a fork reads OpenCode 2''s SQLite session store (session_v2, session_message, session_part) and the window from opencode.json or the store''s model catalog instead of a transcript, with core''s five stop rules (the owner''s rollover request read through the shipped handoff-envelope.py); a store with only version 1 tables reads unknown'
+    note: 'a fork reads OpenCode 2''s SQLite session store (session_v2, session_message, session_part) and the window from opencode.json or the store''s model catalog instead of a transcript, takes the limit from the session''s last automatic compaction, opencode.json or OpenCode''s default (60 now, 90 for the next stage), with core''s five stop rules (the owner''s rollover request read through the shipped handoff-envelope.py); a store with only version 1 tables reads unknown'
+  - id: run-card
+    status: equivalent
+    note: 'run-card.ts adds run-card.py''s card to the first model request after a compaction, through the session hook experimental.step, for the session that drives the run only; live on 2.6.4 it followed 32 of 32 compactions before the next answer (opencode-probe.sh --case compaction-card); it fails open'
   - id: commands
     status: equivalent
     note: 'the plugin''s setup registers backlog, decisions and project-maturity through ctx.command.transform, each a prompt that hands off to its skill; the server''s command list held all three (probe, 2.5.1); no statusline command, since the bar is the package''s TUI slot and needs no setup step'

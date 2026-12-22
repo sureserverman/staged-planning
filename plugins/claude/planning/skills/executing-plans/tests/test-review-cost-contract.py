@@ -26,7 +26,8 @@ author or executor reads, using the shared negation screening
      `Decided by:` form. The statements of when the gate evaluator runs carry the
      exception, each pinned: stage-gate.md's opening line, closed-at-two list, "tier's
      call" sentence and demo stand-in paragraph (four pointers outside the subsection);
-     SKILL.md's evaluator paragraph and its gate-report reasons bullet (four reasons);
+     SKILL.md's evaluator paragraph and its gate-report reasons bullet (four reasons), or
+     the reference a host moved them to;
      review-scope.md's two tables (their standard rows); light-plans.md item 4;
      plan-document-template.md's evaluator comment; README.md's standard row (core). Every
      copy of each. A new statement elsewhere is not found by this
@@ -34,7 +35,8 @@ author or executor reads, using the shared negation screening
   5. One demo per plan (2.2.0). In every review-scope.md copy, both tables' `standard` and
      `high` rows put the gate evaluator "at the plan's last gate", the `light` and `none`
      rows fund none, and the close-out column funds none ("the last gate's demo is the
-     plan's demo"). Every trunk's evaluator paragraph says the same, and an Outcome the
+     plan's demo"). Every trunk's evaluator paragraph (or its host's moved
+     section) says the same, and an Outcome the
      session cannot show is "not shown here", a residual and a close-out `ACTION NEEDED:`.
 
 The failure it guards against: an author who reads "touches something risky" as "mentions
@@ -95,6 +97,8 @@ def ws(pattern):
 
 
 def read(path):
+    if path.endswith(TRUNK):
+        return _helper.trunk_text(path)
     with open(path, encoding="utf-8") as fh:
         return fh.read()
 
@@ -106,6 +110,13 @@ def section(text, start_pat, end_pat):
     rest = text[m.start():]
     e = re.search(end_pat, rest[1:], re.M)
     return rest[: e.start() + 1] if e else rest
+
+
+def evaluator_rule(text):
+    """The trunk's evaluator paragraph, or the section a host's reference holds it as."""
+    return (section(text, r"^\*\*Independent evaluator for non-command checks\.\*\*",
+                    r"^\*\*(?!Independent)")
+            or section(text, r"^## Independent evaluator for non-command checks", r"^### "))
 
 
 def copies(rel):
@@ -236,8 +247,7 @@ def main():
               re.search(SKIP_EXCEPTION, read(path)) is not None,
               "no 'unless a recorded goal command decides it'")
     for label, path in copies(TRUNK):
-        para = section(read(path), r"^\*\*Independent evaluator for non-command checks\.\*\*",
-                       r"^\*\*(?!Independent)")
+        para = evaluator_rule(read(path))
         check(f"{label}: the evaluator paragraph carries the skip exception",
               bool(para) and re.search(SKIP_EXCEPTION, para) is not None,
               "no 'unless a recorded goal command decides it' in the evaluator paragraph")
@@ -281,8 +291,7 @@ def main():
                   and "the last gate's demo is the plan's demo" in " ".join(closeout),
                   f"close-out cells: {closeout}")
     for label, path in copies(TRUNK):
-        para = section(read(path), r"^\*\*Independent evaluator for non-command checks\.\*\*",
-                       r"^\*\*(?!Independent)")
+        para = evaluator_rule(read(path))
         flat = " ".join(para.split())
         check(f"{label}: the evaluator paragraph runs the demo once, at the plan's last gate",
               re.search(LAST_GATE, para) is not None and "whose stage has" not in flat

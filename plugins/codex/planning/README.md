@@ -15,20 +15,28 @@ codex plugin add planning@staged-planning
 ```
 
 Install the agent roles. A Codex plugin cannot ship roles, so this plugin keeps them as
-templates and copies them into your Codex home on request. It never replaces a role file
-that differs from its template:
+templates and copies them into your Codex home on request. Run the second command again
+after every plugin update; it is safe to repeat:
 ```bash
 python3 <plugin folder>/scripts/install-agents.py            # report
-python3 <plugin folder>/scripts/install-agents.py --install  # copy the missing roles
+python3 <plugin folder>/scripts/install-agents.py --install  # copy or update the roles
 ```
+Each role is written on the newest model of its tier (terra) that Codex lists for your
+account, because Codex retires models by name. When the list has none, the role runs on your
+session's model, and the report says so. A comment in the role says the plugin set its model.
+`--install` replaces a role this plugin installed earlier (`outdated`, `stale-model`). It
+leaves a role you edited (`differs`), also when you only set another model. Keep that
+comment: without it, a role that equals one a release shipped counts as the plugin's.
+When Codex's model list cannot be read, the report says so: a new role then gets the model
+this release was built with. Start Codex once and run the install again.
 `<plugin folder>` is the installed copy under `$CODEX_HOME/plugins/cache/` (by default
 `~/.codex/plugins/cache/staged-planning/planning/<version>/`). The roles are
 `planning:code-reviewer`, `planning:architecture-researcher`,
 `planning:design-handoff-reproducer`, `planning:claim-verifier` and
 `planning:goal-evaluator`.
 
-Trust the hooks. Plugin hooks start untrusted on Codex; review and trust the five in
-`/hooks` to turn them on.
+Trust the hooks. Plugin hooks start untrusted on Codex; review and trust each one
+in `/hooks` to turn them on, and again after an update that changes them.
 
 ## Skills
 
@@ -60,9 +68,46 @@ Trust the hooks. Plugin hooks start untrusted on Codex; review and trust the fiv
   commit after the command that made it. A task the plan marks `Proof: required` with no
   valid proof, or a stage closed without its reports, is named to the agent, which fixes it
   with a follow-up commit. Nothing is installed in your project.
+- **run-card** (SessionStart, after a compaction). It gives the session driving a plan its
+  place back: the stage and task, and the calls it needs next.
 - **dispatch-log** (SubagentStart, SubagentStop). Logs each spawned agent's role and id,
   so `review-ledger-check.py` can check a gate's claimed reviews against the agents that
   actually started.
+- **seen** (SessionStart). Leaves a mark for the session, with the plugin's version and the time,
+  in `~/.cache/staged-planning/codex-hooks-seen/` (under `$XDG_CACHE_HOME` when set), so a run
+  can tell that hooks run. A mark is removed after 180 days.
+
+## Sandbox and hooks
+
+At Preflight a run executes `scripts/host-check.py` and repeats its three lines. None of them
+stops the run.
+
+- **git folder: read-only.** Codex's `workspace-write` sandbox keeps a repo's git folder
+  read-only, so every commit, change of the run state and proof asks for approval. Approving
+  them as they come is the safe choice. The other is to add the folders the line names to
+  `writable_roots`, as below. A linked worktree has two, and a new worktree needs its own added.
+
+  Know what that allows. The setting holds for every Codex session, in any project, until you
+  remove it. A sandboxed command in any of them can then change this repo's git hooks and
+  config, and what it puts there runs with your full rights the next time you or your editor
+  run git in the repo.
+- **the project is not writable.** Codex was started in another folder, or its sandbox is
+  read-only. Start it in the project, with `--sandbox workspace-write` if it already was.
+- **records home: read-only.** Plans and registers outside the project cannot be written until
+  the folder is in `config.toml` (in `$CODEX_HOME`, by default `~/.codex`). It must exist: Codex
+  skips one that does not.
+
+  ```toml
+  [sandbox_workspace_write]
+  writable_roots = ["/absolute/path/to/records"]
+  ```
+
+- **hooks: no plugin hook has run.** Trust each one in `/hooks`. Codex asks again when an update
+  changes a hook. The line reads the mark of one hook, so it does not say that all are trusted.
+  If they are trusted and a new session still says so, the hook could not leave its mark: look
+  at `python3` on its `PATH`, and at the cache folder.
+
+After either change, start a new session.
 
 ## Where artifacts live
 

@@ -144,7 +144,8 @@ names this dispatch point *was* the request.
 
 Dispatch every task in S to its agent **together** — one task-tool call per task, all
 issued before waiting on any of them; a dispatch that waits on the previous one's result
-runs the batch one after another. Take each call's agent name, and the stack skill the
+runs the batch one after another. Each call returns at once, and the agent's result arrives
+later as a `<background-result>` message. Take each call's agent name, and the stack skill the
 agent loads first, from `stack-routing.md` (the fallback is OpenCode's built-in `general`)
 — read it before dispatch; don't reinvent the mapping.
 
@@ -174,6 +175,33 @@ For each ESCALATE task:
 1. Do not dispatch its dependents — the graph is blocked through this node.
 2. Treat the agent's diagnosis as evidence, not a fix. Surface the task ID, the last error, the diagnosis, your read on it and the option you recommend (re-dispatch with tighter scope, revise the plan, execute manually).
 3. Wait for the user's direction.
+
+## After a server restart
+
+OpenCode's server can restart under a run. The session then reads "The server restarted while
+you were working. Continue from where you left off". **A restart does not end a child
+session**: the agents already sent got the same notice and carry on. Sending them again pays
+for each review twice (seen: a reviewer and an evaluator, both sent twice, all four ran to the
+end).
+
+Before dispatching anything after that notice, go by the session ids this session's own
+`subagent` calls returned:
+
+1. An id whose `<background-result>` holds a report (a `STATUS`, a verdict) is done.
+2. Any other id is asked, never replaced: one still running, one whose result the restart lost,
+   one whose result says it failed or was interrupted. Call `subagent` with that `sessionID` and
+   ask it, once, to finish and report, described as `follow-up to <id>`. A new
+   `<background-result>` follows. Then do other work or end the turn.
+3. With an id gone (a compaction, a call cut off), take it from `.claude/dispatch-log.jsonl`: a
+   `start` line's `agent_id` is a child's session id; nothing there ties it to a task. Ask every
+   child started since the run began, as in 2, which task it holds and for its report. Send a
+   task again only once every child asked has answered, none claims it and it left no commit or
+   report. With no log, or a child that does not answer, ask the owner first.
+
+A `shell` command that was running is cut off. Look at what it left first (`git status`,
+`git log`, the run's state, a process still alive): run it again only if it did not finish and
+is safe to repeat. A `prove-claim.py` run cut off in the middle is recovered by its next run,
+not by hand.
 
 ## Merge check
 

@@ -45,7 +45,9 @@ Agent names are written as OpenCode dispatches them, bare: this package's agents
 plugin's agent or skill. Stack work goes to whatever is **installed**: read the agents
 OpenCode lists and the skills the session can load, and pick the one whose description
 matches the task's stack. When none matches, dispatch `general` working from the task
-brief alone, and say so in the brief. `../scripts/validate-stack-routing.py` fails on any
+brief alone, and say so in the brief. A plan's roster that names `general-purpose`, Claude Code's
+name for the same role, is answered here too: dispatch `general`, and the trailer reads
+`Executor: dispatched — general`. `../scripts/validate-stack-routing.py` fails on any
 row naming an agent or skill this package does not ship.
 
 | Task / stack signal | Agent | Stack skill the agent loads first |

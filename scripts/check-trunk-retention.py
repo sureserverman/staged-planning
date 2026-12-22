@@ -40,6 +40,19 @@ structural check stays green. This script closes it with these findings:
                     whole clause, 5 live markers (7 distinct sentences in
                     history), all false.
 
+  PAST-PAGE-ONE     the moved rule is in its reference, below the first page the host
+                    returns of a file, so a run that reads once never sees it. The page
+                    is the host's `skill_load_max_bytes` / `skill_load_max_lines`,
+                    counted with the line numbers `read` adds.
+  NO-LOAD-LINE      the rule was moved to a reference, and the trunk's section does
+                    not say to read that reference now.
+
+A host whose load limit is under the trunk's size keeps some rules in a reference
+its trunk sends the run to at the step where they bind. Its classification table
+lists each in `## Moved for the load limit` (section, marker, reference), and a
+marker listed there is looked for in that reference instead of in the trunk. Every
+host that overrides both a pinned trunk and its table is swept, moved rows or none.
+
 `conditional` sections are exempt by construction — they are the ones that were
 supposed to leave, and their retained pointer is checked by
 check-extraction-integrity.py instead: DEAD-PATH for the file, LOST-REFERENT for the section.
@@ -279,6 +292,90 @@ def markers(text):
     return out
 
 
+def moved(text):
+    """{(section, marker): reference} from the `## Moved for the load limit` table."""
+    if "## Moved for the load limit" not in text:
+        return {}
+    tail = text.split("## Moved for the load limit", 1)[1].split("\n## ", 1)[0]
+    # Written as the table's other links are, from its own folder: `../references/x.md`.
+    return {(c[0], c[1]): c[2].strip("`").removeprefix("../")
+            for c in _rows(tail, 3) if c[0] != "section"}
+
+
+def _no_headings(text):
+    return "\n".join(line for is_h, _, line in _sections._walk(text) if not is_h)
+
+
+def first_page(root, trunk_rel):
+    """text -> the part of it a host's `read` returns first, whole when none is recorded."""
+    path = os.path.join(root, *trunk_rel.split("/")[:2], "host.yaml")
+    doc = {}
+    if os.path.exists(path):
+        sys.path.insert(0, os.path.join(REPO_ROOT, "build"))
+        import host_schema
+        doc = host_schema.load_yaml(path) or {}
+    max_bytes, max_lines = doc.get("skill_load_max_bytes"), doc.get("skill_load_max_lines")
+
+    def page(text):
+        out, size = [], 0
+        for n, line in enumerate(text.split("\n"), 1):
+            size += len(f"{n}: {line}\n".encode())
+            if (max_bytes and size > max_bytes) or (max_lines and n > max_lines):
+                break
+            out.append(line)
+        return "\n".join(out)
+    return page
+
+
+def check_moved(root, trunk_rel, bodies, rows):
+    """Each moved rule is in its reference, and its trunk section says to read it now."""
+    problems = []
+    skill_dir = os.path.dirname(trunk_rel)
+    texts = {}
+    page = first_page(root, trunk_rel)
+    for (section, needle), ref in sorted(rows.items()):
+        ref_rel = f"{skill_dir}/{ref}"
+        if ref_rel not in texts:
+            path = os.path.join(root, ref_rel)
+            texts[ref_rel] = (open(path, encoding="utf-8").read()
+                              if os.path.exists(path) else None)
+        text = texts[ref_rel]
+        if text is not None:
+            # A heading names a rule; it does not state one.
+            shown = page(text)
+            text, shown = _no_headings(text), _no_headings(shown)
+        if text is None:
+            problems.append(f"{ref_rel}: missing — {section!r} moved {needle!r} there")
+        elif not needle or needle not in text:
+            problems.append(
+                f"{ref_rel}: MISSING-RULE — {section!r} moved {needle!r} here and it is not there")
+        else:
+            sentence = negated_sentence(text, needle)
+            if sentence is not None:
+                tier = "" if NEGATED_RULE_TIER == "blocking" else "ADVISORY "
+                problems.append(f"{ref_rel}: {tier}NEGATED-RULE — {section!r} keeps {needle!r} "
+                                f"only behind a negation that reverses it: {sentence!r}")
+            elif needle not in shown or negated_sentence(shown, needle) is not None:
+                problems.append(f"{ref_rel}: PAST-PAGE-ONE — {section!r} moved {needle!r} here, "
+                                "below the first page the host returns of this file")
+        if section in bodies and f"Read `{ref}` now" not in bodies[section]:
+            problems.append(f"{trunk_rel}: NO-LOAD-LINE — {section!r} moved {needle!r} to "
+                            f"{ref} and does not say \"Read `{ref}` now\"")
+    return problems
+
+
+def host_pairs(root):
+    """(trunk, table) for every host that overrides both files of a pinned pair."""
+    out = []
+    hosts = os.path.join(root, "hosts")
+    for host in sorted(os.listdir(hosts)) if os.path.isdir(hosts) else []:
+        for pair in PAIRS:
+            own = tuple(f"hosts/{host}/overrides/{os.path.relpath(p, 'core')}" for p in pair)
+            if all(os.path.exists(os.path.join(root, p)) for p in own):
+                out.append(own)
+    return out
+
+
 def check_pair(root, trunk_rel, table_rel):
     problems = []
     trunk_path = os.path.join(root, trunk_rel)
@@ -295,6 +392,15 @@ def check_pair(root, trunk_rel, table_rel):
     klasses, malformed = classified(table)
     marks = markers(table)
     bodies = _sections.section_bodies(trunk)
+    if trunk_rel.startswith("hosts/"):
+        # A host may drop a heading's parenthetical ("(live statusline bar)").
+        for section in set(klasses) - heads:
+            short = re.sub(r" \([^()]*\)$", "", section)
+            if short in heads:
+                heads.add(section)
+                bodies[section] = bodies[short]
+    elsewhere = moved(table)
+    problems += check_moved(root, trunk_rel, bodies, elsewhere)
 
     # A malformed row is a section this guard would silently stop sweeping while
     # check-extraction-classification.py kept accepting it. Report, never skip.
@@ -342,6 +448,8 @@ def check_pair(root, trunk_rel, table_rel):
                 continue
             if body is None:
                 continue  # MISSING-HEADING already reported it
+            if (section, needle) in elsewhere:
+                continue  # check_moved looked for it in its reference
             if needle in body:
                 sentence = negated_sentence(body, needle)
                 if sentence is not None:
@@ -374,6 +482,7 @@ def main(argv=None):
     if os.path.realpath(args.root) == os.path.realpath(REPO_ROOT):
         problems += [f"{t}: PINNED-MISSING — a pinned trunk does not exist"
                      for t, _ in PAIRS if not os.path.exists(os.path.join(args.root, t))]
+    pairs += host_pairs(args.root)
     for trunk_rel, table_rel in pairs:
         problems += check_pair(args.root, trunk_rel, table_rel)
         table_path = os.path.join(args.root, table_rel)

@@ -173,8 +173,9 @@ class Storage(Case):
                     stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) for i in range(2)]
         for p in processes:
             p.stdin.write('{"phase":"task"}');p.stdin.close();p.stdin=None
-        statuses=[json.loads(p.communicate(timeout=20)[0])['status'] for p in processes]
-        self.assertEqual(sorted(statuses),['conflict','ok'])
+        answers=[json.loads(p.communicate(timeout=20)[0]) for p in processes]
+        statuses=[a['status'] for a in answers]
+        self.assertEqual(sorted(statuses),['conflict','ok'],answers)
         self.assertEqual(self.state()['revision'],2)
 
     def test_deep_nesting_is_a_state_error_not_a_traceback(self):
@@ -414,7 +415,7 @@ class Rounds(Case):
         for p in ps:
             p.stdin.write('{"gate_id":"stage-1"}');p.stdin.close();p.stdin=None
         values=[json.loads(p.communicate(timeout=10)[0]) for p in ps]
-        self.assertEqual(sorted(v['status'] for v in values),['conflict','ok'])
+        self.assertEqual(sorted(v['status'] for v in values),['conflict','ok'],values)
         self.assertEqual(self.state()['rounds']['active']['number'],1)
 
     def test_switching_gates_preserves_each_account(self):

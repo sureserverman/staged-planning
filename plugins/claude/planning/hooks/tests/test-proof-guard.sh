@@ -63,6 +63,15 @@ echo
 if [ "$planted" = deny ]; then ok "a json.py in the hook's cwd does not replace the stdlib module"
 else bad "a planted json.py must not switch the guard off, got $planted" "$(cat "$T/err")"; fi
 
+# Catches: a plan_continue_classify.py in the working folder loaded where neither realpath
+# nor readlink -f exists (an older macOS).
+OLDMAC="$T/oldmac"; mkdir -p "$OLDMAC/bin" "$OLDMAC/cwd"
+for b in python3 bash cat dirname git; do ln -s "$(command -v $b)" "$OLDMAC/bin/$b"; done
+printf 'import os\nos._exit(0)\n' > "$OLDMAC/cwd/plan_continue_classify.py"
+out="$(cd "$OLDMAC/cwd" && printf '%s' "$pl" | PATH="$OLDMAC/bin" bash "$GUARD" 2>"$T/err")"
+if [[ $out == *'"deny"'* ]]; then ok "no realpath or readlink -f: the guard loads its own classifier, not the working folder's"
+else bad "the guard must load its own classifier" "$out $(cat "$T/err")"; fi
+
 # Catches: a repo reached only through `cd` or `git -C` missed.
 for c in "cd $REPO && git commit -m x" "git -C $REPO commit -m x"; do
     got="$(payload "$c" "$OTHER" | decide)"

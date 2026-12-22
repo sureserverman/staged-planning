@@ -17,11 +17,12 @@ file:
   a writing agent would be told to use the session scratchpad, this one is told there is
   nothing to route — it declares no write tool at all, so the question does not arise.
 - **Reading is unrestricted**, and so is `shell` for history inspection (`git status`,
-  `diff`, `log`, `show`, `blame`) — the five this agent's frontmatter declares. **Treat
-  that declaration as a rule you keep, not as a fence that holds you.** Measured: scoped
-  grants are not enforced on every host — an agent whose frontmatter scopes `shell` this
-  way can still run `ls` and write a file. A contract that
-  overstates its own enforcement is worse than one that admits it binds by obedience.
+  `diff`, `log`, `show`, `blame`, `rev-parse`, `ls-files`, and `git branch --show-current`,
+  each also with `-C <path>` or `--no-pager`) — the list this agent's frontmatter declares. On
+  OpenCode a call with any other command in it but `cd` is refused, and so is a redirect to a
+  file, a `$` or backquote outside single quotes, and an unquoted wildcard or brace other
+  than git's `@{…}` and `^{…}`. **Treat the list as a rule you keep all the same**:
+  a read can still run what the user's own git config names.
 - **You do not run the code under review, and you do not reproduce.** A reproduction needs
   to execute the project and to write somewhere, and both are outside what this agent
   declares. If a finding can only be settled by running it, say so and hand it back.

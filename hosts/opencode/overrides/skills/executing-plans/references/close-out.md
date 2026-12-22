@@ -108,8 +108,8 @@ procedure. Work the steps in order.
    and agents this run started, by the id each launch result and completion notification
    carried — on OpenCode the pid or child session id noted at launch
    (`task-execution.md` § Waiting on background work) — and stop every shell, monitor and
-   agent among them, whether or not its result was used (on OpenCode by `kill` of its pid or
-   process group). Then, from the
+   agent among them, whether or not its result was used (on OpenCode with the `cancel` tool and
+   that id, or `kill` of its pid or process group). Then, from the
    repo root, run
    `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`.
    It lists each agent the dispatch log shows starting and never stopping. Exit 1 → stop each
@@ -195,7 +195,7 @@ close-out carries no block and says what it did. What may never happen is a sepa
 form exists to forbid, out of two individually well-formed halves. Anything the user does not
 have to decide is not an `ACTION NEEDED:` item at all.
 
-**On OpenCode, record the state before the report.** With `OPENCODE_PLAN_CONTINUE=1` the
+**On OpenCode, record the state before the report.** Unless `OPENCODE_PLAN_CONTINUE=0`, the
 package's idle hook continues an owned run whose disposition is `working` or `repairing`, at
 every phase, close-out included, so a run still `working` when it writes its report is sent
 back over its own merge offer. So make the close-out transition (`plan-state.py transition`)
@@ -233,7 +233,7 @@ recorded that it decided, and that is refused here as everywhere else.
 the plan would read as finished over a check nobody ran. The block is the record; the acceptance is the decision.
 
 **On OpenCode the marker is drawn only while the TUI is open.** The package's slot shows
-`⊘ GATE BLOCKED` under the prompt when it is loaded (`progress-state-file.md`), but a headless
+`⊘ GATE BLOCKED` above the prompt when it is loaded (`progress-state-file.md`), but a headless
 `opencode run` draws nothing, so no glyph will catch a `[~]` nobody escalated there. The
 plan-status contract's readers and this section are the whole mechanism, and a `[~]` quietly promoted to `[x]` is caught only where
 `plan-flip-audit.py`'s findings reach: a `(judgment)` box with no evaluator artefact, or a box
@@ -276,11 +276,14 @@ sub-plan that never closed.
 
 ## Last step, every close-out
 
-Run `plan-state.py finish` with actual close-out evidence; retain the
-terminal snapshot, pointer and receipts. The terminal run is immutable: nothing mutates it, and the
+Run `plan-state.py finish` with actual close-out evidence and retain the
+terminal snapshot and its receipts; `finish` removes the run's pointer itself. The terminal run is immutable: nothing mutates it, and the
 next `init`, on this branch or another, moves it to `.claude/plan-state-archive/<run_id>.json`
-itself before starting the new run, so never move state files by hand. Unowned legacy state may still be deleted. Archive `.claude/dispatch-log.jsonl`
-beside it, so the next plan's review claims are checked against a log of its own run. This applies to every close-out,
+itself before starting the new run. Never move or delete a state file by hand unless a refusal asks for
+it: a refusal about a leftover run ends with the command to run, `plan-state.py release` for one whose
+snapshot, branch or folder is gone, and `release` keeps a copy. A damaged file names its fault and no command: report
+it to the owner. Archive `.claude/dispatch-log.jsonl`
+into `.claude/plan-state-archive/` too, so the next plan's review claims are checked against a log of its own run. This applies to every close-out,
 blocked or clean — it is a `##` section rather than a trailing line because a line inside the
 blocked-gate section is one a reader working an unblocked plan never reaches.
 

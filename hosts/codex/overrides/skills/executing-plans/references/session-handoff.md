@@ -13,7 +13,7 @@ taken on purpose. Every executing-plans file that mentions a fresh session cites
 (`$CODEX_HOME/sessions/<Y>/<M>/<D>/rollout-*-<thread id>.jsonl`, picked by `$CODEX_THREAD_ID`,
 else the newest rollout for this cwd) and reports the exact context in use — the last
 `token_count` row's input tokens, which already count cached input, not a guess — against
-the window that same row records, plus the context each `Stage N green` commit in this
+the limit below, plus the context each `Stage N green` commit in this
 session cost:
 
 ```
@@ -22,10 +22,18 @@ python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py \
 ```
 
 **The window.** `--window N` wins. Otherwise the window is the rollout's own
-`model_context_window`, so there is no model table to fall out of; a rollout that records
-none is `unknown`. Codex calls the rollout format "not a stable interface": a row shape the
+`model_context_window`; a rollout that records none is `unknown` unless `--limit` is given. Codex calls the rollout format "not a stable interface": a row shape the
 script does not recognise is skipped, never guessed at. Rules 1–4 of § The five stop rules are the
 script's alone; rule 5, the dated wait, is the executor's.
+
+**The limit.** Every percentage below is of `limit`: the tokens at which Codex compacts. The
+first that answers wins, and the verdict line names it, `window=<n> limit=<n>
+limit_source=<word>`: `--limit N` (`flag`); a compaction Codex made in the middle of a turn of
+this session (`observed`); `model_auto_compact_token_limit` in `$CODEX_HOME/config.toml`
+(`config`); 90% of the model's window (`model-default`: 450,000 on a 500,000-token model). The
+rollout records 95% of that window, so the limit is a little under `window=`. A model missing
+from `$CODEX_HOME/models_cache.json` leaves the recorded window itself (`window`). A limit a
+profile or the command line set is not seen before the first compaction: pass `--limit`.
 
 **When.** Once per stage gate and once per sub-plan gate, **after** the
 gate commit, **in a separate shell call**. The command that is running is not in the
@@ -50,17 +58,18 @@ Evaluated in this order; the script names the rule that fired and its numbers in
    stage's gate commit. At the final gate there is no next task to hand off: the run goes
    on to close-out, which writes no `RESUME HERE`, and its report says the request arrived.
 2. **Sub-plan boundary** (master plans, `--sub-plan-boundary`): handoff, unless the context is
-   under 25% of the window. A sub-plan boundary is the natural reset point; below 25% the fresh
+   under 25% of the limit. A sub-plan boundary is the natural reset point; below 25% the fresh
    session buys too little to be worth the resume. **The floor does not apply when the next
    sub-plan runs in another repository** and a version-2 reader is advertised: pass the sub-plan
    that just closed as `--plan`, and the verdict is `handoff` at any percentage, so the work is
    listed under the project it belongs to and meets that folder's own trust. With no such reader
    the floor rules as before. Without `--plan`, or with one that cannot be resolved, the floor
    also rules and the `reason:` says the repository was not checked: read it before continuing.
-3. **Context**: handoff when `now > 50` percent of the window, or when now plus
-   `last_stage_cost` would pass 50%. Exactly 50% continues. **The first stage of a session
-   always runs** — with no `Stage N green` commit in this session there is no cost history,
-   and the verdict is `continue` whatever the percentage.
+3. **Context**: handoff above 80% of the limit, or when now plus `last_stage_cost` would
+   pass 90%. Exactly 80%, or exactly 90%, continues. **The first stage of a session
+   runs up to 80%** — with no `Stage N green` commit in this session there is no cost history,
+   so the verdict is `continue`; above 80% of the limit it is `handoff`
+   (`rule first stage ceiling`).
 4. **Dead weight**: handoff when the next stage's `Scope:` / `Test:` paths are `disjoint`
    from every stage finished in this session **and** the context is above 25%. Nothing the
    session holds helps the next stage, so it pays for context it does not use. A stage with
@@ -81,7 +90,7 @@ Stated with the rules, not after them: every dispatch rule states its bound in t
 breath, because a rule without one gets over-corrected into its inverse. A stop
 rule has the same failure shape, so the same discipline applies here.
 
-- **`unknown` never stops.** A missing rollout, one with no `token_count` window, a stage without
+- **`unknown` never stops.** A missing rollout, one with no `token_count` window and no `--limit`, a stage without
   `Scope:` — the script says `unknown`, the gate report says so, and execution continues.
   The one exception is the owner's request (rule 1): a missing measurement does not cancel it.
 - **No rule applies before a gate.** A handoff happens at a stage or sub-plan gate, after its
@@ -89,6 +98,22 @@ rule has the same failure shape, so the same discipline applies here.
 - **A stop without the script's `reason:` line is not a legal stop.** "Context feels large"
   is the eyeball call this rule replaces. The Stop hook (`plan-continue-hook.md`) nudges
   through a `RESUME HERE` block that lacks a `reason:` line.
+
+## After a compaction
+
+A compaction drops the calls and the skill section the run was working from. The run card
+puts them back: the plan, the stage and task, the calls that phase uses with this run's
+values in them, and the section of `../SKILL.md` to read before the next step. It arrives by
+itself once the user has trusted this plugin's `SessionStart` hook in `/hooks`, for the run of
+this repo the session drives, else the run of its own folder. No card in the first message
+after a compaction, or a run in another repo (`--root <repo root>`): print it.
+
+```
+python3 <planning-plugin>/skills/executing-plans/scripts/run-card.py
+```
+
+It prints nothing when no run is in flight, when the run's state has not moved for 12 hours,
+which reads as abandoned, or when the state file predates run ownership.
 
 ## On `continue`
 
@@ -113,11 +138,12 @@ the owner's request. A supervisor must resolve its project directory to the same
    (`../scripts/handoff-envelope.py`; it prints `h-` and 20 hex characters.)
 1. First, stop every background shell and monitor and collect every agent this run
    started, whether or not its result was used, by the id each launch returned (a
-   background job's pid, a spawned agent's id from `spawn_agent`): on Codex, `kill <pid>`
-   for a background shell job; a spawned agent, which Codex cannot stop early, is
-   collected with `wait_agent`. Then run `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`
-   and collect each agent it lists (exit 1) the same way. The notes' `running:` line then reads
-   `running: none`; with no log (exit 3), `running: NOT RUN` beside the ids noted at launch,
+   background job's pid, a spawned agent's name; `list_agents` shows them): on Codex,
+   `kill <pid>` for a background shell job; `wait_agent` for a spawned agent, or
+   `interrupt_agent` when nobody needs its result. Then run `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`
+   and collect each agent it lists (exit 1) the same way; one you interrupted stays on the
+   list, because Codex sends no stop event for it. The notes' `running:` line then reads
+   `running: none`, with each interrupted agent's name and listed id after it; with no log (exit 3), `running: NOT RUN` beside the ids noted at launch,
    each stopped or collected. Work that still has to finish is a reason not to hand off yet, never a
    reason to leave it running.
 
@@ -166,8 +192,8 @@ the owner's request. A supervisor must resolve its project directory to the same
      --root <repo root> --handoff-id <id> --plan <absolute plan path>
    ```
 
-   With no supervisor present (no `PLANNING_SUPERVISOR_ID_CMD`, or a command that gives no
-   valid id; `../../../references/handoff-protocol.md`) it writes nothing, prints
+   It prints the envelope's path when it published one. Without a session id to publish under
+   (no `PLANNING_SUPERVISOR_ID_CMD`, or a command that gives no valid id; `../../../references/handoff-protocol.md`) it writes nothing, prints
    `unsupervised` and exits 0: the id still rides the block and the state file, and the
    manual resume (**Resuming**, below) works as it does without a supervisor. A command that is set but gives no id also
    prints one line on stderr naming why (`PLANNING_SUPERVISOR_ID_CMD is set but gave no
@@ -175,11 +201,15 @@ the owner's request. A supervisor must resolve its project directory to the same
    handoff. The command runs with `PLANNING_HANDOFF_ROOT` set in its environment to the
    resolved `--root`, where the envelope is written or the request read; a supervisor may
    record it as where this session's envelopes appear, one that ignores it loses nothing,
-   and a command that takes no arguments still works. If that line appears, or it exits 1 (`refused`), say so in step 5's line, so
-   the user resumes by hand.
-5. End the turn with the reason and one line telling the user to resume in a fresh session
-   pointed at the plan path. That line is not an `ACTION NEEDED:` block — nothing is being
-   decided.
+   and a command that takes no arguments still works. That line, a printed code
+   (exit 3) and `refused: …` (exit 1) each go into step 5's second line.
+5. End the turn with the reason and one closing line, chosen by what `ready` printed:
+   - it printed a path: `Handoff <id> is published: <the path ready printed>.`
+   - anything else: `Handoff <id> is not published: <what ready printed>. To go on, type in
+     a fresh session: execute the plan <absolute plan path>`
+
+   Say nothing about whether another session has started or will: this one cannot see it.
+   The line is not an `ACTION NEEDED:` block — nothing is being decided.
 
 **From step 3 on, the session owns nothing.** Its only remaining actions are step 4's
 envelope and step 5's last line. It starts no task or gate, flips no `Status:`, and edits no
@@ -189,7 +219,8 @@ plan now belongs to whoever resumes it; a supervisor may start that session as s
 
 **Resuming.** The new session reads the plan in full, finds the last `RESUME HERE` block, and
 starts at the task it names; the Research Summary, `Status:` flips and handoff notes carry
-everything else. A block too thin to resume from is the bug to fix. Close-out writes no
+everything else. In the root that holds the run, `init` refuses while it is held and prints the
+`set-blocker` call that resumes it: run that one, not `finish`. A block too thin to resume from is the bug to fix. Close-out writes no
 `RESUME HERE` — there is no next task.
 
 ## Adopting a handoff (`--adopt-handoff <id>`)
@@ -211,9 +242,12 @@ command and its exit, and runs no task. Before step 5 it writes no state file.
      --root <repo root> --handoff-id <id>
    ```
 
-   It prints the plan the `ready` envelope names. On exit 3 (`no-ready`) run `fail --root
-   <repo root> --handoff-id <id> --code no-ready` (no `--plan`: none is known) and end the
-   turn as step 2 does.
+   It prints the plan the `ready` envelope names. If it prints `resume-held`, there is
+   no envelope and this root's held run names the id: the lines after it are the block's fields, and
+   step 2's checks have passed. Take the plan from the `plan:` line and go on at step 3.
+   On exit 3 it prints a code (`no-ready` or another): run
+   `fail --root <repo root> --handoff-id <id> --code <printed code>` (no `--plan`: none is
+   proven) and end the turn as step 2 does.
 2. **Verify.**
 
    ```

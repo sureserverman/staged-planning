@@ -1,5 +1,42 @@
 # Changelog
 
+## 5.4.0 — 2026-12-22
+
+- **A run hands off before its host compacts.** The context check compared a run with half
+  of the model's window. No host compacts there, so long runs lost detail to a compaction
+  first. `context-usage.py` now measures against `limit`, the point where the host compacts,
+  and says where it read it (`limit_source`). `--limit N` sets it by hand.
+  - Claude Code: hands off above 80% of the limit, or when the next stage would pass 90%.
+  - Codex: the same two numbers, against Codex's own compaction point.
+  - OpenCode: above 60%, or when the next stage would pass 90%. Its `compaction` settings
+    are followed.
+  - Grok still hands off above half of the window, until its runs are measured. Only a
+    session's first stage may run on to 80%.
+- **After a compaction the run knows its place.** On Claude Code, Codex and OpenCode the
+  session gets the run card by itself: the plan, the stage and task, and the calls that
+  phase uses. It is the card of the run the session drives. On Claude Code and Codex a
+  session that drives none gets the one of its own folder. `run-card.py` prints it on any host.
+- **OpenCode: the `executing-plans` skill loads whole.** OpenCode cuts the middle out of a
+  skill over 51,200 bytes, so every run missed the task loop and the stage gate. The skill
+  now fits, and a check fails if it grows past the limit again.
+- **OpenCode: the reviewer and the architecture researcher read with git, and only read.**
+  `git -C <path>` and other plain reads were refused. They now run. A redirect or an option that writes a file, which the
+  old rules let through, is refused.
+- **OpenCode: a run that ends its turn early is continued by default.** Start the server
+  with `OPENCODE_PLAN_CONTINUE=0` to turn that off; it was off before.
+- **Codex: a role follows its tier, not a model name.** `install-agents.py --install` puts
+  each planning role on the newest model of its tier that your account lists. It replaces
+  roles an earlier release installed and never one you edited. Run it again after updating.
+- **Codex: agents start with only their brief**, and no more are started at once than Codex
+  allows. Preflight says what the sandbox refuses and whether the hooks run
+  (`host-check.py`).
+- **A leftover run no longer blocks the next one.** `init` starts over a run that is
+  finished or cancelled, or whose handoff a successor accepted; after a failed handoff only
+  another plan may start. `plan-state.py release` clears another leftover and keeps a copy. A refusal names the command to run.
+- **A handoff whose envelope is gone answers `resume-held`** instead of failing.
+- **The dispatch log follows a run into its worktree**, on Claude Code and Codex, so a
+  review is credited to the run that asked for it.
+
 ## 5.3.0 — 2026-12-21
 
 - **The progress bar looks the same on every host.** OpenCode and Codex each drew their

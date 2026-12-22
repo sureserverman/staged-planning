@@ -9,14 +9,15 @@
 > `check-extraction-integrity.py`, `check-trunk-retention.py`, `check-trunk-budget.py` and
 > `trunk-budget.txt` — live in that repository's `scripts/` and are not part of this
 > package; do not look for them here. The classification itself — what must stay in a
-> trunk and what may move to a reference — holds for both builds.
+> trunk and what may move to a reference — holds for both builds, except for the rules listed
+> in § Moved for the load limit: on this host those live in the reference their step names.
 > One marker row is written in this host's wording: the source's
 > `Executor: dispatched — <subagent_type>` reads `<agent>` here, as the OpenCode trunk does.
 
 Classifies every trunk heading for extraction: what stays in the trunk, and what may move
 to a reference file. The `bytes` column is each section's size in the trunk, measured with
 `python3 scripts/trunk-sections.py --all-levels core/skills/executing-plans/SKILL.md`:
-**57866 B** across **31 headings**, plus 664 B of scaffolding (title, preamble, and rules
+**57982 B** across **31 headings**, plus 664 B of scaffolding (title, preamble, and rules
 sitting outside any heading); the two sum to the file size exactly. The `markers` column
 counts the section's rows in the retention-marker table. Both are re-taken from the current
 tree, and a figure here that disagrees with the command is stale.
@@ -70,11 +71,11 @@ enforces set equality against the trunk's real headings.
 `bytes` is the section's size in the trunk and `markers` its retention-marker count, both
 measured as stated at the top of this file.
 
-### unconditional — 14 sections, 20239 B
+### unconditional — 14 sections, 20355 B
 
 | bytes | markers | section | reason |
 |---|---|---|---|
-| 2543 | 3 | Phase 1 — Load and critique | runs on every plan |
+| 2659 | 3 | Phase 1 — Load and critique | runs on every plan |
 | 2430 | 3 | The plan is the authorization — dispatch without a confirmation turn | dispatch-bound obligation; binds every dispatch decision |
 | 1876 | 1 | Reference map | the index — without it no reference is reachable |
 | 1326 | 3 | Phase 2 — Preflight | phase header + the check list itself |
@@ -244,3 +245,55 @@ contract retains it.
 
 The Step 3.5 accounting marker follows the transactional contract: required review
 verifies the reserved repair, and a separately initiated critique needs new admission.
+
+## Moved for the load limit
+
+OpenCode's `skill` tool returns at most 51,200 bytes or 2,000 lines of a skill and cuts the
+middle out of a longer one, so on this host a trunk over the limit loses rules nobody chose
+to lose. The rules below left the trunk for the reference its step names. The step keeps its
+heading, its obligation and a "Read … now" line at the point where the rule binds.
+`scripts/check-trunk-retention.py` looks for each marker in that reference instead of in the
+trunk, outside its headings and on the first page the host's `read` returns, and fails a step
+that lost its "Read … now" line. A rule with a section of its own is pinned by a sentence of
+that section, not by its name. The other rows of the retention
+table above are still looked for in the trunk.
+
+| section | marker | reference |
+|---|---|---|
+| Step 3.2 — Split by parallelism | The executor decides whether it goes to one | `../references/task-execution.md` |
+| Step 3.2 — Split by parallelism | serialize the dispatches | `../references/task-execution.md` |
+| Step 3.2 — Split by parallelism | A failed task | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | **One fix per cycle.** | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | Diagnose before fixing, then fix the class | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | Respect the cycle budget | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | never widen it into a regression sweep | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | revert the fix (not the test) | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | whether the mechanism | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | Flip the task's Status to `[x]` | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | Quick review gate (Tier 1) | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | Commit after each green task | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | put the records home outside the repo | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | from the repo root | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | Executor: dispatched — <agent>, <agent> | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | Executor: inline (dispatch failed) | `../references/task-execution.md` |
+| Step 3.3 — Red-Green loop (per task) | Keep the trailer to one physical line | `../references/task-execution.md` |
+| Step 3.5 — Stage gate | Regressions check runs at stage-scope | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | The final stage's gate runs at plan-scope | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | A review or remediation fix re-runs at `fix-scope` | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | The record audit runs at every stage gate | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | with no recorded reason the gate | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | Platform stage-verify hook | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | briefed ONLY with the plan goal | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | pass with | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | a **Critical** here is a | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | Decisions-conformance check | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | Findings are not the only way a gate fails | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | default 2 rounds per gate | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | Required verification belongs to the active round | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | invoke it as the final gate step | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | gate report says so.** | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | Brief it to grade by severity, not just pass/fail | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | without a `Supersedes` citation on its | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | Reviews of the same diff go out together | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | **The review line is held to the dispatch log** | `../references/stage-gate.md` |
+| Step 3.5 — Stage gate | An Important fix closes on its fix-scope run | `../references/stage-gate.md` |

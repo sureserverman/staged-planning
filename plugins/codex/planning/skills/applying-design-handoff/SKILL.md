@@ -145,10 +145,10 @@ Apply the design in code, standard-components-first within each platform.
 2. **Tokens first.** Realize the pack's tokens as the project's theme tokens (not
    one-off hardcoded values) so every component inherits them.
 3. **Per component/screen**, spawn a `planning:design-handoff-reproducer` agent with
-   `spawn_agent`, its message carrying the normalized spec slice (the component/screen +
+   `spawn_agent` and `fork_turns: "none"`, its message carrying the normalized spec slice (the component/screen +
    its referenced tokens + asset refs), the target stack, and the exact file paths.
-   Slices that write no common file may go out together, at most 6 per batch; wait for
-   a batch before sending the next. A spawned reproducer runs at depth 1 and spawns nothing itself. It reproduces the slice precisely and
+   Slices that write no common file may go out together, up to Codex's free
+   slots, the rest as agents finish. The message says to spawn no agents. The reproducer reproduces the slice precisely and
    self-checks against the fidelity rubric before returning. On **browser-renderable
    stacks** it renders the slice with Playwright and compares it to the mock/spec **as it
    builds** — following the mocks is a tight render loop, not a final gate. Where step 1
@@ -189,7 +189,7 @@ never saw the implementation.
 2. **Grade** against [references/fidelity-rubric.md](references/fidelity-rubric.md): four
    weighted dimensions, pass threshold 85. The evaluator is a fresh agent briefed ONLY
    with the normalized pack, the rubric, and the captures — never this session's
-   transcript. On Codex that is an agent spawned with `spawn_agent` whose message holds
+   transcript. On Codex that is an agent spawned with `fork_turns: "none"` whose message holds
    only that brief, or a fresh `codex exec` run given the same brief; name which one ran.
 3. **Iterate** on a below-threshold verdict: apply the fix list (smallest change to the
    lowest-scoring dimension first), re-capture, re-grade. **Max 3 iterations**, then
@@ -236,7 +236,7 @@ exists — say so explicitly rather than skipping silently.
 
 ## Delegation (Codex)
 
-Agents are spawned with `spawn_agent`, at most 6 per batch, at depth 1. Keep input
+How: `../executing-plans/references/dispatch.md` § How an agent is spawned on Codex. Keep input
 detection, normalization, the inventory, the fidelity map, the reconciliation report,
 and its sign-off in this session — that's where the judgment lives. Delegate:
 
@@ -282,8 +282,7 @@ and its sign-off in this session — that's where the judgment lives. Delegate:
   is the local linter; when it exits 1, ask the user for an exported pack.
 - **Reproducers are spawned from an installed role.** A Codex plugin cannot ship agent
   roles, so this plugin's installer writes `planning:design-handoff-reproducer` as a role under
-  `$CODEX_HOME/agents`. Spawn one per spec slice with `spawn_agent`: at most 6 at once,
-  depth 1, so a reproducer never spawns agents of its own. If the role is not installed,
+  `$CODEX_HOME/agents`. Spawn one per spec slice (§ Delegation (Codex)). If the role is not installed,
   say so and ask the user whether to install the roles first or reproduce the slices in
   this session. Either way the fresh Phase 7 evaluator grades the result, and the report
   says which path ran.

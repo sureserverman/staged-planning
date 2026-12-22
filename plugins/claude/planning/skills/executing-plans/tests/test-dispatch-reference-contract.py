@@ -34,7 +34,9 @@ OLD_SKILL = os.path.join(os.path.dirname(SKILL_DIR), "dispatching-" + "parallel-
 MAX_REF_BYTES = 12000
 # Two hosts ship a whole-file fork of the reference; the host-neutral part of the
 # contract binds each. Host facts (how the host spawns, its trailer wording, its notes)
-# cost up to 1500 B more. Absent from a built copy of this test.
+# cost up to 1500 B more, and on Codex 1600 B beyond that (5.4.0): § How an agent is spawned
+# on Codex is said once, there, and every review and dispatch text of that host points to it.
+# Absent from a built copy of this test.
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
 # The trunk's ceiling is the one scripts/trunk-budget.txt holds, which names what each
 # rise pays for. Read, not copied: a copy here went stale when a fix grew the trunk and
@@ -58,7 +60,7 @@ def trunk_ceiling():
     return 0, f"no entry for {TRUNK_KEY} in scripts/trunk-budget.txt"
 FORKS = [os.path.join(REPO, "hosts", h, "overrides", "skills", "executing-plans",
                       "references", "dispatch.md") for h in ("codex", "opencode")]
-MAX_FORK_BYTES = MAX_REF_BYTES + 1500
+MAX_FORK_BYTES = {"codex": MAX_REF_BYTES + 3100, "opencode": MAX_REF_BYTES + 1500}
 
 FAILED = []
 
@@ -230,7 +232,8 @@ check_reference()
 check_trunk()
 for _fork in FORKS:
     if os.path.isdir(os.path.join(REPO, "hosts")):
-        check_reference(_fork, MAX_FORK_BYTES, _fork.split(os.sep)[-6])
+        _host = _fork.split(os.sep)[-6]
+        check_reference(_fork, MAX_FORK_BYTES[_host], _host)
 print()
 if FAILED:
     print(f"{len(FAILED)} FAILED: " + "; ".join(FAILED))

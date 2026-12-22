@@ -13,8 +13,8 @@ search noise.
 **What Codex has to route to.** A Codex plugin cannot ship agent roles, so this plugin's
 installer writes its five roles as TOML under `$CODEX_HOME/agents`. This table names three of
 those five, and no other agent. Codex spawns an agent only when explicitly asked, with
-`spawn_agent`; at most 6 run at once (`[agents] max_threads`, default 6), and a spawned
-agent cannot spawn another (`max_depth` 1).
+`spawn_agent` and `fork_turns: "none"`, and no more at once than it has free slots
+(`dispatch.md` § How an agent is spawned on Codex).
 
 ---
 

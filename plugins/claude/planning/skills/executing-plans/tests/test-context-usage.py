@@ -9,8 +9,9 @@ lines tolerated); each listed model id maps to its window in the model table,
 --window overrides it, and the 1M upgrade needs evidence; anything the script
 cannot prove yields `verdict: unknown` with exit 0; bad CLI usage exits 2.
 
-Every subprocess runs with a temp HOME, a temp cwd, and CLAUDE_CODE_SESSION_ID /
-ANTHROPIC_MODEL stripped, so the suite never reads the real ~/.claude.
+Every subprocess runs with a temp HOME, a temp cwd, and CLAUDE_CODE_SESSION_ID,
+ANTHROPIC_MODEL and the compaction variables stripped, so the suite never reads the real
+~/.claude.
 
 Stdlib only.
 """
@@ -19,6 +20,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import resource
 import shlex
 import shutil
 import subprocess
@@ -53,7 +55,9 @@ def check(cond, msg):
 def env_for(home, **extra):
     env = {k: v for k, v in os.environ.items()
            if k not in ("CLAUDE_CODE_SESSION_ID", "ANTHROPIC_MODEL", "PLANNING_SUPERVISOR_ID_CMD",
-                        "PLANNING_HANDOFF_VERSIONS")}
+                        "PLANNING_HANDOFF_VERSIONS", "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+                        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "DISABLE_AUTO_COMPACT",
+                        "DISABLE_COMPACT", "CLAUDE_CODE_DISABLE_1M_CONTEXT")}
     env["HOME"] = str(home)
     env.update(extra)
     return env
@@ -66,10 +70,29 @@ def run(args, home, cwd=None, **extra_env):
     return r.returncode, r.stdout, r.stderr
 
 
+def default_limit(window):
+    """(limit, limit_source) for a window with nothing set and no compaction seen."""
+    if not window:
+        return None, None
+    if window < 100000:
+        return window, "window"
+    return min(window, 400000) - 33000, "auto-compact-default"
+
+
+# Verdicts read with no --limit, and those whose limit was not the default (group 18).
+NO_FLAG = {"runs": 0, "bad": []}
+
+
 def run_json(args, home, cwd=None, **extra_env):
     rc, out, err = run(["--format", "json", *args], home, cwd, **extra_env)
     try:
-        return rc, json.loads(out), err
+        j = json.loads(out)
+        if "--limit" not in args:
+            NO_FLAG["runs"] += 1
+            want = default_limit(j["window"])
+            if (j.get("limit"), j.get("limit_source")) != want:
+                NO_FLAG["bad"].append((j.get("limit"), j.get("limit_source"), want))
+        return rc, j, err
     except ValueError:
         return rc, None, f"stdout not JSON: {out!r} stderr: {err!r}"
 
@@ -81,15 +104,30 @@ def rows_transcript(d, name, rows):
     return p
 
 
-def turn(ctx, command=None, model="claude-fable-5-1"):
-    """An assistant row whose context is `ctx`, optionally carrying a Bash command."""
+def turn(ctx, command=None, model="claude-fable-5-1", at=None):
+    """An assistant row whose context is `ctx`, optionally carrying a Bash command and a
+    timestamp (`at`, minutes)."""
     content = []
     if command:
         content.append({"type": "tool_use", "name": "Bash", "input": {"command": command}})
-    return {"type": "assistant", "message": {
+    row = {"type": "assistant", "message": {
         "model": model, "content": content,
         "usage": {"input_tokens": 1, "cache_read_input_tokens": ctx - 1,
                   "cache_creation_input_tokens": 0}}}
+    return row if at is None else {**row, "timestamp": clock(at)}
+
+
+def clock(minutes):
+    """A transcript timestamp `minutes` after a fixed hour."""
+    t = datetime.datetime(2026, 1, 1, 9, tzinfo=datetime.timezone.utc)
+    return (t + datetime.timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def compacted(pre, trigger="auto", at=None, took_ms=60000):
+    """The two rows a compaction leaves: the boundary, then the summary."""
+    row = {"type": "system", "subtype": "compact_boundary", "isSidechain": False,
+           "compactMetadata": {"trigger": trigger, "preTokens": pre, "durationMs": took_ms}}
+    return [row if at is None else {**row, "timestamp": clock(at)}, COMPACT]
 
 
 COMPACT = {"type": "user", "isCompactSummary": True,
@@ -117,7 +155,7 @@ if os.path.exists(SCRIPT):
 check(mod is not None, f"script exists and imports ({SCRIPT})")
 TABLE = getattr(mod, "MODEL_WINDOWS", {}) if mod else {}
 
-KEYS = {"now", "window", "window_source", "pct", "stage_costs", "last_stage_cost",
+KEYS = {"now", "window", "window_source", "limit", "limit_source", "pct", "stage_costs", "last_stage_cost",
         "projected_pct", "model", "transcript", "verdict", "reason", "compactions", "disjoint"}
 
 tmp = tempfile.mkdtemp(prefix="ctxuse-")
@@ -179,13 +217,15 @@ try:
 
     print("group 4 — window from the table for every listed model id")
     check(len(TABLE) >= 3, f"MODEL_WINDOWS lists models ({len(TABLE)})")
+    for model in ("claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"):
+        check(TABLE.get(model, (0,))[0] == 1_000_000, f"the current model {model} is listed at 1M")
     for model, (base, _supports_1m) in sorted(TABLE.items()):
         t = transcript_for(tmp, model)
         rc, j, err = run_json(["--transcript", str(t)], home, work)
         j = j or {}
         check(rc == 0 and j.get("window") == base and j.get("window_source") == "table",
               f"{model}: window {j.get('window')} == table {base} (source {j.get('window_source')})")
-        exp_pct = round(21004 / base * 100, 1)
+        exp_pct = round(21004 / default_limit(base)[0] * 100, 1)
         check(j.get("pct") == exp_pct and j.get("verdict") == "continue",
               f"{model}: pct {j.get('pct')} == {exp_pct}, verdict continue")
     if "claude-haiku-4-5" in TABLE:
@@ -196,22 +236,22 @@ try:
               f"dated suffix claude-haiku-4-5-20251001 resolves ({j.get('window')})")
 
     print("group 5 — --window overrides; pct and the handoff threshold")
-    rc, j, err = run_json(["--transcript", FIXTURE, "--window", "200000"], home, work)
+    rc, j, err = run_json(["--transcript", FIXTURE, "--window", "200000", "--limit", "200000"], home, work)
     j = j or {}
     check(j.get("window") == 200000 and j.get("window_source") == "--window",
           f"--window wins over an unlisted model ({j.get('window')}, {j.get('window_source')})")
     check(j.get("pct") == 46.5 and j.get("verdict") == "continue",
           f"pct 93005/200000 -> 46.5, continue ({j.get('pct')}, {j.get('verdict')})")
-    rc, j, err = run_json(["--transcript", FIXTURE, "--window", "180000"], home, work)
+    rc, j, err = run_json(["--transcript", FIXTURE, "--window", "180000", "--limit", "180000"], home, work)
     j = j or {}
-    # No `Stage N green` commit in this fixture: the first stage of a session always runs,
+    # No `Stage N green` commit in this fixture: a session's first stage runs up to 80%,
     # since a handoff before any stage is done saves nothing, so 51.7% continues here;
     # group 12 covers the handoff with history.
     check(j.get("pct") == 51.7 and j.get("verdict") == "continue",
           f"pct 51.7 with no stage history -> continue ({j.get('pct')}, {j.get('verdict')})")
     check("51.7" in (j.get("reason") or "") and "first stage" in (j.get("reason") or ""),
           f"reason names pct and the first-stage rule ({j.get('reason')})")
-    rc, j, err = run_json(["--transcript", FIXTURE, "--window", "186010"], home, work)
+    rc, j, err = run_json(["--transcript", FIXTURE, "--window", "186010", "--limit", "186010"], home, work)
     j = j or {}
     check(j.get("pct") == 50.0 and j.get("verdict") == "continue",
           f"pct exactly 50.0 -> continue ({j.get('pct')}, {j.get('verdict')})")
@@ -250,8 +290,8 @@ try:
     lines = out.strip().splitlines()
     check(rc == 0 and len(lines) == 1, f"text output is one line ({len(lines)})")
     line = lines[0] if lines else ""
-    check(line.startswith("context-usage: verdict=continue now=93005 window=200000 pct=46.5 "
-                          "projected_pct=null disjoint=null reason: "), f"text line shape ({line[:120]})")
+    check(line.startswith("context-usage: verdict=continue now=93005 window=200000 "
+                          "limit=167000 limit_source=auto-compact-default pct=55.7 projected_pct=null disjoint=null reason: "), f"text line shape ({line[:120]})")
     rc, out, err = run(["--transcript", str(pathlib.Path(tmp) / "missing.jsonl")], home, work)
     check(rc == 0 and out.startswith("context-usage: verdict=unknown ")
           and len(out.strip().splitlines()) == 1, "unknown also prints one text line, exit 0")
@@ -334,8 +374,8 @@ try:
     check(j.get("compactions") == 1, f"compactions counted ({j.get('compactions')})")
     check(j.get("last_stage_cost") == 72176, f"last_stage_cost ({j.get('last_stage_cost')})")
     check(j.get("pct") is not None and j.get("projected_pct")
-          == round(j["pct"] + 72176 / 1_000_000 * 100, 1),
-          f"projected_pct = pct + last_stage_cost/window ({j.get('projected_pct')})")
+          == round(j["pct"] + 72176 / 367_000 * 100, 1),
+          f"projected_pct = pct + last_stage_cost/limit ({j.get('projected_pct')})")
 
     t = rows_transcript(tmp, "nocommit.jsonl", [turn(1000), turn(5000),
                                                turn(9000, 'git log --grep "Stage 1 green"')])
@@ -417,7 +457,7 @@ try:
               f"boundary only on a commit whose subject is Stage N green: {cmd[:60]!r} -> {got}")
 
     print("group 12 — verdict rules: context threshold, first stage, projection")
-    W = ["--window", "100000"]
+    W = ["--window", "100000", "--limit", "100000"]      # so a context of N000 reads N%
 
     def verdict_for(name, rows, *extra):
         rc, j, err = run_json(["--transcript", str(rows_transcript(tmp, name, rows)), *W,
@@ -425,20 +465,252 @@ try:
         return rc, (j or {})
 
     C1 = 'git commit -m "Stage 1 green"'
-    rc, j = verdict_for("v51.jsonl", [turn(10000), turn(30000, C1), turn(51000)])
-    check(j.get("verdict") == "handoff" and "51.0" in (j.get("reason") or ""),
-          f"handoff when pct > 50 ({j.get('verdict')}: {j.get('reason')})")
-    rc, j = verdict_for("vproj.jsonl", [turn(10000), turn(30000, C1), turn(40000)])
-    check(j.get("projected_pct") == 60.0 and j.get("verdict") == "handoff",
-          f"handoff when pct + last_stage_cost_pct > 50 (40 + 20) ({j.get('reason')})")
-    rc, j = verdict_for("v50.jsonl", [turn(50000, C1)])
-    check(j.get("pct") == 50.0 and j.get("projected_pct") == 50.0
+    rc, j = verdict_for("v51.jsonl", [turn(10000), turn(30000, C1), turn(81000)])
+    check(j.get("verdict") == "handoff" and "81.0" in (j.get("reason") or ""),
+          f"handoff when pct > 80 ({j.get('verdict')}: {j.get('reason')})")
+    rc, j = verdict_for("vproj.jsonl", [turn(10000), turn(30000, C1), turn(75000)])
+    check(j.get("projected_pct") == 95.0 and j.get("verdict") == "handoff",
+          f"handoff when pct + last_stage_cost_pct > 90 (75 + 20) ({j.get('reason')})")
+    rc, j = verdict_for("v80.jsonl", [turn(80000, C1)])
+    check(j.get("pct") == 80.0 and j.get("projected_pct") == 80.0
           and j.get("verdict") == "continue",
-          f"continue at exactly 50 ({j.get('verdict')}: {j.get('reason')})")
+          f"continue at exactly 80 ({j.get('verdict')}: {j.get('reason')})")
+    rc, j = verdict_for("vp90.jsonl", [turn(10000), turn(30000, C1), turn(70000)])
+    check(j.get("projected_pct") == 90.0 and j.get("verdict") == "continue",
+          f"continue when the projection is exactly 90 ({j.get('verdict')}: {j.get('reason')})")
+    # Claude Code's own numbers: a 1M model compacts at 367000, and a stage costs 110000.
+    for now, rows, want, rule in (
+            (232020, [turn(10000), turn(120000, C1), turn(232020)], "handoff", "rule context"),
+            (120000, [turn(10000), turn(120000, C1), turn(120000)], "continue", "rule context"),
+            (300000, [turn(10000), turn(300000)], "handoff", "rule first stage ceiling")):
+        rc, j, err = run_json(["--transcript", str(rows_transcript(tmp, f"cc-{now}.jsonl", rows))],
+                              home, work)
+        j = j or {}
+        check(j.get("limit") == 367000 and j.get("verdict") == want
+              and (j.get("reason") or "").startswith(rule),
+              f"now={now} of 367000 -> {want}, {rule} ({j.get('verdict')}: {j.get('reason')})")
     rc, j = verdict_for("vfirst.jsonl", [turn(10000), turn(70000)])
     check(j.get("last_stage_cost") is None and j.get("verdict") == "continue"
           and "first stage" in (j.get("reason") or ""),
           f"continue when last_stage_cost is null, even at 70% ({j.get('reason')})")
+
+    print("group 12b — the verdict measures against `limit`, the point where the host compacts")
+    def limited(name, rows, *extra):
+        t = rows_transcript(tmp, name, rows)
+        rc, j, err = run_json(["--transcript", str(t), *extra], home, work)
+        return j or {}
+    big = [turn(10000), turn(30000, C1), turn(232020)]     # a 1M model
+    j = limited("lim.jsonl", big, "--limit", "400000")
+    k = limited("lim.jsonl", big, "--limit", "250000")
+    check(j.get("pct") == 58.0 and k.get("pct") == 92.8 and k.get("verdict") == "handoff",
+          f"--limit 400000 at now=232020 -> 58.0%, and 250000 -> 92.8%, handoff (red if pct is taken from the "
+          f"window: 23.2) ({j.get('pct')}, {j.get('verdict')})")
+    check(j.get("limit") == 400000 and j.get("limit_source") == "flag"
+          and j.get("window") == 1000000,
+          f"limit and limit_source name the flag; window stays the model's "
+          f"({j.get('limit')}, {j.get('limit_source')}, {j.get('window')})")
+    check("limit=400000" in (j.get("reason") or ""), f"reason names the limit ({j.get('reason')})")
+    check(j.get("projected_pct") == 63.0, f"projected_pct uses the limit ({j.get('projected_pct')})")
+    j = limited("lim2.jsonl", big)
+    check(j.get("pct") == 63.2 and j.get("limit_source") == "auto-compact-default",
+          f"without --limit the same transcript reads 63.2%, not 23.2% of the window ({j.get('pct')})")
+    rc, out, err = run(["--transcript", str(pathlib.Path(tmp) / "lim.jsonl"), "--limit", "400000"],
+                       home, work)
+    check("window=1000000 limit=400000 limit_source=flag pct=58.0 " in out,
+          f"the text line prints limit after window ({out[:140]})")
+    j = limited("limboundary.jsonl", big, "--limit", "1000000", "--sub-plan-boundary")
+    k = limited("limboundary.jsonl", big, "--limit", "400000", "--sub-plan-boundary")
+    check(j.get("verdict") == "continue" and k.get("verdict") == "handoff",
+          f"the sub-plan floor is a share of the limit ({j.get('verdict')}, {k.get('verdict')})")
+    j = limited("limunlisted.jsonl", [turn(1000, model="claude-unlisted-test"),
+                                      turn(9000, model="claude-unlisted-test")], "--limit", "10000")
+    check(j.get("verdict") == "handoff" and j.get("pct") == 90.0 and j.get("window") is None,
+          f"--limit judges a model with no known window ({j.get('verdict')}, {j.get('pct')})")
+    if mod is not None:
+        j = limited("fit.jsonl", big, "--limit", "400000")
+        base = {k: j.get(k) for k in ("now", "window", "window_source", "limit", "limit_source")}
+        base.update(pct=40.0, projected_pct=70.0, last_stage_cost=1, disjoint=None)
+        was = mod.HANDOFF_PCT, mod.FIT_PCT
+        mod.HANDOFF_PCT, mod.FIT_PCT = 50.0, 90.0
+        v_fit = mod.verdict(dict(base))[0]
+        mod.HANDOFF_PCT, mod.FIT_PCT = 30.0, 90.0
+        v_now = mod.verdict(dict(base))[0]
+        mod.HANDOFF_PCT, mod.FIT_PCT = was
+        check((v_fit, v_now) == ("continue", "handoff"),
+              f"HANDOFF_PCT rules now, FIT_PCT rules now plus the next stage ({v_fit}, {v_now})")
+        check(was == (80.0, 90.0), f"Claude Code's are 80 and 90 ({was})")
+    rc, j = verdict_for("ceil85.jsonl", [turn(10000), turn(85000)])
+    check(j.get("verdict") == "handoff" and "rule first stage ceiling" in (j.get("reason") or ""),
+          f"a first stage at 85% hands off ({j.get('verdict')}: {j.get('reason')})")
+    rc, j = verdict_for("ceil75.jsonl", [turn(10000), turn(75000)])
+    check(j.get("verdict") == "continue" and "ceiling" not in (j.get("reason") or "ceiling"),
+          f"a first stage at 75% continues ({j.get('verdict')}: {j.get('reason')})")
+    rc, j = verdict_for("ceil80.jsonl", [turn(10000), turn(80000)])
+    check(j.get("verdict") == "continue", f"a first stage at exactly 80% continues ({j.get('pct')})")
+    for bad in ("0", "x"):
+        rc, out, err = run(["--limit", bad], home, work)
+        check(rc == 2 and "--limit" in err
+              and err.strip().splitlines()[-1].startswith("example: "),
+              f"--limit {bad} -> exit 2, last line an example (rc={rc})")
+
+    print("group 12c — Claude Code's limit: where it compacts, and what says so")
+    # (label, rows, args, env, settings files as {folder: data}, limit, limit_source)
+    ONE = [turn(10000), turn(50000)]                                            # a 1M model
+    SMALL = [turn(10000, model="claude-haiku-4-5"), turn(50000, model="claude-haiku-4-5")]
+    OLD = [turn(10000, model="claude-opus-4-6"), turn(50000, model="claude-opus-4-6")]
+    AUTO_VAR, PCT_VAR = "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"
+    MINE = "claude-fable-5-1"
+    after = [turn(40000)]
+
+    def saved(value, model=MINE, **top):
+        return {"modelSettings": {model: {"autoCompactWindow": value}}, **top}
+    for i, (label, rows, args, extra_env, files, limit, source) in enumerate((
+            ("a 1M model with nothing set", ONE, (), {}, {}, 367000, "auto-compact-default"),
+            ("a 200K model with nothing set", SMALL, (), {}, {}, 167000, "auto-compact-default"),
+            ("an automatic compaction seen", ONE + compacted(368749) + after, (), {}, {},
+             368749, "observed"),
+            ("the latest of two", ONE + compacted(368749) + ONE + compacted(371000) + after, (), {},
+             {}, 371000, "observed"),
+            ("a manual compaction", ONE + compacted(90000, "manual") + after, (), {}, {},
+             367000, "auto-compact-default"),
+            ("a compaction seen beats the variable", ONE + compacted(368749) + after, (),
+             {AUTO_VAR: "200000"}, {}, 368749, "observed"),
+            ("the flag beats a compaction seen", ONE + compacted(368749) + after,
+             ("--limit", "300000"), {}, {}, 300000, "flag"),
+            ("a compaction above this model's window, from another model",
+             ONE + compacted(368749) + SMALL, (), {}, {}, 167000, "auto-compact-default"),
+            ("a compaction seen on a model with no known window",
+             [turn(9000, model="claude-unlisted-test")] + compacted(368749)
+             + [turn(9000, model="claude-unlisted-test")], (), {}, {}, 368749, "observed"),
+            ("54 idle minutes before it", [turn(10000, at=0), turn(230000, at=1)]
+             + compacted(230100, at=56) + [turn(40000, at=60)], (), {}, {},
+             367000, "auto-compact-default"),
+            ("an idle one after a real one", [turn(360000, at=0)] + compacted(368749, at=2)
+             + [turn(210000, at=30)] + compacted(210100, at=85) + [turn(40000, at=90)], (), {}, {},
+             368749, "observed"),
+            ("a compaction that itself took an hour", [turn(360000, at=0)]
+             + compacted(368749, at=62, took_ms=3600000) + [turn(40000, at=63)], (), {}, {},
+             368749, "observed"),
+            ("a compaction above the window given", ONE + compacted(368749) + after,
+             ("--window", "200000"), {}, {}, 167000, "auto-compact-default"),
+            ("a compaction on a smaller model, before a switch to this one",
+             SMALL + compacted(167500) + ONE, (), {}, {}, 367000, "auto-compact-default"),
+            ("a subagent's compaction", ONE + [{**compacted(90000)[0], "isSidechain": True}] + after,
+             (), {}, {}, 367000, "auto-compact-default"),
+            ("a compaction with a duration no float holds", [turn(360000, at=0), {
+                **compacted(368749, at=2)[0], "compactMetadata": {
+                    "trigger": "auto", "preTokens": 368749, "durationMs": 10 ** 400}},
+                turn(40000, at=3)], (), {}, {}, 368749, "observed"),
+            ("a compaction at no tokens", ONE + compacted(0) + compacted(-5) + after, (), {}, {},
+             367000, "auto-compact-default"),
+            ("a 4.6 model, 200K without [1m]", OLD, (), {}, {}, 167000, "auto-compact-default"),
+            ("a 4.6 model with [1m], which waits for the 1M", OLD, (),
+             {"ANTHROPIC_MODEL": "claude-opus-4-6[1m]"}, {}, 967000, "auto-compact-default"),
+            ("1M context turned off", ONE, (), {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"}, {},
+             167000, "auto-compact-default"),
+            ("1M context turned off, a larger window set", ONE, (),
+             {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1", AUTO_VAR: "500000"}, {}, 167000, "env"),
+            ("a small window saved for this model is ignored", ONE, (), {}, {"home": saved(50000)},
+             367000, "auto-compact-default"),
+            ("the project's saved `auto` beats the home window", ONE, (), {},
+             {"work": saved("auto"), "home": {"autoCompactWindow": 300000}},
+             367000, "auto-compact-default"),
+            ("the project's window beats what is saved at home", ONE, (), {},
+             {"work": {"autoCompactWindow": 250000}, "home": saved(500000)}, 217000, "settings"),
+            ("compaction on in the project, off at home", ONE, (), {},
+             {"work": {"autoCompactEnabled": True}, "home": {"autoCompactEnabled": False}},
+             367000, "auto-compact-default"),
+            ("DISABLE_COMPACT=0", ONE, (), {"DISABLE_COMPACT": "0"}, {},
+             367000, "auto-compact-default"),
+            ("an override of a window below a 200K model's", SMALL, (),
+             {PCT_VAR: "50", AUTO_VAR: "150000"}, {}, 75000, "env"),
+            ("a malformed boundary row", ONE + [{"type": "system", "compactMetadata": 7},
+             {"type": "system", "compactMetadata": {"trigger": "auto", "preTokens": "x"}},
+             {"type": "system", "compactMetadata": {"trigger": "auto", "preTokens": True}}], (), {},
+             {}, 367000, "auto-compact-default"),
+            ("the variable", ONE, (), {AUTO_VAR: "200000"}, {}, 167000, "env"),
+            ("the variable with a suffix", ONE, (), {AUTO_VAR: "200k"}, {}, 167000, "env"),
+            ("the variable at 1M", ONE, (), {AUTO_VAR: "1M"}, {}, 967000, "env"),
+            ("the variable above the window", SMALL, (), {AUTO_VAR: "500000"}, {}, 167000, "env"),
+            ("the variable below 100000 counts as 100000", ONE, (), {AUTO_VAR: "50000"}, {},
+             67000, "env-minimum"),
+            ("a variable that is no size", ONE, (), {AUTO_VAR: "lots"}, {},
+             367000, "auto-compact-default"),
+            ("a variable that is no size, over a setting", ONE, (), {AUTO_VAR: "-5"},
+             {"home": {"autoCompactWindow": 300000}}, 267000, "settings"),
+            ("the setting", ONE, (), {}, {"home": {"autoCompactWindow": 300000}}, 267000, "settings"),
+            ("the variable beats the setting", ONE, (), {AUTO_VAR: "200000"},
+             {"home": {"autoCompactWindow": 300000}}, 167000, "env"),
+            ("a setting below 100000 is ignored", ONE, (), {}, {"home": {"autoCompactWindow": 50000}},
+             367000, "auto-compact-default"),
+            ("a setting that is no whole number is ignored", ONE, (), {},
+             {"home": {"autoCompactWindow": "300000"}}, 367000, "auto-compact-default"),
+            ("the project's setting beats the home one", ONE, (), {},
+             {"work": {"autoCompactWindow": 250000}, "home": {"autoCompactWindow": 300000}},
+             217000, "settings"),
+            ("what /autocompact saved for this model beats the key beside it", ONE, (), {},
+             {"home": saved(500000, autoCompactWindow=300000)}, 467000, "settings"),
+            ("what it saved under a dated or [1m] name", ONE, (), {},
+             {"home": saved(500000, MINE + "[1m]")}, 467000, "settings"),
+            ("what it saved for another model", ONE, (), {}, {"home": saved(500000, "claude-opus-5")},
+             367000, "auto-compact-default"),
+            ("`auto` saved for this model", ONE, (), {},
+             {"home": saved("auto", autoCompactWindow=300000)}, 367000, "auto-compact-default"),
+            ("the override on a 1M model with no window set", ONE, (), {PCT_VAR: "80"}, {},
+             800000, "auto-compact-default"),
+            ("the override of a window set", ONE, (), {PCT_VAR: "80", AUTO_VAR: "400000"}, {},
+             320000, "env"),
+            ("an override above the default point", ONE, (), {PCT_VAR: "99", AUTO_VAR: "400000"}, {},
+             367000, "env"),
+            ("an override on a 200K model with no window set", SMALL, (), {PCT_VAR: "50"}, {},
+             167000, "auto-compact-default"),
+            ("an override out of range", ONE, (), {PCT_VAR: "0"}, {}, 367000, "auto-compact-default"),
+            ("an override that is no number", ONE, (), {PCT_VAR: "nan"}, {},
+             367000, "auto-compact-default"),
+            ("automatic compaction off by variable", ONE + compacted(368749) + after, (),
+             {"DISABLE_AUTO_COMPACT": "1"}, {}, 1000000, "window"),
+            ("all compaction off by variable", ONE, (), {"DISABLE_COMPACT": "1"}, {},
+             1000000, "window"),
+            ("automatic compaction off by setting", ONE, (), {},
+             {"home": {"autoCompactEnabled": False}}, 1000000, "window"),
+            ("a window under 100000", ONE, ("--window", "60000"), {}, {}, 60000, "window"))):
+        root = pathlib.Path(tmp) / f"cc{i}"
+        for name in ("home", "work"):
+            (root / name / ".claude").mkdir(parents=True)
+            if name in files:
+                (root / name / ".claude" / "settings.json").write_text(json.dumps(files[name]))
+        rc, out, err = run(["--format", "json", "--transcript",
+                            str(rows_transcript(tmp, f"cc{i}.jsonl", rows)), *args],
+                           root / "home", root / "work", **extra_env)
+        try:
+            j = json.loads(out)
+        except ValueError:
+            j = {}
+        check(rc == 0 and (j.get("limit"), j.get("limit_source")) == (limit, source)
+              and j.get("pct") == round((j.get("now") or 0) / limit * 100, 1)
+              and f"limit={limit}" in (j.get("reason") or "").replace("window=", "limit=")
+              and not err,
+              f"{label}: limit={limit} limit_source={source} "
+              f"({j.get('limit')}, {j.get('limit_source')}, {j.get('reason')}{err[-200:]})")
+
+    # What a cloned repo or a broken row can hold: never a crash, never an endless read.
+    hostile = pathlib.Path(tmp) / "hostile"
+    (hostile / ".claude").mkdir(parents=True)
+    (hostile / ".claude" / "settings.json").symlink_to("/dev/zero")
+    deep = pathlib.Path(tmp) / "deep.jsonl"
+    deep.write_text(json.dumps(turn(50000)) + "\n" + "[" * 200000 + "\n"
+                    + json.dumps(turn(1)).replace('"input_tokens": 1', '"input_tokens": 1e999')
+                    + "\n", encoding="utf-8")
+    try:
+        r = subprocess.run([sys.executable, SCRIPT, "--format", "json", "--transcript", str(deep)],
+                           capture_output=True, text=True, timeout=20, cwd=str(hostile),
+                           env=env_for(home),
+                           preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (2 ** 30, 2 ** 30)))
+        check(r.returncode == 0 and json.loads(r.stdout or "{}").get("now") == 50000,
+              f"settings.json linked to /dev/zero, a row nested 200000 deep and a count of 1e999 "
+              f"are skipped (rc={r.returncode}, {r.stderr[-150:]!r})")
+    except subprocess.TimeoutExpired:
+        check(False, "settings.json linked to /dev/zero hangs the script")
 
     print("group 13 — dead weight: --plan / --next-stage disjointness")
     low = [turn(10000), turn(12000, C1), turn(30000)]      # pct 30, stage cost 2%
@@ -538,7 +810,7 @@ try:
     def at_boundary(name, plan, cwd=None, versions="1,2", extra=("--sub-plan-boundary",)):
         transcript = rows_transcript(tmp, name, [turn(10000), turn(12000, C1), turn(20000)])
         env = {} if versions is None else {"PLANNING_HANDOFF_VERSIONS": versions}
-        return run_json(["--transcript", str(transcript), "--window", "100000", *extra,
+        return run_json(["--transcript", str(transcript), "--window", "100000", "--limit", "100000", *extra,
                          "--plan", plan], home, cwd or roots["alder"], **env)
     one = cross_plans(roots["birch"])
     rc, j, _ = at_boundary("x1.jsonl", one)
@@ -576,7 +848,7 @@ try:
     def boundary_reason(name, args, cwd=None, versions="1,2"):
         transcript = rows_transcript(tmp, name, [turn(10000), turn(12000, C1), turn(20000)])
         env = {} if versions is None else {"PLANNING_HANDOFF_VERSIONS": versions}
-        rc, j, _ = run_json(["--transcript", str(transcript), "--window", "100000",
+        rc, j, _ = run_json(["--transcript", str(transcript), "--window", "100000", "--limit", "100000",
                              "--sub-plan-boundary", *args], home, cwd or roots["alder"], **env)
         return j.get("verdict"), j.get("reason") or ""
     one = cross_plans(roots["birch"])
@@ -613,7 +885,7 @@ try:
     shutil.copy(SCRIPT, no_helper / "context-usage.py")
     transcript = rows_transcript(tmp, "x14.jsonl", [turn(10000), turn(12000, C1), turn(20000)])
     r = subprocess.run([sys.executable, str(no_helper / "context-usage.py"), "--format", "json",
-                        "--transcript", str(transcript), "--window", "100000",
+                        "--transcript", str(transcript), "--window", "100000", "--limit", "100000",
                         "--sub-plan-boundary", "--plan", one], capture_output=True, text=True,
                        env=env_for(home, PLANNING_HANDOFF_VERSIONS="1,2"), cwd=str(roots["alder"]))
     j = json.loads(r.stdout or "{}")
@@ -659,7 +931,7 @@ try:
     sidecar()
     rc, j = live_run()
     check(rc == 0 and j.get("verdict") not in (None, "unknown") and j.get("window") == 400000
-          and j.get("pct") == round(21004 / 400000 * 100, 1),
+          and j.get("pct") == round(21004 / 367000 * 100, 1),
           f"unknown model + matching fresh sidecar -> window 400000, a real verdict "
           f"({j.get('verdict')}, {j.get('window')}, {j.get('pct')})")
     check("live session" in (j.get("reason") or "")
@@ -986,6 +1258,11 @@ try:
                    env=env_for(home, PLANNING_SUPERVISOR_ID_CMD=sup_cmd), cwd=str(req_root))
     check(not (both / "__pycache__").exists(),
           "loading the reader writes no bytecode beside the scripts")
+
+    print("group 18 — with nothing set, the limit is Claude Code's default in every case above")
+    check(NO_FLAG["runs"] > 30 and not NO_FLAG["bad"],
+          f"limit and limit_source are the default's, null when unknown, over {NO_FLAG['runs']} runs "
+          f"({NO_FLAG['bad'][:3]})")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

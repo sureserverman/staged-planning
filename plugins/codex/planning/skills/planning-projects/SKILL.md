@@ -3,6 +3,8 @@ name: planning-projects
 description: "Use when asked for a plan or roadmap, to break this down, or how to build a project of any size."
 ---
 
+> **This file is long.** If the output you got was cut ("truncated"), read the file again before you act on it: `sed -n '1,300p'`, then the next 300 lines, to the last line.
+>
 > On Codex, `<planning-plugin>` is this plugin's installed folder: the folder that holds `skills/` and `.codex-plugin/`, which is `../..` from this SKILL.md. In a shell command use its absolute path, quoted.
 
 # Project Planner

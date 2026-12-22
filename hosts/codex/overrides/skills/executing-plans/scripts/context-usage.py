@@ -28,6 +28,26 @@ What it reads from the rollout:
              A row whose input_tokens is 0 is skipped: Codex writes one right after
              every compaction, a placeholder that is never `now` or a baseline.
     window   the last non-zero `info.model_context_window` seen. `--window N` wins.
+    limit    what every percentage is taken of, the tokens at which Codex compacts. The
+             first of these that answers wins, and `limit_source` names it:
+               flag           `--limit N`
+               observed       the last request before the latest compaction in this
+                              rollout, on the same model and window. Only one that came in the
+                              middle of a turn, after two requests or more: `/compact` by
+                              hand is a turn of its own, and a turn that began over the
+                              limit was compacted late.
+               config         `model_auto_compact_token_limit`, a top-level key of
+                              `$CODEX_HOME/config.toml` (needs Python 3.11 for tomllib)
+               model-default  90% of the model's own window. The rollout records the
+                              window less Codex's headroom, so it is scaled back by the
+                              model's `effective_context_window_percent` in
+                              `$CODEX_HOME/models_cache.json`.
+               window         no such model in that file: the window, as recorded.
+             Codex takes the lower of a configured limit, or the model's own in that
+             file, and that 90% (ModelInfo::auto_compact_token_limit, rust-v0.179.0).
+             A limit set by a profile or on the command line is not seen here until a
+             compaction shows it. `model_auto_compact_token_limit_scope` is not read: with
+             it Codex may count fewer tokens, so the handoff here comes early, never late.
     compact  a `compacted` row resets the stage-cost baseline, so no cost spans one.
     boundary an `event_msg` `item_completed` row whose `item.type` is
              `CommandExecution`, whose `status` is `completed`, and whose
@@ -38,7 +58,7 @@ What it reads from the rollout:
 Codex calls the rollout format "not a stable interface". A row shape this fork does
 not recognise is skipped, and a rollout with no `token_count` row is verdict `unknown`.
 
-Verdicts: `handoff` when pct > 50, else `continue`; `unknown` for anything the
+Verdicts: `handoff` above the numbers in verdict(), else `continue`; `unknown` for anything the
 script cannot prove. An owner's rollover request — the supervisor's request file,
 naming the id the supervisor's identity command gives this session, read only by handoff-envelope.py's
 reader (no second parser) — is `handoff` whatever else holds (rule requested); the
@@ -60,7 +80,15 @@ import re
 import subprocess
 import sys
 
-HANDOFF_PCT = 50.0
+# The two numbers of the context rule, each a percent of `limit`: hand off when the context
+# alone is above HANDOFF_PCT, or when it plus the last stage's cost is above FIT_PCT.
+# Codex's, measured over 9 plan runs (2026-12-12 to 2026-12-21): a stage costs 160K to 200K,
+# 36% to 44% of the 450K a 500K model compacts at, and one run that no rule stopped reached
+# 447,351 (94.2% of the recorded window) and was compacted in the middle of a gate.
+HANDOFF_PCT = 80.0
+FIT_PCT = 90.0
+# A session's first stage has no cost to project, so it runs on up to this much of `limit`.
+FIRST_STAGE_CEILING_PCT = 80.0
 # Floor under the dead-weight and sub-plan-boundary rules: below it a fresh session buys
 # too little to be worth the handoff.
 FLOOR_PCT = 25.0
@@ -198,7 +226,7 @@ def _rows(path):
         for line in fh:
             try:
                 row = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             if isinstance(row, dict):
                 yield row
@@ -260,15 +288,16 @@ def measure(path):
     """Read the rollout. Returns a dict, or None when the file cannot be read.
 
     Keys: now (int or None), window (int or None), model (str or None), rows (int),
-    stage_costs (list), compactions (int).
+    stage_costs (list), compactions (int), observed ((tokens, window, model) or None: the
+    last request before the latest compaction that came in the middle of a turn).
 
     A stage's cost is the context at its `Stage N green` command minus the baseline:
     the previous green command, or the first `token_count` row of the session. A
     `compacted` row resets the baseline to the first `token_count` row after it, so
     no delta ever spans a compaction.
     """
-    now = window = model = None
-    rows = compactions = 0
+    now = window = model = observed = None
+    rows = compactions = in_turn = 0
     baseline = None
     after_compaction = False
     stage_costs = []
@@ -278,12 +307,18 @@ def measure(path):
             payload = row.get("payload")
             if kind == "compacted":
                 compactions += 1
+                if in_turn > 1:
+                    observed = now, window, model
+                in_turn = 0
                 baseline, after_compaction = None, True
                 continue
             if not isinstance(payload, dict):
                 continue
             if kind == "turn_context" and isinstance(payload.get("model"), str):
                 model = payload["model"]
+                continue
+            if kind == "event_msg" and payload.get("type") == "task_started":
+                in_turn = 0
                 continue
             if kind == "event_msg" and payload.get("type") == "token_count":
                 info = payload.get("info")
@@ -293,13 +328,13 @@ def measure(path):
                     ctx = int(info["last_token_usage"].get("input_tokens") or 0)
                     win = info.get("model_context_window")
                     win = int(win) if win is not None else None
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     continue
                 # A zero-usage token_count follows every compaction: a placeholder,
                 # never a baseline and never `now`.
                 if ctx <= 0:
                     continue
-                now, rows = ctx, rows + 1
+                now, rows, in_turn = ctx, rows + 1, in_turn + 1
                 if win:
                     window = win
                 if baseline is None:
@@ -313,7 +348,7 @@ def measure(path):
     except OSError:
         return None
     return {"now": now, "window": window, "model": model, "rows": rows,
-            "stage_costs": stage_costs, "compactions": compactions}
+            "stage_costs": stage_costs, "compactions": compactions, "observed": observed}
 
 
 # The hooks' run reader, at <plugin root>/hooks/ (the core loads it the same way).
@@ -445,10 +480,11 @@ def verdict(result):
       requested          owner's rollover request for this session -> handoff, always
       other repository   next sub-plan runs elsewhere and a v2 reader is advertised -> handoff
       sub-plan boundary  handoff unless pct < 25
-      first stage        no stage committed green this session -> continue, always
-      context            pct > 50, or pct + last_stage_cost_pct > 50 -> handoff
+      first stage        no stage committed green this session -> continue up to
+                         FIRST_STAGE_CEILING_PCT, handoff above it
+      context            pct > HANDOFF_PCT, or pct + last_stage_cost_pct > FIT_PCT -> handoff
       dead weight        next stage disjoint from this session's stages and pct > 25 -> handoff
-    Anything unproven is `unknown`, which never stops a run.
+    Every percentage is of `limit`. Anything unproven is `unknown`, which never stops a run.
     """
     if result.get("_requested"):
         return "handoff", "rule requested: owner asked for a rollover"
@@ -458,26 +494,33 @@ def verdict(result):
     if result.get("_unknown"):
         return "unknown", result["_unknown"]
     pct, proj = result["pct"], result["projected_pct"]
-    nums = (f"now={result['now']} of window={result['window']} "
-            f"({result['window_source']}) is {pct}%")
+    if result["limit_source"] == "window":
+        nums = (f"now={result['now']} of window={result['window']} "
+                f"({result['window_source']}) is {pct}%")
+    else:
+        nums = (f"now={result['now']} of limit={result['limit']} "
+                f"({result['limit_source']}) is {pct}%")
     if result.get("_sub_plan_boundary"):
         if pct < FLOOR_PCT:
             return "continue", f"rule sub-plan boundary: {nums} < {FLOOR_PCT:g}% floor"
         return "handoff", f"rule sub-plan boundary: {nums} >= {FLOOR_PCT:g}% floor"
     if result["last_stage_cost"] is None:
-        return "continue", (f"rule first stage: no Stage N green commit in this session, "
-                            f"so the first stage of a session always runs; {nums}")
+        if pct > FIRST_STAGE_CEILING_PCT:
+            return "handoff", (f"rule first stage ceiling: no Stage N green commit in this "
+                               f"session, but {nums} > {FIRST_STAGE_CEILING_PCT:g}%")
+        return "continue", (f"rule first stage: no Stage N green commit in this session, so its "
+                            f"first stage runs up to {FIRST_STAGE_CEILING_PCT:g}%; {nums}")
     if pct > HANDOFF_PCT:
         return "handoff", f"rule context: {nums} > {HANDOFF_PCT:g}%"
-    if proj > HANDOFF_PCT:
+    if proj > FIT_PCT:
         return "handoff", (f"rule context: {nums} + last_stage_cost={result['last_stage_cost']} "
-                           f"projects {proj}% > {HANDOFF_PCT:g}%")
+                           f"projects {proj}% > {FIT_PCT:g}%")
     dj = result.get("disjoint")
     if dj is True and pct > FLOOR_PCT:
         return "handoff", (f"rule dead weight: {result['_disjoint_why']}, and {nums} "
                            f"> {FLOOR_PCT:g}% floor")
     tail = f"; disjoint={dj} ({result['_disjoint_why']})" if dj is not None else ""
-    return "continue", (f"rule context: {nums}, projected {proj}% <= {HANDOFF_PCT:g}%{tail}")
+    return "continue", (f"rule context: {nums}, projected {proj}% <= {FIT_PCT:g}%{tail}")
 
 
 def state_plan(cwd):
@@ -525,7 +568,8 @@ def other_root(args, env, cwd):
 
 
 def build(args, env, cwd, home):
-    res = {"now": None, "window": None, "window_source": None, "pct": None,
+    res = {"now": None, "window": None, "window_source": None,
+           "limit": None, "limit_source": None, "pct": None,
            "stage_costs": [], "last_stage_cost": None, "projected_pct": None,
            "model": None, "transcript": None, "compactions": None, "disjoint": None,
            "_sub_plan_boundary": args.sub_plan_boundary,
@@ -553,14 +597,16 @@ def build(args, env, cwd, home):
     else:
         window, source = m["window"], "rollout model_context_window"
     res["window_source"] = source
-    if window is None:
+    limit, res["limit_source"] = resolve_limit(args.limit, window, m["observed"], m["model"],
+                                               codex_home(env, home))
+    if limit is None:
         res["_unknown"] = (f"rollout {path} records no model_context_window and no --window "
-                           f"was given; now={m['now']}")
+                           f"or --limit was given; now={m['now']}")
         return res
-    res["window"] = window
-    res["pct"] = round(m["now"] / window * 100, 1)
+    res["window"], res["limit"] = window, limit
+    res["pct"] = round(m["now"] / limit * 100, 1)
     if res["last_stage_cost"] is not None:
-        res["projected_pct"] = round(res["pct"] + res["last_stage_cost"] / window * 100, 1)
+        res["projected_pct"] = round(res["pct"] + res["last_stage_cost"] / limit * 100, 1)
     plan = args.plan or state_plan(cwd)
     if plan:
         done = [c["stage"] for c in m["stage_costs"]]
@@ -570,6 +616,50 @@ def build(args, env, cwd, home):
         else:
             res["disjoint"], res["_disjoint_why"] = disjointness(plan, nxt, done)
     return res
+
+
+def count_of(v):
+    """`v` when it is a positive whole number, else None."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
+
+
+def configured_limit(home):
+    """`model_auto_compact_token_limit` in Codex's config.toml, or None."""
+    try:
+        import tomllib
+        with open(os.path.join(home, "config.toml"), "rb") as fh:
+            return count_of(tomllib.load(fh).get("model_auto_compact_token_limit"))
+    except (ImportError, OSError, ValueError, RecursionError):
+        return None
+
+
+def model_entry(home, model):
+    """The model's entry in Codex's own list, models_cache.json, or None."""
+    try:
+        with open(os.path.join(home, "models_cache.json"), encoding="utf-8") as fh:
+            models = json.load(fh)["models"]
+        return next((m for m in models if isinstance(m, dict) and m.get("slug") == model
+                     and count_of(m.get("context_window") or m.get("max_context_window"))), None)
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return None
+
+
+def resolve_limit(limit_arg, window, observed=None, model=None, home=""):
+    """Return (limit, limit_source): the tokens at which Codex compacts, which every
+    percentage is taken of. The order and its sources are the docstring's `limit`."""
+    if limit_arg:
+        return limit_arg, "flag"
+    if observed and observed[0] and observed[1:] == (window, model):
+        return observed[0], "observed"
+    config, entry, cap = configured_limit(home), model_entry(home, model), None
+    if window:                                  # 95 is Codex's own default for the headroom
+        share = count_of((entry or {}).get("effective_context_window_percent")) or 95
+        cap = window * 100 // share * 9 // 10
+    if config:
+        return min(config, cap or config), "config"
+    if entry and cap:
+        return min(cap, count_of(entry.get("auto_compact_token_limit")) or cap), "model-default"
+    return (window, "window") if window else (None, None)
 
 
 def positive_int(text):
@@ -614,6 +704,9 @@ def main(argv=None):
                        example='python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py --plan <plan>')
     ap.add_argument("--transcript", help="rollout JSONL path (overrides the thread id)")
     ap.add_argument("--window", type=positive_int, help="context window in tokens (wins)")
+    ap.add_argument("--limit", type=positive_int,
+                    help="tokens at which this host compacts, which the percentages are "
+                         "taken of (wins; default: seen, configured or the model's)")
     ap.add_argument("--format", choices=("text", "json"), default="text")
     ap.add_argument("--plan", help="plan file, to judge the next stage's disjointness "
                     "(default: the plan the run state names)")
@@ -636,7 +729,8 @@ def main(argv=None):
         print(json.dumps(res))
     else:
         print(f"context-usage: verdict={res['verdict']} now={fmt(res['now'])} "
-              f"window={fmt(res['window'])} pct={fmt(res['pct'])} "
+              f"window={fmt(res['window'])} limit={fmt(res['limit'])} "
+              f"limit_source={fmt(res['limit_source'])} pct={fmt(res['pct'])} "
               f"projected_pct={fmt(res['projected_pct'])} disjoint={fmt(res['disjoint'])} "
               f"reason: {res['reason']}")
     return 0

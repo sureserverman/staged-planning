@@ -265,7 +265,7 @@ def finished_run_cases(Case):
     return FinishedRun
 
 
-NO_DOCUMENT = ('show',)
+NO_DOCUMENT = ('show', 'release')
 TAKES_DOCUMENT = ('init', 'transition', 'begin-round', 'record-verification', 'complete-round',
                   'authorize', 'set-blocker', 'strategy-review', 'migrate', 'finish', 'recover',
                   'resolve-recovery')
@@ -331,12 +331,13 @@ def stdin_cases(Case):
         def test_no_document_operation_returns_on_a_silent_pipe(self):
             for operation in NO_DOCUMENT:
                 with self.subTest(operation=operation):
-                    self.assertEqual(self.silent(operation), (0, {'status': 'no_active_plan'}))
-            self.init()
-            for operation in NO_DOCUMENT:
-                with self.subTest(operation=operation):
                     code, value = self.silent(operation)
-                    self.assertEqual((code, value['status'], value['state']['revision']), (0, 'ok', 1))
+                    self.assertEqual((code, value['status']), (0, 'no_active_plan'))
+            self.init()
+            code, value = self.silent('show')
+            self.assertEqual((code, value['status'], value['state']['revision']), (0, 'ok', 1))
+            code, value = self.silent('release')    # a run at work: refused, and it returns
+            self.assertEqual((code, value['status']), (4, 'conflict'))
 
         def test_document_operation_reads_what_it_is_sent(self):
             # Unparseable input is refused before any operation runs, so only a read reports it.
@@ -461,7 +462,7 @@ def help_cases(Case):
             p = subprocess.run([sys.executable, str(SCRIPT), op, '--repo', str(self.repo),
                                 '--expected-revision', str(self.rev if expected is None else expected),
                                 '--operation-id', 'ex-'+str(self.seq)],
-                               input=json.dumps(self.example(op)), capture_output=True,
+                               input=re.sub(r'<([^<>]*)>', r'\1', json.dumps(self.example(op))), capture_output=True,
                                text=True, timeout=10)
             self.assertNotIn('Traceback', p.stderr)
             value = json.loads(p.stdout)
@@ -473,7 +474,7 @@ def help_cases(Case):
             """each operation's --help names its required fields and one complete call"""
             sys.path.insert(0, str(SCRIPT.parent))
             from plan_state import PAYLOAD_FIELDS
-            self.assertEqual(set(PAYLOAD_FIELDS), set(DOCUMENT_OPS) | {'show'})
+            self.assertEqual(set(PAYLOAD_FIELDS), set(DOCUMENT_OPS) | set(NO_DOCUMENT))
             listing = self.help('--help')
             for op in DOCUMENT_OPS:
                 with self.subTest(op=op):
@@ -500,7 +501,7 @@ def help_cases(Case):
             self.assertEqual(self.run_example('init', 0)['status'], 'ok')
             self.assertEqual(self.run_example('transition')['status'], 'ok')
             self.call('transition', {'phase': 'gate', 'gate': {'id': 'stage-1',
-                      'repair_revision': '<commit>', 'checks': ['<check>']}})
+                      'repair_revision': 'commit', 'checks': ['check']}})
             self.assertEqual(self.run_example('authorize')['status'], 'ok')
             for op in ('begin-round', 'record-verification', 'complete-round', 'strategy-review'):
                 with self.subTest(op=op):

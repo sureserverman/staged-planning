@@ -12,7 +12,8 @@ and `finish` with their stdin payloads — and each is parsed back through the s
 that ships beside that trunk, so a call the script would refuse cannot be shown. Each
 trunk also tells the run to `check` an owner decision it writes mid-run, because the
 audited refusals (an `applies to:` word the reader cannot place) came from entries
-written during a run that nothing checked until the answer was needed.
+written during a run that nothing checked until the answer was needed. A build that ships
+scripts/host-check.py shows that call in its Preflight, parsed the same way.
 
 `<N>`, the last receipt's revision, is the one placeholder the parser types; it is
 filled with 1 before parsing. Every other `<…>` is parsed as written. Parsing includes
@@ -45,6 +46,7 @@ CHECK_RULE = re.compile(
     r"\s+and fix the entry until it exits 0")
 # The standing-rule call: § Stop conditions shows it literally, `<kind>` typed by the run.
 RULE_CALL = re.compile(re.escape(PREFIX) + r"owner-decision\.py match --plan <plan> --rule <kind>")
+HOST_CHECK = re.compile(r"python3 <planning-plugin>/scripts/host-check\.py[^`\n]*")
 KINDS_RE = re.compile(r"(?m)^KINDS = \(([^)]*)\)")
 
 passed = failed = 0
@@ -98,6 +100,7 @@ def run_state_calls(build, seen):
                     "<N>": str(revision)}
             words = [fill.get(w, w) for w in words]
             stdin = stdin.replace("<plan>", str(plan))
+            stdin = re.sub(r"<([^<>]*)>", r"\1", stdin)     # an unfilled field is refused
             r = subprocess.run([sys.executable, str(script), *words], input=stdin,
                                capture_output=True, text=True, timeout=60)
             try:
@@ -193,6 +196,20 @@ def main():
                 bad(f"{label}: owner-decision.py refuses the trunk's --rule call", "\n".join(refused))
             else:
                 ok(f"{label}: § Stop conditions shows the --rule call, accepted for each of the four kinds")
+        host_check = build / "scripts/host-check.py"
+        preflight = text.split("## Phase 2 — Preflight", 1)[-1].split("\n### ", 1)[0]
+        if "host-check.py" in preflight and not host_check.is_file():
+            bad(f"{label}: Preflight runs scripts/host-check.py, and the build does not ship it")
+        elif host_check.is_file():
+            shown = HOST_CHECK.search(preflight)
+            words = shown.group(0).split()[2:] if shown else []
+            r = UE.wrapped("parse", host_check, words) if shown else None
+            if not shown:
+                bad(f"{label}: ships scripts/host-check.py, and its Preflight shows no call of it")
+            elif r.returncode != 0 or not r.stdout.startswith("PARSED "):
+                bad(f"{label}: host-check.py refuses the call Preflight shows: {shown.group(0)}", r.stderr)
+            else:
+                ok(f"{label}: Preflight shows a `host-check.py` call its script accepts")
         if CHECK_RULE.search(" ".join(text.split())):
             ok(f"{label}: tells the run to check an owner decision it writes")
         else:

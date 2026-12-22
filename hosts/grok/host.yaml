@@ -201,6 +201,9 @@ features:
   - id: context-usage
     status: equivalent
     note: 'of what the probe read, the window a session occupies reaches only a status-line command row (context_window.context_tokens of .context_window_size); the row the bar installs keeps it for context-usage.py (Task 2.4). A reading counts for 2 minutes and is checked against HEAD: on the shell route the row redraws on a HEAD move and during a turn, so a gate''s reading is recent; on the daemon route (the probe''s interactive session) it redraws only at turn start and end, so at a gate, where HEAD has moved, the verdict is unknown, as in every headless session. usage.json holds billed totals'
+  - id: run-card
+    status: absent
+    note: 'no hook is registered for it yet; the script skills/executing-plans/scripts/run-card.py prints the card on request'
   - id: commands
     status: native
     note: 'a plugin command is listed among the skills (statusline); not invoked by the probe'

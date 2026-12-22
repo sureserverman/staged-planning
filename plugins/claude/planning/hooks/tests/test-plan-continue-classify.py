@@ -619,5 +619,20 @@ ok("other_runs ignores GIT_DIR while it reads, and restores it",
    len(runs) == 1 and os.environ.get("GIT_DIR") == os.path.join(wmain, ".git"), repr(runs))
 del os.environ["GIT_DIR"]
 
+# Catches: a finished run whose plan is a FIFO hanging every reader that asks if it is over.
+fifo = os.path.join(tempfile.mkdtemp(prefix="classify-fifo-"), "p-plan.md")
+os.mkfifo(fifo)
+code = ("import importlib.util, sys; sys.dont_write_bytecode = True; "
+        "s = importlib.util.spec_from_file_location('m', sys.argv[1]); m = importlib.util.module_from_spec(s); "
+        "s.loader.exec_module(m); "
+        "print(m.finished({'schema_version': 2, 'disposition': 'complete', 'plan': sys.argv[2]}, '/'))")
+try:
+    got = subprocess.run([sys.executable, "-c", code, MODULE, fifo], capture_output=True, text=True, timeout=10).stdout
+except subprocess.TimeoutExpired:
+    got = "hung"
+ok("finished() on a plan that is a FIFO: not shown finished, no hang", got == "False\n", repr(got))
+os.unlink(fifo)
+os.rmdir(os.path.dirname(fifo))
+
 print("\n%d passed, %d failed" % (passed, failed))
 sys.exit(0 if failed == 0 else 1)

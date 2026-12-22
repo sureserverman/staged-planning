@@ -3,8 +3,8 @@
  *
  * The check has one copy: ../hooks/commit-check.sh and commit_check.py beside it, shipped
  * from core unchanged. This adapter registers `execute.after` for the `shell` tool, pipes
- * {"hook_event_name","tool_input":{"command":…},"cwd":…} to the script once the command has
- * run, and adds what the script says to the result the model reads: a text part of a
+ * {"hook_event_name","tool_input":{"command":…},"cwd":…,"session_id":…} to the script once
+ * the command has run (a child agent has a session of its own), and adds what the script says to the result the model reads: a text part of a
  * completed call's content, or the end of a failed call's message. `cwd` is the call's
  * `workdir` resolved against the plugin's location when it names one, else the location's
  * directory.
@@ -26,10 +26,11 @@ export async function commitNote(
   cwd: string,
   hooksDir: string = DEFAULT_HOOKS,
   timeoutMs = 30000,
+  session = "",
 ): Promise<string> {
   try {
     const r = await runScript(resolve(hooksDir, "commit-check.sh"),
-      JSON.stringify({ hook_event_name: "PostToolUse", tool_input: { command }, cwd }),
+      JSON.stringify({ hook_event_name: "PostToolUse", tool_input: { command }, cwd, session_id: session }),
       process.env, timeoutMs);
     const out = r.stdout.trim();
     if (r.status !== 0 || !out) return "";
@@ -64,7 +65,8 @@ export function createCommitCheck(opts: Options = {}) {
         if (event?.tool !== "shell" || typeof event.input?.command !== "string") return;
         const workdir = event.input.workdir;
         const cwd = typeof workdir === "string" && workdir ? resolve(base, workdir) : base;
-        const note = await commitNote(event.input.command, cwd, hooksDir, timeoutMs);
+        const note = await commitNote(event.input.command, cwd, hooksDir, timeoutMs,
+          typeof event.sessionID === "string" ? event.sessionID : "");
         if (note) addNote(event, note);
       } catch {
         // adds nothing

@@ -9,9 +9,9 @@ sys.dont_write_bytecode=True
 from plan_state import EXITS, MAX_BYTES, PAYLOAD_FIELDS, admissible, guarded, result
 
 # Reading stdin blocks until it closes, so a caller's open socket would hang these.
-NO_DOCUMENT=('show',)
+NO_DOCUMENT=('show','release')
 OPERATIONS=('init','show','transition','begin-round','record-verification','complete-round',
-    'authorize','set-blocker','strategy-review','migrate','finish','recover','resolve-recovery')
+    'authorize','set-blocker','strategy-review','migrate','finish','recover','resolve-recovery','release')
 
 
 # What a caller sends, per operation: one complete payload each, built from the fields

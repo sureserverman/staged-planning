@@ -240,6 +240,103 @@ if [ "$(rc_of)" = 0 ] && [ ! -s "$T/out" ] && [ "$(lines "$T/ds-run")" = 3 ] && 
     ok "with two runs elsewhere, the dispatch goes in neither log"
 else bad "two runs elsewhere must log to neither" "one=$(lines "$T/ds-run") two=$(lines "$T/ds-two")"; fi
 
+# CLAUDE_PROJECT_DIR stays where the session started; the payload's `cwd` follows the session.
+at() {  # $1 = the session's folder; a dispatch payload on stdin, the same with that cwd out
+    python3 -c 'import json,sys; p=json.load(sys.stdin); p["cwd"]=sys.argv[1]; print(json.dumps(p))' "$1"
+}
+state_in() { mkdir -p "$1/.claude"; printf '{"plan": "%s", "phase": "task", "stage": 1, "task": "1.1"}\n' "$T/plan.md" > "$1/.claude/plan-progress.json"; }
+# Catches: a run in another repo's worktree logged under the session's start folder, or nowhere.
+printf '# Plan\n' > "$T/plan.md"
+wt_pair ca; A="$WMAIN"; git -C "$A" worktree remove --force "$WLINK"
+wt_pair cb; B="$WLINK"; state_in "$B"; mkdir -p "$B/src/deep"
+dispatch_payload planning:code-reviewer | at "$B" | hook "$A"
+if [ "$(rc_of)" = 0 ] && [ ! -s "$T/out" ] && [ "$(lines "$B")" = 1 ] && [ ! -e "$A/.claude/dispatch-log.jsonl" ] \
+   && [ "$(field "$B" 1 subagent_type)" = planning:code-reviewer ]; then
+    ok "a dispatch goes to the run in the payload's cwd, not to CLAUDE_PROJECT_DIR"
+else bad "a dispatch must go to the run in the payload's cwd" "B=$(lines "$B") A=$(lines "$A") $(cat "$T/err")"; fi
+dispatch_payload general-purpose | at "$B/src/deep" | hook "$A"
+[ "$(lines "$B")" = 2 ] && ok "a cwd below the run's folder finds it" || bad "a cwd below the run's folder must find it" "B=$(lines "$B")"
+# Catches: the start folder's own run taking a line that belongs to the run in cwd.
+state_in "$A"
+dispatch_payload general-purpose | at "$B" | hook "$A"
+[ "$(lines "$B")" = 3 ] && [ "$(lines "$A")" = 0 ] && ok "with a run in both, the one in cwd takes the line" \
+    || bad "with a run in both, the one in cwd takes the line" "B=$(lines "$B") A=$(lines "$A")"
+# Catches: a cwd with no run (or no folder) losing the line of the start folder's run.
+wt_pair cc
+n=0
+for c in "$WMAIN" "$T/gone" ""; do
+    n=$((n+1)); dispatch_payload general-purpose | at "$c" | hook "$A"
+    [ "$(lines "$A")" = "$n" ] && [ ! -e "$WMAIN/.claude/dispatch-log.jsonl" ] && ok "cwd '${c##*/}' holds no run: the line goes under CLAUDE_PROJECT_DIR" \
+        || bad "cwd '${c##*/}' holds no run: the line goes under CLAUDE_PROJECT_DIR" "A=$(lines "$A")"
+done
+# Catches: a finished run in cwd taking the line, or stopping it on its way to the start folder's.
+F="$T/cb-fin"; git init -q -b main --template= "$F"; git -C "$F" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+printf '{"plan": "%s", "scope": "fixture", "source": "owner: run the fixture"}' "$T/plan.md" \
+    | python3 "$PS" init --repo "$F" --expected-revision 0 --operation-id op-1 >/dev/null \
+    && printf '{"evidence": "fixture finished"}' \
+    | python3 "$PS" finish --repo "$F" --expected-revision 1 --operation-id op-2 >/dev/null || bad "fixture: init/finish failed"
+dispatch_payload general-purpose | at "$F" | hook "$A"
+[ "$(lines "$A")" = 4 ] && [ ! -e "$F/.claude/dispatch-log.jsonl" ] && ok "a finished run in cwd takes no line: it goes under CLAUDE_PROJECT_DIR" \
+    || bad "a finished run in cwd takes no line: it goes under CLAUDE_PROJECT_DIR" "A=$(lines "$A") F=$(lines "$F")"
+# Catches: a state in cwd that cannot be read losing the line of the readable run: a
+# detached worktree reads that way for good.
+wt_pair cu
+printf '{"plan": "%s", "scope": "fixture", "source": "owner: run the fixture"}' "$T/plan.md" \
+    | python3 "$PS" init --repo "$WMAIN" --expected-revision 0 --operation-id op-1 >/dev/null || bad "fixture: init failed"
+printf 'not json\n' > "$WMAIN/.claude/plan-progress.json"
+dispatch_payload general-purpose | at "$WMAIN" | hook "$A"
+[ "$(lines "$A")" = 5 ] && [ ! -e "$WMAIN/.claude/dispatch-log.jsonl" ] && ok "an unreadable state in cwd: the line goes under CLAUDE_PROJECT_DIR" \
+    || bad "an unreadable state in cwd: the line goes under CLAUDE_PROJECT_DIR" "A=$(lines "$A") M=$(lines "$WMAIN")"
+# Catches: a state that names no plan (a stray or committed file) taking the line.
+wt_pair cp; printf '{}\n' > "$WMAIN/.claude/plan-progress.json"
+dispatch_payload general-purpose | at "$WMAIN" | hook "$A"
+[ "$(lines "$A")" = 6 ] && [ ! -e "$WMAIN/.claude/dispatch-log.jsonl" ] && ok "a state in cwd that names no plan takes no line" \
+    || bad "a state in cwd that names no plan takes no line" "A=$(lines "$A") M=$(lines "$WMAIN")"
+# Catches: a run left behind in cwd taking the line of the run that is moving.
+aged() {  # $1 = worktree, $2 = hours since its state last moved
+    python3 -c 'import datetime,json,sys; p=sys.argv[1]+"/.claude/plan-progress.json"; s=json.load(open(p)); s["updated"]=(datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(hours=float(sys.argv[2]))).isoformat(); json.dump(s,open(p,"w"))' "$1" "$2"
+}
+wt_pair cs; state_in "$WMAIN"; state_in "$WLINK"
+aged "$WMAIN" 0; aged "$WLINK" 30
+dispatch_payload general-purpose | at "$WLINK" | hook "$WMAIN"
+[ "$(lines "$WMAIN")" = 1 ] && [ "$(lines "$WLINK")" = 0 ] && ok "a run in cwd that has not moved for 12 hours gives way to one that has" \
+    || bad "a run in cwd that has not moved for 12 hours gives way to one that has" "main=$(lines "$WMAIN") cwd=$(lines "$WLINK")"
+aged "$WMAIN" 30
+dispatch_payload general-purpose | at "$WLINK" | hook "$WMAIN"
+[ "$(lines "$WLINK")" = 1 ] && ok "with both as old, the one in cwd takes the line" || bad "with both as old, the one in cwd takes the line" "cwd=$(lines "$WLINK")"
+aged "$WLINK" 0; : > "$T/target2.jsonl"; rm "$WLINK/.claude/dispatch-log.jsonl"; ln -s "$T/target2.jsonl" "$WLINK/.claude/dispatch-log.jsonl"
+# Catches: a symlinked log reached through cwd written through.
+dispatch_payload general-purpose | at "$WLINK" | hook "$T/noplan"
+[ "$(rc_of)" = 0 ] && [ ! -s "$T/target2.jsonl" ] && ok "a symlinked log in cwd is not written through" \
+    || bad "a symlinked log in cwd is not written through" "$(cat "$T/target2.jsonl")"
+# Catches: a stop that leaves its start alone in another log, where the agent then reads as still
+# running for good. The session moved between the two; the agent's transcript opens where it began.
+wt_pair cm; state_in "$WLINK"; state_in "$WMAIN"; aged "$WLINK" 0; aged "$WMAIN" 0
+printf '{"type": "user", "agentId": "a-7", "cwd": "%s"}\n' "$WLINK" > "$T/agent-a-7.jsonl"
+stopped() { agent_payload SubagentStop "$1" general-purpose | python3 -c 'import json,sys; p=json.load(sys.stdin); p["agent_transcript_path"]=sys.argv[1]; print(json.dumps(p))' "$T/agent-$1.jsonl"; }
+agent_payload SubagentStart a-7 general-purpose | at "$WLINK" | hook "$WMAIN"
+stopped a-7 | at "$WMAIN" | hook "$WMAIN"
+[ "$(lines "$WLINK")" = 2 ] && [ "$(lines "$WMAIN")" = 0 ] && ok "a stop goes to the log that holds its start, though the session moved" \
+    || bad "a stop goes to the log that holds its start, though the session moved" "start=$(lines "$WLINK") other=$(lines "$WMAIN")"
+agent_payload SubagentStart a-6 general-purpose | at "$WLINK" | hook "$WMAIN"
+agent_payload SubagentStop a-6 general-purpose | at "$WMAIN" | hook "$WMAIN"
+[ "$(lines "$WLINK")" = 4 ] && [ "$(lines "$WMAIN")" = 0 ] && ok "so does a stop that does not say where its transcript is" \
+    || bad "so does a stop that does not say where its transcript is" "start=$(lines "$WLINK") other=$(lines "$WMAIN")"
+wt_pair cn   # a repo with no run and one worktree, so the cheap look alone decides
+git -C "$WMAIN" worktree remove --force "$WLINK"
+agent_payload SubagentStart a-8 general-purpose | at "$T/cm-linked" | hook "$WMAIN"
+printf '{"type": "user", "agentId": "a-8", "cwd": "%s"}\n' "$T/cm-linked" > "$T/agent-a-8.jsonl"
+stopped a-8 | at "$WMAIN" | hook "$WMAIN"
+[ "$(lines "$T/cm-linked")" = 6 ] && ok "a stop finds its start in another repo after the session went back" \
+    || bad "a stop finds its start in another repo after the session went back" "$(lines "$T/cm-linked")"
+stopped a-7x | at "$WMAIN" | hook "$WMAIN"
+[ "$(rc_of)" = 0 ] && [ ! -s "$T/out" ] && [ "$(lines "$T/cm-linked")" = 6 ] && ok "a stop whose transcript is gone exits 0 and writes nothing where no run is" \
+    || bad "a stop whose transcript is gone exits 0 and writes nothing where no run is" "rc=$(rc_of)"
+# Catches: a start or stop left behind when only the dispatch follows cwd.
+wt_pair ce; state_in "$WLINK"
+for ev in SubagentStart SubagentStop; do agent_payload "$ev" a-9 general-purpose | at "$WLINK" | hook "$T/noplan"; done
+[ "$(lines "$WLINK")" = 2 ] && ok "a start and a stop follow cwd too" || bad "a start and a stop follow cwd too" "$(lines "$WLINK")"
+
 # Catches: no python3 on PATH failing closed.
 E="$T/nopy"; mkrepo "$E" plan; mkdir -p "$T/bin"
 for b in bash cat; do ln -sf "$(command -v $b)" "$T/bin/$b"; done
@@ -275,6 +372,38 @@ for want in PreToolUse SubagentStart SubagentStop; do
         *) bad "hooks.json registers $want to dispatch-log.sh" "$reg" ;;
     esac
 done
+# Catches: the line following the session's folder when the session drives another worktree's run.
+own_run() {  # $1 = worktree  $2 = transcript that gets the receipt
+    printf '{"plan": "%s", "scope": "fixture", "source": "owner: run the fixture"}' "$T/plan.md" \
+        | python3 "$PS" init --repo "$1" --expected-revision 0 --operation-id op-1 \
+        | python3 -c 'import json,sys; print(json.dumps({"type": "user", "toolUseResult": {"stdout": sys.stdin.read()}}))' >> "$2" \
+        || bad "fixture: init in $1 failed"
+}
+by() {  # $1 = transcript; a payload on stdin, the same from the session that wrote it
+    python3 -c 'import json,sys; p=json.load(sys.stdin); p["transcript_path"]=sys.argv[1]; print(json.dumps(p))' "$1"
+}
+for main in live finished; do
+    wt_pair "dr-$main"; own_run "$WMAIN" "$T/$main-main.jsonl"; own_run "$WLINK" "$T/$main-link.jsonl"
+    [ $main = live ] || printf '{"evidence": "fixture finished"}' \
+        | python3 "$PS" finish --repo "$WMAIN" --expected-revision 1 --operation-id op-2 >/dev/null || bad "fixture: finish failed"
+    dispatch_payload general-purpose | at "$WMAIN" | by "$T/$main-link.jsonl" | hook "$WMAIN"
+    agent_payload SubagentStart d-1 general-purpose | at "$WMAIN" | by "$T/$main-link.jsonl" | hook "$WMAIN"
+    agent_payload SubagentStop d-1 general-purpose | at "$WMAIN" | by "$T/$main-link.jsonl" | hook "$WMAIN"
+    [ "$(lines "$WLINK")" = 3 ] && [ "$(lines "$WMAIN")" = 0 ] && ok "a $main run in the session's folder: the lines go to the run the session drives" \
+        || bad "a $main run in the session's folder: the lines go to the run the session drives" "driven=$(lines "$WLINK") folder=$(lines "$WMAIN")"
+done
+wt_pair dq; own_run "$WMAIN" "$T/dq-main.jsonl"; own_run "$WLINK" "$T/dq-link.jsonl"; cp "$T/dq-main.jsonl" "$T/dq-looked.jsonl"
+python3 "$PS" show --repo "$WLINK" | python3 -c 'import json,sys; print(json.dumps({"type": "user", "toolUseResult": {"stdout": sys.stdin.read()}}))' >> "$T/dq-looked.jsonl"
+agent_payload SubagentStart d-2 general-purpose | at "$WMAIN" | by "$T/dq-looked.jsonl" | hook "$WMAIN"
+[ "$(lines "$WMAIN")" = 1 ] && [ "$(lines "$WLINK")" = 0 ] && ok "looking at another run does not move the lines there" \
+    || bad "looking at another run does not move the lines there" "own=$(lines "$WMAIN") other=$(lines "$WLINK")"
+# Catches: an agent that is resumed under its old id, whose stop goes to the log of its first start.
+agent_payload SubagentStop d-2 general-purpose | at "$WMAIN" | by "$T/dq-main.jsonl" | hook "$WMAIN"
+agent_payload SubagentStart d-2 general-purpose | at "$WLINK" | by "$T/dq-link.jsonl" | hook "$WMAIN"
+agent_payload SubagentStop d-2 general-purpose | at "$WMAIN" | hook "$WMAIN"
+[ "$(lines "$WMAIN")" = 2 ] && [ "$(lines "$WLINK")" = 2 ] && ok "the stop of a resumed agent goes to the log where it is running" \
+    || bad "the stop of a resumed agent goes to the log where it is running" "first=$(lines "$WMAIN") second=$(lines "$WLINK")"
+
 [ -x "$HOOK" ] && ok "dispatch-log.sh is executable" || bad "dispatch-log.sh is executable"
 
 echo

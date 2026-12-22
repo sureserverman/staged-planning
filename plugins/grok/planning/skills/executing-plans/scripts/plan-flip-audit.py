@@ -2253,8 +2253,14 @@ def take_snapshot(args):
         "sha256": hashlib.sha256(text.encode()).hexdigest(),
         "text": text,
     }
+    if bp.parent.is_symlink() or bp.parent.parent.is_symlink():
+        die(f"cannot write baseline {bp}: a folder on its path is a link")
     try:
         bp.parent.mkdir(parents=True, exist_ok=True)
+        # The copy holds a plan its owner keeps outside this repository.
+        ignore = bp.parent / ".gitignore"
+        if not os.path.lexists(ignore):
+            ignore.write_text("*\n")
         bp.write_text(json.dumps(doc, indent=1))
     except OSError as e:
         die(f"cannot write baseline {bp}: {e}")
@@ -2361,7 +2367,8 @@ def baseline_findings(root, path, text, base, threshold, others=()):
                     "file": str(path), "line": line, "commit": where,
                     "text": body,
                     "evidence": f"{len(shas)} commit(s) since the baseline, none "
-                                "adding a probe artefact",
+                                "adding a probe artefact (preflight-checks.md "
+                                "§ Keep the output)",
                 })
     if not reviewed:
         for _key, body, line in flips:

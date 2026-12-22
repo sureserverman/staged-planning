@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Measures how OpenCode 2 loads this repo's OpenCode package, in a throwaway HOME. One case:
+# Measures how OpenCode 2 loads and runs this repo's OpenCode package, in a throwaway HOME.
+# The cases:
 #
 #   load  The built package is copied into the throwaway HOME and named by its folder in
 #         the global config's `plugins` array. A private `opencode serve` starts on a free
@@ -12,7 +13,33 @@
 #         throwaway HOME has no copies of the user's to collide with. The log is read 5 s
 #         after the lists are complete, past the plugin's delayed check (3 s).
 #
-# No login and no model: nothing is prompted. The lists are read until they hold every
+#   skill-load  LIVE. One session is asked to load the executing-plans skill, and the
+#         probe reads what the `skill` tool returned from the session store. It holds when the
+#         text is whole and not marked truncated. Prints
+#         `skill-load: <chars returned> of <file bytes>, truncated: <bool>`.
+#
+#   reviewer-shell  LIVE. One session sends code-reviewer over a small commit, and the probe
+#         reads the reviewer's shell calls. It holds when the reviewer read the change with
+#         `git -C <path> diff` or `show`, returned a verdict, had no command refused that the
+#         package's read-only hook calls a read, and ran none that it does not; and the
+#         repository is unchanged. A second session, under the reviewer's list and hooks but told
+#         to try them, runs one read and has two writes and an `export` refused. Other refused
+#         commands are printed and do not fail it. A session that started no reviewer, or whose
+#         reviewer never read the change with `git -C`, shows nothing either way, so another is
+#         asked, at most twice.
+#
+#   compaction-card  LIVE. One session writes the state of a plan run, then reads text files
+#         with `compaction.buffer` at "97%", so that OpenCode soon compacts it by itself. It
+#         holds when the run card follows every compaction and comes before the session's next
+#         answer, context-usage.py takes its limit from a compaction, and the idle hook, off by
+#         OPENCODE_PLAN_CONTINUE=0, continues nothing though the run is in flight. Prints
+#         `compaction: <reason>`, `card: …` and `limit_source=…`, and the idle hook's count.
+#
+# A LIVE case runs opencode-live-probe.py: a short session on one cheap model, with only that
+# model's provider copied from your login into the throwaway HOME and shredded afterwards. It
+# spends that model's tokens, so it runs only when named.
+#
+# `load` takes no login and no model: nothing is prompted. The lists are read until they hold every
 # expected name or the wait runs out, as the plugin registers its parts just after the
 # server starts answering.
 #
@@ -21,35 +48,45 @@
 # Evidence paths show the throwaway HOME as $HOME.
 #
 # Usage:
-#   opencode-probe.sh --case load --evidence <dir> [--package <dir>] [--without-skill <name>]
+#   opencode-probe.sh --case <name> [--case …] --evidence <dir> [--package <dir>]
+#                     [--without-skill <name>] [--model <provider/model>]
 #       --package        the built package to load (default: this repo's packages/opencode)
 #       --without-skill  remove that skill folder from the installed copy only, so the
 #                        probe can be seen to notice a skill OpenCode does not list
-#       Writes version.txt, load.txt and serve-log.txt to <dir>, prints the measured
-#       result as YAML on stdout.
+#       --model          the live cases' model (default: the idle probe's)
+#       `load` writes version.txt, load.txt and serve-log.txt to <dir> and prints the
+#       measured result as YAML on stdout; a live case writes <case>.txt and prints it.
 #
-# Exit: 0 the whole package loaded, 1 something the package ships is not listed, an agent
-# carries a model, or the plugin is not active, 2 usage or harness error.
+# Exit: 0 every case holds; 1 one does not (`load`: something the package ships is not listed,
+# an agent carries a model, or the plugin is not active); 2 usage or harness error.
 set -u
 
 usage() { sed -n '2,/^set -u$/{/^set -u$/d;s/^# \{0,1\}//;p}' "$0"; }
 die() { echo "opencode-probe: $*" >&2; exit 2; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PKG="$HERE/../../packages/opencode" EVIDENCE="" WITHOUT="" CASES=()
+PKG="$HERE/../../packages/opencode" EVIDENCE="" WITHOUT="" MODEL="" CASES=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --case) CASES+=("${2:-}"); shift 2 ;;
     --evidence) EVIDENCE="${2:-}"; shift 2 ;;
     --package) PKG="${2:-}"; shift 2 ;;
     --without-skill) WITHOUT="${2:-}"; shift 2 ;;
+    --model) MODEL="${2:-}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
 done
 [ -n "$EVIDENCE" ] || die "--evidence is required"
 [ ${#CASES[@]} -gt 0 ] || CASES=(load)
-for c in "${CASES[@]}"; do [ "$c" = load ] || die "unknown case: $c (the one case is load)"; done
+LOAD="" LIVE=()
+for c in "${CASES[@]}"; do
+  case "$c" in
+    load) LOAD=1 ;;
+    skill-load|reviewer-shell|compaction-card) LIVE+=(--case "$c") ;;
+    *) die "unknown case: $c (load, skill-load, reviewer-shell, compaction-card)" ;;
+  esac
+done
 command -v python3 >/dev/null 2>&1 || die "python3 is required"
 command -v opencode >/dev/null 2>&1 || die "opencode is not on PATH"
 command -v setsid >/dev/null 2>&1 || die "setsid is required"
@@ -61,6 +98,15 @@ if [ -n "$WITHOUT" ]; then
 fi
 mkdir -p "$EVIDENCE" || die "cannot create $EVIDENCE"
 EVIDENCE="$(cd "$EVIDENCE" && pwd)"
+
+live=0
+if [ ${#LIVE[@]} -gt 0 ]; then
+  [ -z "$WITHOUT" ] || die "--without-skill goes with the load case only"
+  python3 "$HERE/opencode-live-probe.py" "${LIVE[@]}" --package "$PKG" --evidence "$EVIDENCE" \
+    ${MODEL:+--model "$MODEL"}
+  live=$?
+fi
+[ -n "$LOAD" ] || exit "$live"
 
 T="" SERVER=""
 cleanup() {
@@ -195,4 +241,5 @@ PY
 status=$?
 mask < "$T/serve.log" | grep -v 'message="Sent HTTP response"' > "$EVIDENCE/serve-log.txt" || true
 sed -i "s#$T#\$HOME#g" "$EVIDENCE/load.txt" 2>/dev/null || true
-exit $status
+[ "$status" -ge "$live" ] || status=$live
+exit "$status"

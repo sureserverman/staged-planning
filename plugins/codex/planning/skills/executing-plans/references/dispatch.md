@@ -8,8 +8,7 @@ type and stack skill a task gets is `stack-routing.md`'s to say.
 > On Codex, `<planning-plugin>` is this plugin's installed folder: the folder that holds `skills/` and `.codex-plugin/`. In a shell command use its absolute path, quoted.
 
 On Codex a sub-agent is one this session spawns with `spawn_agent` and collects with
-`wait_agent`. Codex never spawns on its own, runs at most 6 at once, and a spawned agent
-cannot spawn another (§ Host notes (Codex)).
+`wait_agent` (§ How an agent is spawned on Codex). Codex never spawns on its own.
 
 ## Preconditions
 
@@ -121,8 +120,8 @@ When none is installed, leave this heading out and say so in the Context block.>
 - Do NOT modify files outside the Files list above
 - Do NOT refactor unrelated code
 - Do NOT introduce new dependencies not already in the project
-- Wait on a background job you start by its own completion — `wait_agent` for an agent
-  you spawned, `wait <pid>`, or a sentinel file it writes last (a Codex shell call keeps no
+- Spawn no agents of your own
+- Wait on a background job you start by its own completion — `wait <pid>`, or a sentinel file it writes last (a Codex shell call keeps no
   jobs for the next call); a `pgrep -f` loop matches its own shell and waits for ever
 - Commit with message: "Stage <N> Task <N.M>: <description>", ending with the
   executor trailer on its own single physical line:
@@ -150,10 +149,32 @@ a standing caution against spawning agents unless the user requested it is condi
 absolute: approving a plan whose execution model names this dispatch point *was* the request.
 
 **Spawn the whole ready batch before waiting on any of it.** For each task in S, call
-`spawn_agent` with the routed role, the task id and its prompt; only then collect them with
-`wait_agent`. Codex runs at most 6 spawned agents at once (`[agents] max_threads`, default
-6): with more than 6 ready, spawn 6 and start the next as each returns. A spawned agent
-cannot spawn another (`max_depth` 1), so this session owns every dispatch round.
+`spawn_agent` with the routed role, the task id, `fork_turns: "none"` and its prompt; only
+then collect them with `wait_agent`. With more ready than free slots, fill the slots and
+start the next as each agent finishes.
+
+### How an agent is spawned on Codex
+
+These hold for every spawn of a run: a task, a review, the evaluator, a researcher.
+
+- **`fork_turns: "none"`, in every `spawn_agent` call.** Left out, the child starts as a copy
+  of this whole conversation. A review by a copy is not independent, and the copy starts at
+  this session's size: one began at 253,700 tokens and compacted at once. The brief is all
+  the child gets, so everything it needs is in it.
+- **No more at once than Codex has slots.** Codex tells this session how many agents can be
+  active at once, this session included ("There are 4 available concurrency slots" leaves
+  3). A finished agent frees its slot by itself. A spawn past the last slot is refused:
+  "agent thread limit reached". That is a reason to wait for one, not a failed dispatch.
+- **A spawned agent spawns none.** It has the tool and shares these slots, so its brief says
+  so. This session owns every dispatch round.
+- **Wait in minutes.** A result arrives as a message; `wait_agent` only says that one came,
+  or that `timeout_ms` ran out. Give it several minutes, and call it again only while an
+  agent you need is still at work: short slices return nothing and cost a turn each.
+- **`list_agents` shows each agent and its status, `interrupt_agent` ends a running one's
+  turn.** Use them at a handoff and at close-out for an agent whose result nobody needs.
+  Codex sends no stop event for an agent ended that way, so
+  `review-ledger-check.py --unstopped` keeps listing it, by id and type: `list_agents` knows
+  names, not ids, so match the two by type, and report the name and the id as interrupted.
 
 Take each task's route, and the stack skill it loads first, from `stack-routing.md` — read
 it before dispatch; don't reinvent the mapping. The table decides *how* a dispatched
@@ -168,8 +189,9 @@ it before dispatch; don't reinvent the mapping. The table decides *how* a dispat
 Neither shape may borrow `Executor: inline (dispatch failed)`: that shape means the
 mechanism was unavailable, and a table-routed inline is the mechanism working as routed.
 
-**When the routed role is not installed** (no `planning-<agent>.toml` under `$CODEX_HOME/agents`, `~/.codex/agents` when `CODEX_HOME` is unset; `python3 <planning-plugin>/scripts/install-agents.py --install` writes the missing ones), it cannot
-be spawned: the task runs inline under `Executor: inline (dispatch failed)`, the commit body
+**When the routed role is not installed** (no `planning-<agent>.toml` under `$CODEX_HOME/agents`, `~/.codex/agents` when `CODEX_HOME` is unset; `python3 <planning-plugin>/scripts/install-agents.py --install` writes the missing
+ones and updates this plugin's own old ones, never one its user edited, so it is safe to run
+at every update), it cannot be spawned: the task runs inline under `Executor: inline (dispatch failed)`, the commit body
 naming the missing role. Only a missing `planning:code-reviewer` stops the run — a mandated
 review cannot run without it (`../SKILL.md` § Stop conditions).
 
@@ -217,7 +239,7 @@ next round, and an empty S goes to the stage gate.
 - **Most stacks route inline.** Codex has no general stack agent, so the routing table sends
   every stack to table-routed inline execution. The table decides it, never the executor,
   and every instance is visible in `git log`.
-- **Progress is a file, not a message.** There is no task-list tool: the plan's `Status:`
-  fields and the execution state are the record. A progress note between phases is
+- **Progress is a file, not a message.** The plan's `Status:` fields and the
+  execution state are the record, with or without a task-list tool. A progress note between phases is
   commentary inside the turn; only a final message ends it, and the Stop hook may continue
   a run in flight (`plan-continue-hook.md`).
