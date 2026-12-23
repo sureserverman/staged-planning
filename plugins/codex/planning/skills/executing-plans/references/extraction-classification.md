@@ -3,7 +3,7 @@
 Classifies every trunk heading for extraction: what stays in the trunk, and what may move
 to a reference file. The `bytes` column is each section's size in the trunk, measured with
 `python3 scripts/trunk-sections.py --all-levels core/skills/executing-plans/SKILL.md`:
-**57982 B** across **31 headings**, plus 664 B of scaffolding (title, preamble, and rules
+**59722 B** across **31 headings**, plus 664 B of scaffolding (title, preamble, and rules
 sitting outside any heading); the two sum to the file size exactly. The `markers` column
 counts the section's rows in the retention-marker table. Both are re-taken from the current
 tree, and a figure here that disagrees with the command is stale.
@@ -62,37 +62,37 @@ enforces set equality against the trunk's real headings.
 `bytes` is the section's size in the trunk and `markers` its retention-marker count, both
 measured as stated at the top of this file.
 
-### unconditional — 15 sections, 23611 B
+### unconditional — 15 sections, 24334 B
 
 | bytes | markers | section | reason |
 |---|---|---|---|
 | 2659 | 3 | Phase 1 — Load and critique | runs on every plan |
-| 2430 | 3 | The plan is the authorization — dispatch without a confirmation turn | dispatch-bound obligation; binds every dispatch decision |
+| 2463 | 3 | The plan is the authorization — dispatch without a confirmation turn | dispatch-bound obligation; binds every dispatch decision |
 | 1876 | 1 | Reference map | the index — without it no reference is reachable |
 | 1326 | 3 | Phase 2 — Preflight | phase header + the check list itself |
-| 4268 | 3 | Stop conditions | must bind every run, whole — never a pointer; it carries the read-the-owner-decisions-first rule, which decides whether each stop asks at all, and the standing-rule call (`--rule <kind>`) the run makes at four kinds of event |
+| 4305 | 3 | Stop conditions | must bind every run, whole — never a pointer; it carries the read-the-owner-decisions-first rule, which decides whether each stop asks at all, and the standing-rule call (`--rule <kind>`) the run makes at four kinds of event |
 | 1165 | 3 | Run to completion — don't stop until you have to | governs every turn of every run |
 | 951 | 2 | What this skill expects | the format contract; every run validates against it |
 | 1329 | 3 | Safety rails | branch/destructive/secrets/shared-infra — every run |
 | 644 | 1 | Checklist | the four-step loop every execution follows |
 | 604 | 2 | When to revisit earlier steps | small, unconditional |
-| 2547 | 4 | Step 3.0 — Test the stage's premise first, in the real environment | every stage start: the stage-order check, Outcomes, and the premise worksheet the green commit needs |
+| 3200 | 5 | Step 3.0 — Test the stage's premise first, in the real environment | every stage start: the stage-order check, Outcomes, and the premise worksheet the green commit needs |
 | 270 | 1 | Step 3.1 — Identify what can run now | every stage start |
 | 228 | 1 | Step 3.4 — Propagate unblock | every green task |
 | 58 | 1 | Phase 3 — Stage execution | phase header |
 | 3256 | 2 | Host notes (Codex) | what Codex does in place of each dispatch, ask, progress and stop mechanism; binds every run on this host |
 
-### rule+elaboration — 14 sections, 36219 B
+### rule+elaboration — 14 sections, 37236 B
 
 | bytes | markers | section | reason |
 |---|---|---|---|
-| 13474 | 16 | Step 3.5 — Stage gate | exit criterion + gate order stay; the two verify hooks (Android, redesign), evaluator briefing, Tier-2 shape, decisions sweep and failure procedure are each branch-taken |
-| 7895 | 10 | Step 3.3 — Red-Green loop (per task) | loop rules 1-7 stay; Tier-1 machinery is tier-gated and the test-first rationale is elaboration |
+| 14004 | 16 | Step 3.5 — Stage gate | exit criterion + gate order stay; the two verify hooks (Android, redesign), evaluator briefing, Tier-2 shape, decisions sweep and failure procedure are each branch-taken |
+| 8317 | 11 | Step 3.3 — Red-Green loop (per task) | loop rules 1-7 stay; Tier-1 machinery is tier-gated and the test-first rationale is elaboration |
 | 1747 | 3 | Step 3.2 — Split by parallelism | the executor-decides rule stays; the no-third-mode rationale is elaboration |
 | 1270 | 2 | Dispatch roster | fires every Preflight; routing and plugin enablement read it; rationale in references/dispatch-fidelity.md |
 | 1939 | 3 | A bug found during execution is a class — sweep it, fix every instance | rule is one paragraph; the worked reasoning is elaboration |
 | 1820 | 3 | Context resets at stage boundaries | the handoff-note requirement fires at every gate; the rest is guidance |
-| 1711 | 2 | Review scope — the machinery scales to the change | tier declaration is unconditional; the table is RESTATED from references/review-scope.md, which the trunk already calls the authority |
+| 1776 | 2 | Review scope — the machinery scales to the change | tier declaration is unconditional; the table is RESTATED from references/review-scope.md, which the trunk already calls the authority |
 | 997 | 1 | Light plans | already a trunk summary over references/light-plans.md |
 | 950 | 1 | Master plans | already a trunk summary over references/master-plans.md |
 | 732 | 1 | Calibration re-check (the plan's ceremony can be stale) | fires every Preflight; the worked example is elaboration |
@@ -184,6 +184,7 @@ for a rule that is present. Pick a marker that sits on one physical line.
 | Step 3.0 — Test the stage's premise first, in the real environment | gets them now, from the Goal |
 | Step 3.0 — Test the stage's premise first, in the real environment | the `Stage N green` commit is flagged without it |
 | Step 3.0 — Test the stage's premise first, in the real environment | If one is false, stop |
+| Step 3.0 — Test the stage's premise first, in the real environment | before any code.** Run |
 | Step 3.1 — Identify what can run now | every task in its `Depends on` list is green |
 | Step 3.2 — Split by parallelism | The executor decides whether it goes to one |
 | Step 3.2 — Split by parallelism | serialize the dispatches |
@@ -192,6 +193,7 @@ for a rule that is present. Pick a marker that sits on one physical line.
 | Step 3.3 — Red-Green loop (per task) | must go RED for the right |
 | Step 3.3 — Red-Green loop (per task) | revert the fix (not the test) |
 | Step 3.3 — Red-Green loop (per task) | whether the mechanism |
+| Step 3.3 — Red-Green loop (per task) | Run every case on the stage's sheet |
 | Step 3.3 — Red-Green loop (per task) | Respect the cycle budget |
 | Step 3.3 — Red-Green loop (per task) | Flip the task's Status to `[x]` |
 | Step 3.3 — Red-Green loop (per task) | Executor: dispatched — planning:<agent> |

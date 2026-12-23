@@ -37,7 +37,7 @@ class Finished(unittest.TestCase):
 
     def single(self):
         return ('# Project Plan: synthetic\n## Stage 1: Work\n### Task 1.1: Work\n'
-                '- **Status:** [x]\n### Stage 1 Gate\n- [x] synthetic check\n'
+                '- **Status:** [x]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n### Stage 1 Gate\n- [x] synthetic check\n'
                 '**Completed:** 2026-01-01 — synthetic\n')
 
     def op(self, name, payload):

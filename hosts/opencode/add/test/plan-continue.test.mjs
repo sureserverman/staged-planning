@@ -28,7 +28,7 @@ function repoAt(how = "working") {
   const dir = scratch("repo");
   execFileSync("git", ["init", "-q", "--template=", dir], { stdio: "ignore" });
   writeFileSync(join(dir, ".gitignore"), ".claude/\n");
-  writeFileSync(join(dir, "plan.md"), "# Plan\n\n## Stage 1: s\n\n### Task 1.1: t\n- **Status:** [ ]\n");
+  writeFileSync(join(dir, "plan.md"), "# Plan\n\n## Stage 1: s\n\n### Task 1.1: t\n- **Status:** [ ]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n");
   if (how === "none") return dir;
   state(dir, "init", 0, { plan: join(dir, "plan.md"), source: "test owner", scope: "plan" });
   state(dir, "transition", 1, { phase: "task", stage: 1, task: "1.1", task_desc: "t" });

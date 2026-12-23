@@ -115,11 +115,13 @@ and follow it" — the same skill body, loaded from disk (see stack-routing.md �
   executor trailer on its own single physical line:
   `Executor: dispatched — <your subagent_type>`
   (executing-plans rule 7: without it the task reads as `unknown`)
+- The commit body and your report each hold step 2's red run, on one line:
+  `RED: <command> failed at <UTC time> — <first failing line>`
 
 ## Return
 A structured report:
 - STATUS: GREEN | ESCALATE
-- If GREEN: commit SHA, test output summary, any notes
+- If GREEN: commit SHA, the RED line, test output summary, any notes
 - If ESCALATE: last error, diagnosis, what was tried, what's needed from the caller
 - An agent returns only after its own background work has finished or been stopped, and says which
 ```
@@ -139,6 +141,10 @@ names this dispatch point *was* the request.
 Launch every task in S in a **single message** with one `Agent` call each; sequential tool
 calls wait on each other. Take each call's `subagent_type`, and the stack skill the agent
 loads first, from `stack-routing.md` — read it before dispatch; don't reinvent the mapping.
+
+**Open each call's `description` with its task: `Stage N Task N.M: <title>`.** Close-out's
+`--dispatch-check` fails a `dispatched` trailer with no such row in the log before its
+commit. A trailer says `inline` or `dispatched`: there is no "inline via subagent".
 
 **When the matched agent's plugin isn't enabled**, don't drop to `general-purpose` blind:
 resolve it from disk per `stack-routing.md` § *Resolving a capability whose plugin isn't

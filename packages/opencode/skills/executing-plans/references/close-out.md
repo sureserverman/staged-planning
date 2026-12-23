@@ -136,8 +136,10 @@ procedure. Work the steps in order.
      real failure. So decide by what it printed: a `dispatch:` or `FAIL:` line is a result;
      neither is a broken invocation — fix the path and re-run. Exit 0 → state its `dispatch:`
      line, the dispatched and inline counts. Exit 2 → it names each rostered `Dispatch: YES`
-     task whose record is missing: no `Executor:` trailer, an unreadable one, or no commit. Fix the record —
-     amend the missing trailer to say who ran the task — and run it again; a task with no commit in range did not run, or `--since` names the wrong base. Close-out neither
+     task whose record is missing: no `Executor:` trailer, an unreadable one, or no commit; and
+     any task whose `dispatched` trailer has no dispatch in the log. Copy each `NOT CHECKED:`
+     line into the report. Fix the record —
+     amend the missing or false trailer to say who ran the task — and run it again; a task with no commit in range did not run, or `--since` names the wrong base. Close-out neither
      re-dispatches a task nor asks for an authorisation: an inline `YES` task was the
      executor's call. The roster is declared once for the whole plan; this is where it is
      answered.
@@ -275,6 +277,11 @@ close-out is never written, and the master then declares the decomposition done 
 sub-plan that never closed.
 
 ## Last step, every close-out
+
+**First run the record audit once more**, `plan-flip-audit.py <plan> --repo <repo>
+--require-all-checks`, while the dispatch log is still in place. The last stage's gate could not
+judge its own green, so only this run can name its review as late or its commit's date as moved.
+Read its exit as a gate does.
 
 Run `plan-state.py finish` with actual close-out evidence and retain the
 terminal snapshot and its receipts; `finish` removes the run's pointer itself. The terminal run is immutable: nothing mutates it, and the

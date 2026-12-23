@@ -292,11 +292,17 @@ class Storage(Case):
 
 class Rounds(Case):
     def begin(self):
-        self.call('begin-round',{'gate_id':'stage-1'})
+        self.call('begin-round',{'gate_id':'stage-1','failed':[f'what is wrong at revision {self.rev}']})
 
     def verify(self, verdict='passed', **extra):
         self.call('record-verification',{'gate_id':'stage-1','repair_revision':'sha-1',
-            'evidence':'test and review original receipts','checks':{'task-test':verdict,'review':verdict},**extra})
+            'evidence':'test and review original receipts','checks':{'task-test':verdict,'review':verdict},
+            **({'failed':['task-test: exit 1']} if verdict=='failed' else {}),**extra})
+
+    def rethink(self, after):
+        self.call('strategy-review',{'gate_id':'stage-1','checkpoint':{'after_completed':after,'source':'rule'},
+            'observations':[],'assessment':'continue_repair','alternatives':[{'kind':'repair','scope':'existing',
+            'evidence':'see new_method'}],'shared_assumption':'the input is sorted','new_method':f'way {after}'})
 
     def test_active_second_round_finishes_third_refused(self):
         self.init();self.gate()
@@ -413,7 +419,7 @@ class Rounds(Case):
         ps=[subprocess.Popen(cmd+['--operation-id','begin-'+str(i)],stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) for i in (1,2)]
         for p in ps:
-            p.stdin.write('{"gate_id":"stage-1"}');p.stdin.close();p.stdin=None
+            p.stdin.write('{"gate_id":"stage-1","failed":["x"]}');p.stdin.close();p.stdin=None
         values=[json.loads(p.communicate(timeout=10)[0]) for p in ps]
         self.assertEqual(sorted(v['status'] for v in values),['conflict','ok'],values)
         self.assertEqual(self.state()['rounds']['active']['number'],1)
@@ -617,7 +623,7 @@ class ProjectionReaders(Case):
 
 
 class Dispositions(Case):
-    begin=Rounds.begin
+    begin=Rounds.begin;rethink=Rounds.rethink
     verify=Rounds.verify
 
     def block(self,disposition='waiting_external',status='ok',**extra):
@@ -633,7 +639,7 @@ class Dispositions(Case):
                  'scope':'fixture','budget':3},op_id='owner-extension')
         self.assertEqual(self.state()['rounds']['completed'],2)
         self.assertEqual(self.state()['authorization']['source'],'owner message: extend fixture to 3')
-        self.begin();self.verify();self.call('complete-round',{'gate_id':'stage-1'})
+        self.rethink(2);self.begin();self.verify();self.call('complete-round',{'gate_id':'stage-1'})
         self.call('begin-round',{'gate_id':'stage-1'},status='budget_exhausted')
         self.assertIn('authorization',self.state()['receipts']['owner-extension']['receipt'])
 
@@ -685,8 +691,8 @@ class Dispositions(Case):
 
     def test_scoped_ceiling_covers_saved_gate_accounts(self):
         self.init(budget=3);self.gate()
-        for _ in range(2):
-            self.call('begin-round',{'gate_id':'stage-1'})
+        for n in range(2):
+            self.call('begin-round',{'gate_id':'stage-1','failed':[f'fault {n}']})
             self.call('record-verification',{'gate_id':'stage-1','repair_revision':'sha-1',
                 'evidence':'original verification','checks':{'task-test':'passed','review':'passed'}})
             self.call('complete-round',{'gate_id':'stage-1'})
@@ -726,7 +732,7 @@ class Dispositions(Case):
         path=SCRIPT.parents[3]/'hooks/plan_continue_classify.py'
         spec=importlib.util.spec_from_file_location('counter_classifier',path)
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-        self.init();self.gate();self.call('begin-round',{'gate_id':'stage-1'})
+        self.init();self.gate();self.call('begin-round',{'gate_id':'stage-1','failed':['x']})
         self.call('record-verification',{'gate_id':'stage-1','repair_revision':'sha-1',
             'evidence':'original','checks':{'task-test':'passed','review':'passed'}})
         state=self.state();key=module.counter_key(state);changed=copy.deepcopy(state)
@@ -789,7 +795,7 @@ class Dispositions(Case):
 
 
 class Strategy(Case):
-    begin=Rounds.begin
+    begin=Rounds.begin;rethink=Rounds.rethink
     verify=Rounds.verify
     def completed(self):
         self.init();self.gate()
@@ -816,7 +822,7 @@ class Strategy(Case):
         self.call('transition',{'phase':'task','task':'diagnosis'})
         self.assertEqual(self.state()['task'],'diagnosis')
         self.call('authorize',{'scope':'fixture','source':'owner: third round','budget':3})
-        self.begin();self.verify();self.call('complete-round',{'gate_id':'stage-1'})
+        self.rethink(2);self.begin();self.verify();self.call('complete-round',{'gate_id':'stage-1'})
         self.assertEqual(self.state()['rounds']['completed'],3)
 
     def test_recorded_checkpoint_is_not_reported_due_again(self):

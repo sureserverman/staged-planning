@@ -187,7 +187,7 @@ def v2_ready(parent, name, length, hid):
     """Run `ready --next` for a held same-root plan at a path of `length` chars."""
     root = fixture_repo(parent, name)
     plan = deep_file(root, length)
-    plan.write_text("# Project Plan: synthetic\n## Stage 1: Work\n### Task 1.1: Work\n"
+    plan.write_text("# Project Plan: synthetic\n## Stage 1: Work\n### Task 1.1: Work\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n"
                     "- **Status:** [ ]\n### Stage 1 Gate\n- [ ] synthetic check\n"
                     f"\n**RESUME HERE (2026-01-01):**\nhandoff_id: {hid}\ncwd: {root}\n"
                     f"branch: feature\nplan: {plan}\nnext: Task 1.1\n", encoding="utf-8")
@@ -459,7 +459,7 @@ try:
     print("ready refuses a handoff its successor would refuse, and publishes nothing")
     rr = git_repo(tmp, "ready-checks", "feat")
     rplan = pathlib.Path(tmp) / "ready-checks-plan.md"
-    TASKS = ("# A plan\n\n## Stage 1: Work\n### Task 1.1: Work\n- **Status:** [ ]\n"
+    TASKS = ("# A plan\n\n## Stage 1: Work\n### Task 1.1: Work\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n- **Status:** [ ]\n"
              "- **Test:** `true`\n\n")
 
     def hand_block(hid, cwd, branch, extra=""):
@@ -1236,7 +1236,7 @@ try:
     # A finished outcome names the plan once, so only a path near the system's own limit fills it.
     root = fixture_repo(tmp, "v2-finished")
     done = deep_file(root, 3950)
-    done.write_text("# Project Plan: synthetic\n## Stage 1: Work\n### Task 1.1: Work\n"
+    done.write_text("# Project Plan: synthetic\n## Stage 1: Work\n### Task 1.1: Work\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n"
                     "- **Status:** [x]\n### Stage 1 Gate\n- [x] synthetic check\n"
                     "**Completed:** 2026-01-01 — synthetic\n", encoding="utf-8")
     plan_state(root, "init", 0, {"plan": str(done), "source": "Fixture owner authorized work",

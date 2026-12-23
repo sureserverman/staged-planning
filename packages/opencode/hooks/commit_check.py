@@ -43,6 +43,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -185,8 +186,15 @@ def _judge(repo, pcc, committed, git, head, marker):
         unpushed = set(git("rev-list", "--max-count=400", head, "--not", "--remotes").stdout.split())
         ident = re.search(r"<([^>]*)>", git("var", "GIT_COMMITTER_IDENT").stdout)
         me = ident.group(1) if ident else None
-        return [row[0] for row in rows if len(row) == 3 and int(row[1]) >= since
-                and (row[0] in unpushed or row[2] == me)]
+        mine = [row for row in rows if len(row) == 3 and (row[0] in unpushed or row[2] == me)]
+        new = [row[0] for row in mine if int(row[1]) >= since]
+        # A commit just made on a HEAD judged good is this run's, whatever date it carries:
+        # backdated past `since`, it would otherwise go unjudged. One followed by another in
+        # the same command is left to the gate's audit.
+        if (committed and head not in new and head in [row[0] for row in mine]
+                and git("rev-parse", f"{head}^").stdout.strip() in data["good"]):
+            new.insert(0, head)
+        return new
 
     def unstated(note=None):
         """No execution state names a plan here. A `Stage N green` commit closes a stage of
@@ -329,6 +337,21 @@ def _judge(repo, pcc, committed, git, head, marker):
             return r.stdout if r.returncode == 0 else None
         except (OSError, subprocess.SubprocessError) as e:
             raise Unreadable(e.__class__.__name__) from None
+
+
+    def sheet_text(sha, rel, report=False):
+        """A stage's sheet as every reader reads it (check_sheet.read_sheet), from the commit's
+        own tree or, with proof/ local, from disk."""
+        sheets = pfa._sheets()
+        if local:
+            return sheets.read_sheet(repo / rel, report)
+        entry = git("ls-tree", sha, "--", rel).stdout
+        if not entry:
+            return None
+        if entry.startswith("120000"):
+            raise OSError("it is a symlink, not the stage's own file")
+        return sheets.decoded(subprocess.run(["git", "-C", str(repo), "show", f"{sha}:{rel}"],
+                                             capture_output=True, check=True, timeout=20).stdout, report)
 
 
     def record(sha, rel):
@@ -488,6 +511,35 @@ def _judge(repo, pcc, committed, git, head, marker):
             except Exception as e:  # noqa: BLE001 — evidence that crashes the check is not valid
                 missing.append(f"{short} Stage {n} reports: unreadable ({e.__class__.__name__})")
         for close in closes:
+            # The stage's sheet (audit finding 17): each case has its expected result and its test.
+            # Whether it was written before the code cannot be told from here.
+            try:
+                n = str(int(close))
+                rel, kind = f"{pc.PROOF_DIR}/{stem}/stage-{n}/checks.md", "checks"
+                owed, untold = pfa.sheet_owed(plan_text, None, n), None
+                # one that builds no check is asked for the breaks an attack left on record
+                if owed or sheet_text(sha, rel.replace("checks.md", "attack.md"), True) is not None:
+                    try:
+                        held = sheet_text(sha, rel)
+                        owed = pfa.sheet_owed(plan_text, held, n)
+                        if not owed:    # and somebody else tried its checks, with no break open
+                            sheet, rel, kind = held, rel.replace("checks.md", "attack.md"), "attack"
+                            held = sheet_text(sha, rel, True)
+                            owed, untold = pfa.rr.attack_owed(root, plan_path, plan_text, n, sheet, held)
+                        if held is None and not local and (repo / rel).is_file():
+                            owed = ["it is on disk and not in the commit: git add it"]
+                    except (OSError, ValueError) as e:
+                        owed = [f"it cannot be read: {e}"]
+                if untold:
+                    named.append(f"{short} Stage {n} attack: {untold}")
+                if owed:
+                    said = (f"{short} Stage {n} {'sheet' if kind == 'checks' else 'attack'}: {rel} is not ready to close: {pfa.shorter(owed)} — "
+                            + shlex.join(["python3", str(scripts / "stage-brief.py"), kind, "--plan",
+                                          str(plan_path), "--repo", str(repo), "--stage", n]))
+                    (named if int(n) in old_greens else missing).append(said)
+            except Exception as e:  # noqa: BLE001 — a sheet that crashes the check is not ready
+                missing.append(f"{short} Stage {close[:12]} sheet or attack: unreadable ({e.__class__.__name__})")
+        for close in closes:
             # Drift: a record of stage N whose bound file (one its break touched or its test
             # runs) this commit holds at another blob.
             # Its task commit was judged; a later commit of the stage changed the code it proves.
@@ -594,7 +646,23 @@ def _judge(repo, pcc, committed, git, head, marker):
         return missing, deviations
 
 
-    missing, deviations, advisory, named = [], [], [], []
+    def moved_date(sha, subject):
+        """(kind, note) of a green commit whose date was moved, else (None, None)."""
+        try:
+            c = next(c for c in pfa.rr.commits(repo) if c["sha"] == sha)
+        except (pfa.rr.RecordError, StopIteration):
+            return None, None
+        kind, said = pfa.rr.moved_date(c)
+        return kind, f"{sha[:10]} \"{subject}\": {said}"
+
+
+    # A stage that went green before the commits judged now, with no work on its tasks since, may
+    # predate the sheet: named, not refused. A green among these commits is under test, whichever of them comes first.
+    try:
+        old_greens = pfa.rr.stages_done(repo, plan_path, plan_text, skip=added)[2]
+    except (pfa.rr.RecordError, ValueError):    # ValueError: a stage number too long to read
+        old_greens = set()
+    missing, deviations, advisory, named, dated, backdated, unseen = [], [], [], [], [], [], []
     give_up = time.monotonic() + LATER_SECONDS
     for sha in added:
         subject = git("log", "-1", "--format=%s", sha).stdout.strip()
@@ -603,6 +671,15 @@ def _judge(repo, pcc, committed, git, head, marker):
         # Group 2 is the stage; group 1 is a master's optional `Sub-plan K`. This stays strict:
         # any `[Sub-plan K ]Stage N green` closes stage N here, whichever sub-plan K names.
         closes = [green.group(2)] if green else []
+        if green:
+            kind, line = moved_date(sha, subject)
+            if kind:
+                (backdated if kind == "backdated" else dated).append(line)
+        try:
+            if tasks and pfa.rr.unseen_red(repo, sha):
+                unseen.append(f"{sha[:10]} \"{subject}\"")
+        except pfa.rr.RecordError:
+            pass    # an advisory that cannot be read is not worth a word
         ticked, error = ticked_gates(sha)
         if error:
             # A commit whose plan cannot be read may be closing a stage: reported.
@@ -623,9 +700,22 @@ def _judge(repo, pcc, committed, git, head, marker):
         for into, new in zip((missing, deviations, advisory, named), found):
             into.extend(new)
 
+    if backdated:
+        notes.append(("a green commit dated before its parent — the audit blocks the next gate on "
+                      "it (finding 13) until the plan quotes the owner about it. Leave the date "
+                      "alone and tell the owner whether a clock was wrong or it was set by hand:",
+                      backdated))
+    if dated:
+        notes.append(("a green commit with two dates (audit finding 13, not blocking) — say in the "
+                      "gate report why; a late review is recorded as late, never dated around:",
+                      dated))
+    if unseen:
+        notes.append(("a dispatched task with no `RED:` line in its commit body (audit finding "
+                      "16, not blocking) — ask the agent which command failed first, and when; "
+                      "say in the gate report if nobody saw it fail:", unseen))
     if named:
-        notes.append(("named, not a failure — proof drift and files under proof/ that are not "
-                      "records:", list(dict.fromkeys(named))))
+        notes.append(("named, not a failure — proof drift, files under proof/ that are not "
+                      "records, an earlier green's sheet, and what an attack leaves unchecked:", list(dict.fromkeys(named))))
     if not missing:
         if deviations:
             notes.append(("recorded as deviations — name each in the gate report:",

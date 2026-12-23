@@ -153,7 +153,7 @@ def structure(text):
     stage = task = entry = None
     pf_range = None
     region = None          # None | "task" | "gate" | "preflight" | "entry" | "other"
-    fenced = False
+    live = pp.live_lines(text, comments=False)
 
     def close_stage(i):
         if stage is not None and stage["end"] is None:
@@ -165,10 +165,7 @@ def structure(text):
             if last_task is not None and last_task.get("end") is None:
                 last_task["end"] = i - 1
             last_task = task
-        if pp.FENCE_RE.match(line):
-            fenced = not fenced
-            continue
-        if fenced:
+        if line.strip() and not live[i]:    # in a code fence
             continue
         sh = pp.STAGEHDR_RE.match(line)
         gh = pp.GATEHDR_RE.match(line)

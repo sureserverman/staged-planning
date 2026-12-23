@@ -67,7 +67,8 @@ def plan_text(done=7, total=12, master=False, decisions=0):
         for t in range(1, total // 3 + 1):
             n += 1
             out += [f"### Task {stage}.{t}: work {n}",
-                    f"- **Status:** [{'x' if n <= done else ' '}]"]
+                    f"- **Status:** [{'x' if n <= done else ' '}]",
+                    "- **Decides:** nothing — a page", "- **Cases:** one — a page"]
         out += [f"### Stage {stage} Gate", "- [ ] a check: `true`"]
     return "\n".join(out) + "\n"
 
@@ -187,7 +188,7 @@ def main():
         check(f"1 in {a.plan}" in card and "2 in " in card and "m-master-plan.md" in card,
               "the plan's owner decisions and its master's are counted, each with its file")
         calls = call_lines(card)
-        for name in ("plan-state.py transition", "prove-claim.py claim", "stage-brief.py premise",
+        for name in ("plan-state.py transition", "prove-claim.py claim", "stage-brief.py premise", "stage-brief.py checks",
                      "context-usage.py"):
             check(any(name in ln for ln in calls), f"the card lists {name}")
         check("begin-round" not in card, "no begin-round while a task runs")
@@ -214,7 +215,7 @@ def main():
             lines = call_lines(text)
             bad = [(ln, why) for ln in lines if (why := refused(ln))]
             check(lines and not bad, f"{label}: all {len(lines)} call lines parse ({bad[:1]})")
-        for want in ("begin-round", "plan-flip-audit.py", "§ Step 3.5", "8/12"):
+        for want in ("begin-round", "plan-flip-audit.py", "stage-brief.py attack", "§ Step 3.5", "8/12"):
             check(want in gate, f"a gate's card names {want}")
         check("finish" in close and "§ Phase Close-out" in close, "close-out's card names finish")
 
@@ -251,7 +252,7 @@ def main():
         b.op("transition", {"phase": "gate", "stage": 2, "gate": {
             "id": "stage-2", "repair_revision": head, "checks": ["it's green"]}})
         for n in (1, 2):
-            step("fix round starts", 10 * n)
+            step("fix round starts", 10 * n, **{"what it is to fix": f"case {n} is misread"})
             text = b.card().stdout
             check("begin-round" not in text and f"{n - 1} of 2 fix rounds used, one open" in text,
                   "an open round: no second begin-round, and the card says it is open")
@@ -268,12 +269,12 @@ def main():
         b.op("transition", {"phase": "gate", "stage": 3})
         text = b.card().stdout
         check(b.state()["gate"]["id"] == "stage-2" and "Name this stage's gate" in text
-              and '{"gate_id": "stage-3"}' in text and "stage-2" not in text,
+              and '{"gate_id": "stage-3", "failed": [' in text and "stage-2" not in text,
               "at the next stage's gate, the last stage's gate is not offered")
-        check("stage-brief.py demo" in text and "next stage opens" not in text,
-              "the last gate asks for the demo brief")
+        check("stage-brief.py demo" in text and "stage-brief.py attack" in text and "next stage opens" not in text,
+              "the last gate asks for the attack and the demo brief")
         step("Name this stage's gate", 51, commit=head, check="c")
-        step("fix round starts", 52)
+        step("fix round starts", 52, **{"what it is to fix": "a case is misread"})
         check(b.state()["gate_accounts"]["stage-2"]["completed"] == 2
               and b.state()["rounds"]["active"]["number"] == 1, "the round is charged to stage 3's gate")
         b.op("transition", {"phase": "task", "stage": 3, "task": "3.1", "task_desc": "fixing"})

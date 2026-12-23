@@ -8,9 +8,11 @@ on the loop.
 
 For v2 runs the [execution-state contract](execution-state-contract.md) governs
 accounting. Use begin-round to reserve a new attempt, record-verification for actual
-declared checks, and complete-round to finish the reserved assessment. At the authored
+declared checks, and complete-round to finish the reserved assessment. A failure that comes
+back needs a rethink first (§ The same failure forces a rethink). At the authored
 checkpoint (default two completed rounds), record strategy-review with defect-family
-IDs, measured gain/false-rejection/cost or null and repair/redesign alternatives.
+IDs, measured gain/false-rejection/cost or null and repair/redesign alternatives, and with
+`shared_assumption` and `new_method` when another round is to open.
 This assessment neither resets spent work nor grants a round. An evidenced owner
 extension remains effective across restart. Continue already-authorized diagnosis;
 surface any proposed new architecture or scope through an owner decision. A gate out of
@@ -116,6 +118,28 @@ that remain, their severities, and how the rounds were spent. This is a document
 **Stop condition** (trunk, § Stop conditions) — not a failure to hide, and not a licence to keep
 looping. The user decides between another round, returning to
 `planning-projects`, and shipping with the residual recorded.
+
+## The same failure forces a rethink
+
+Two fixes that miss the same failure rarely differ in skill. They share an assumption, and a
+third fix that keeps it will miss too.
+
+- **Name what failed.** `begin-round` needs `failed`, what this round is to fix, and
+  `record-verification` needs `failed` when a check failed: a list of short names, each in the
+  words you would use again if it came back ("a wrapped line is misread", not "test 3"). Use
+  the same name for the same failure.
+- **`begin-round` is refused** with `strategy_review_due` when a failure comes back
+  that an earlier round named, that the last one was to fix, or that went and returned inside
+  it, or when two rounds are complete at this gate. Nothing changed; the refusal prints the call.
+- **Record the rethink** with that call. `shared_assumption`: what every fix so far took for
+  granted. `new_method`: what you do differently now, not a better version of the last fix. It
+  opens one round; the round after that needs another, and a method tried before is refused.
+- **To find the assumption**, list the fixes and ask what would have to be false for all of them
+  to fail. Usual ones: the set was listed by hand, the example was taken for the rule, the check
+  cannot see the property at all.
+
+A rethink never raises the owner's limit: a spent budget still stops the run. The tool cannot
+tell that two names are one failure, or that a rethink is any good.
 
 ## A redesign the gate closes on
 

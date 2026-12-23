@@ -778,13 +778,15 @@ else:
 # Catches: the evaluation ledger's committed files refused as "not a proof record"
 # (a tracked proof/ would make every commit carrying them unmergeable), or its lock
 # and temporary files admitted.
-ledger_paths = ["proof/p/evaluation/exp-a.jsonl", "proof/p/originals/result-1.json"]
+ledger_paths = ["proof/p/evaluation/exp-a.jsonl", "proof/p/originals/result-1.json",
+                *(f"proof/p/stage-2/{f}.md" for f in ("premise", "checks", "attack", "demo"))]
 never = ["proof/p/evaluation/exp-a.lock", "proof/p/evaluation/.evaluation-0123abcd",
          "proof/p/evaluation/exp-a.json", "proof/p/originals/result-1.jsonl",
-         "proof/p/evaluation/sub/exp-a.jsonl", "proof/p/originals/.hidden.json"]
+         "proof/p/evaluation/sub/exp-a.jsonl", "proof/p/originals/.hidden.json",
+         "proof/p/stage-0/attack.md", "proof/p/stage-1/notes.md"]
 if all(_pcp.RECORD_PATH.match(p) for p in ledger_paths) and \
         not any(_pcp.RECORD_PATH.match(p) for p in never):
-    ok("the evaluation ledger and its original receipts are records; its lock and temps are not")
+    ok("the evaluation ledger, its original receipts and a stage's four reports are records; its lock and temps are not")
 else:
     bad("RECORD_PATH must admit the ledger's committed files and nothing else beside them",
         [p for p in ledger_paths if not _pcp.RECORD_PATH.match(p)]

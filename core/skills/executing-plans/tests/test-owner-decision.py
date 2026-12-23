@@ -57,7 +57,8 @@ def plan(name, stages, entries, head="# Light Plan: calc", extra=""):
     for s, tasks in stages.items():
         lines += [f"## Stage {s}: s{s}", "", "**Goal:** g", ""]
         for t in tasks:
-            lines += [f"### Task {t}: t", "- **Status:** [ ]", "- **Test:** `true`", ""]
+            lines += [f"### Task {t}: t", "- **Status:** [ ]", "- **Decides:** nothing — a page",
+                      "- **Cases:** one — a page", "- **Test:** `true`", ""]
         lines += [f"### Stage {s} Gate", "- [ ] `true`", ""]
     p = TMP / name
     p.write_text("\n".join(lines))

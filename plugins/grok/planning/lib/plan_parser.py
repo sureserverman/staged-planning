@@ -20,6 +20,7 @@ What it answers:
     plan_blocked())
   - backlog candidates: parse_plan() (Status-authoritative path, else the legacy
     unchecked-bullet heuristic, plus Deferred sections on both)
+  - which lines are live, not a fenced example or an HTML comment: live_lines()
   - filename stamps: plan_date(), stale_age_days()
 
 The full rule set is documented in skills/planning-projects/references/plan-parser.md.
@@ -346,7 +347,6 @@ BLOCKED_ACCEPTED_RE = re.compile(r"^\*\*Blocked-accepted:\*\*\s*(.+)$", re.M)
 # such heading in a document; accepting more close-out spellings also matches prose
 # that merely mentions them. Each widening trades a rare miss for a routine false read
 # in the OPTIMISTIC direction: it reports work as finished.
-FENCE_RE = re.compile(r"^\s*```")
 INDENTED_ACCEPTED_RE = re.compile(r"^[ \t]+\*\*Blocked-accepted:\*\*")
 # A heading that opens a register entry the way an author might, but that SUBPLAN_RE
 # does not read: `### 01. Foundation`, `### 1) Domain contracts`.
@@ -362,6 +362,71 @@ NEAR_COMPLETED_RE = re.compile(
     re.I)
 
 
+_BULLETS = r"^(?:\s*(?:[-*+]|\d+[.)])\s+)*\s*"
+_FENCE_OPEN = re.compile(_BULLETS + r"(`{3,}|~{3,})(.*)$")
+_BLOCK_COMMENT = re.compile(_BULLETS + "$")
+_PARAGRAPH_END = re.compile(r"^\s*$|^\s*(?:[-*+]|\d+[.)])\s|^\s{0,3}#{1,6}\s")
+_CODE_SPAN = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)")
+
+
+def live_lines(text, comments=True, unclosed_hides=False, fences=None):
+    """The lines of `text` a reader sees as the document's own: one entry per line of
+    str.splitlines(), "" for a line inside a code fence (its marks included) or an HTML
+    comment, and what is left of a line a comment covers in part.
+
+    As Markdown has it: a fence closes only on its own mark, at least as long, with nothing
+    after it; a line that starts with inline code (three backticks, then a backtick later on the
+    line) opens none; a comment that starts a line runs to its end mark, and one inside a
+    paragraph ends with the paragraph. `comments=False` leaves comments in.
+
+    One difference, on purpose: a fence or comment nobody closed hides nothing, so a slip in
+    one task cannot take every later task out of a check. `unclosed_hides=True` hides the rest,
+    as a renderer does, for a caller where trusting a line that may be hidden is the worse error.
+    `fences`, a list, is given (first line, last line) of each fence, counted from 0."""
+    lines = text.splitlines()
+    out, i, line = [], 0, None
+    while i < len(lines):
+        whole = line is None
+        line = lines[i] if whole else line
+        m = _FENCE_OPEN.match(line) if whole else None
+        if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            close = re.compile(rf"^\s*{re.escape(m.group(1)[0])}{{{len(m.group(1))},}}\s*$")
+            end = next((j for j in range(i + 1, len(lines)) if close.match(lines[j])), None)
+            if end is None and unclosed_hides:
+                end = len(lines) - 1
+            if end is not None:
+                if fences is not None:
+                    fences.append((i, end))
+                out += [""] * (end + 1 - i)
+                i, line = end + 1, None
+                continue
+        elif comments and "<!--" in line:
+            plain = _CODE_SPAN.sub(lambda s: "_" * len(s.group(0)), line)
+            at, end = plain.find("<!--"), None
+            if at >= 0 and "-->" in line[at + 4:]:
+                line = line[:at] + line[line.index("-->", at + 4) + 3:]
+                lines[i] = line
+                continue
+            if at >= 0:
+                block = _BLOCK_COMMENT.match(line[:at])
+                for j in range(i + 1, len(lines)):
+                    if not block and _PARAGRAPH_END.match(lines[j]):
+                        break
+                    if "-->" in lines[j]:
+                        end = j
+                        break
+                if end is None and block and unclosed_hides:
+                    out += [line[:at].rstrip()] + [""] * (len(lines) - 1 - i)
+                    return out
+            if end is not None:
+                out += [line[:at] if not block else ""] + [""] * (end - 1 - i)
+                i, line = end, lines[end].split("-->", 1)[1]
+                continue
+        out.append(line)
+        i, line = i + 1, None
+    return out
+
+
 def contract_warnings(text, path=None):
     """(code, line_no, excerpt) for every marker this contract cannot read.
 
@@ -374,15 +439,11 @@ def contract_warnings(text, path=None):
     """
     out = []
     master = is_master_plan(text, path)
-    in_fence = False
+    live = live_lines(text, comments=False, unclosed_hides=True)
     for i, line in enumerate(text.splitlines(), 1):
-        if FENCE_RE.match(line):
-            in_fence = not in_fence
-            continue
-
-        if in_fence:
+        if line.strip() and not live[i - 1]:
             # None of the parsers is fence-aware, so a literal example of the syntax
-            # inside a ``` block parses as a real marker. Teaching every regex about
+            # inside a fenced block parses as a real marker. Teaching every regex about
             # fences is a larger change than the risk warrants; a warning costs nothing.
             if (STATUS_RE.match(line) or TASK_RE.match(line)
                     or SUBPLAN_RE.match(line) or COMPLETED_RE.match(line)):

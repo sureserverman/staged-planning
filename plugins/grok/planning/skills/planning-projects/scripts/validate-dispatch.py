@@ -51,6 +51,7 @@ Exit: 0 clean (notes allowed), 1 any FAIL, 2 a plan or linked sub-plan cannot be
 Stdlib only.
 """
 import argparse
+import importlib.util
 import pathlib
 import re
 import sys
@@ -59,7 +60,11 @@ import sys
 # dated earlier may use the retired task-level `Parallel:` spelling.
 DEFAULT_CUTOVER = "2026-09-23"
 
-FENCE_RE = re.compile(r"^\s*(```|~~~)")
+_spec = importlib.util.spec_from_file_location(
+    "staged_planning_plan_parser", pathlib.Path(__file__).resolve().parents[3] / "lib" / "plan_parser.py")
+pp = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pp)
+
 HEDGE_RE = re.compile(r"\b(can|could|will|may|might|would|able to)\b", re.I)
 HEADING_RE = re.compile(r"^(#{1,6})\s")
 STAGE_RE = re.compile(r"^##\s+Stage\s+(\d+)\b")
@@ -86,16 +91,9 @@ def _read(path):
 
 
 def _unfenced(text):
-    """Lines of `text` with fenced-code content blanked — a plan quoting a template
-    inside a fence must not be read as its own tasks."""
-    out, in_fence = [], False
-    for line in text.splitlines():
-        if FENCE_RE.match(line):
-            in_fence = not in_fence
-            out.append("")
-            continue
-        out.append("" if in_fence else line)
-    return out
+    """Lines of `text` with fenced code and HTML comments blanked — a plan quoting a
+    template must not be read as its own tasks."""
+    return pp.live_lines(text)
 
 
 def _fields(lines):

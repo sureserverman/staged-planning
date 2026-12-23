@@ -20,7 +20,9 @@ it names, and then the suite stays green with that guard deleted. So every
 negative case below states the mutation it catches: weaken a rule in the script
 and a named test here goes red.
 """
+import atexit
 import importlib.util
+import itertools
 import json
 import os
 import shlex
@@ -28,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -35,6 +38,7 @@ SCRIPT = HERE.parent / "scripts" / "plan-flip-audit.py"
 
 passed = failed = 0
 _tmpdirs = []
+atexit.register(lambda: [shutil.rmtree(d, ignore_errors=True) for d in _tmpdirs])
 
 
 def ok(msg):
@@ -99,6 +103,10 @@ def commit(repo, env, msg):
     subprocess.run(["git", "commit", "-q", "-m", msg], cwd=repo, check=True, env=env)
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True,
                           env=env, capture_output=True, text=True).stdout.strip()
+
+
+# The checks that read the project repo: NOT RUN without --repo.
+NEEDS_REPO = {8, 9, 10, 12, 13, 14, 15, 16, 17}
 
 
 def newdir(label):
@@ -626,10 +634,10 @@ r, doc = run_json(str(p))
 if doc is not None:
     not_run = {c["finding"] for c in doc.get("checks_not_run", [])}
     run_ = set(doc.get("checks_run", []))
-    if not_run == {1, 3, 5, 8, 9, 10, 11}:
+    if not_run == NEEDS_REPO | {1, 3, 5, 11}:
         ok("outside a git repo, findings 1/3/5/11 (and 8-10: no --repo) are reported NOT RUN")
     else:
-        bad(f"checks_not_run was {sorted(not_run)}, expected [1, 3, 5, 8, 9, 10, 11]",
+        bad(f"checks_not_run was {sorted(not_run)}, expected {sorted(NEEDS_REPO | {1, 3, 5, 11})}",
             json.dumps(doc, indent=2)[:600])
     if run_ == {2, 4, 6, 7}:
         ok("findings 2/4/6/7 (the on-disk checks) are reported as actually run")
@@ -675,7 +683,7 @@ commit(repo, env, "Stage 1 Task 1.1: unrelated work")
 _, doc = run_json(str(plan), "--since", base, cwd=repo)
 if doc is not None:
     nr = {c["finding"] for c in doc.get("checks_not_run", [])}
-    if nr == {1, 3, 5, 8, 9, 10} and doc.get("commits_examined") == 0:
+    if nr == NEEDS_REPO | {1, 3, 5} and doc.get("commits_examined") == 0:
         ok("a zero-commit range is NOT reported as five checks run")
     else:
         bad("zero-commit range claimed coverage it never had",
@@ -707,7 +715,7 @@ commit(repo, env, "authored")
 r, doc = run_json(str(plan), "--since", "deadbeefdeadbeef", cwd=repo)
 if doc is not None:
     nr = {c["finding"] for c in doc.get("checks_not_run", [])}
-    if nr == {1, 3, 5, 8, 9, 10} and r.returncode == 0:
+    if nr == NEEDS_REPO | {1, 3, 5} and r.returncode == 0:
         ok("an unresolvable --since degrades to the static half rather than crashing")
     else:
         bad(f"unresolvable --since: rc={r.returncode}, not_run={sorted(nr)}",
@@ -749,7 +757,7 @@ untracked.write_text(preflight_plan(ticked=True))
 r, doc = run_json(str(untracked), cwd=repo)
 if doc is not None:
     nr = {c["finding"] for c in doc.get("checks_not_run", [])}
-    if nr == {1, 3, 5, 8, 9, 10, 11}:
+    if nr == NEEDS_REPO | {1, 3, 5, 11}:
         ok("untracked plan reports 1/3/5/11 NOT RUN despite the repo having history")
     else:
         bad("REGRESSION: untracked plan given a clean bill over checks that never ran",
@@ -1308,6 +1316,17 @@ else:
     bad("M7 SURVIVES: **Completed:** over a blocking gate line is not blocking",
         json.dumps(f4, indent=2)[:300])
 
+# Catches: finding 4 reading only the dated form another finding needs.
+for line_ in ("**Completed:** all stages green.", "  **Completed:** 2026-01-16 — green.", "**completed:** 2026-01-16"):
+    d = newdir("sev4c")
+    (d / "m.md").write_text("# Master Plan: x\n\n**Gate:**\n- [x] `make hil` proves it. *(no board)*\n\n" + line_ + "\n")
+    _, doc = run_json(str(d / "m.md"))
+    f4 = findings_of(doc, 4) if doc else []
+    if f4 and f4[0].get("severity") == "blocking":
+        ok(f"`{line_.strip()}` over a void gate line is finding 4")
+    else:
+        bad(f"`{line_.strip()}` over a void gate line must be finding 4", json.dumps(f4)[:300])
+
 d = newdir("sev4a")
 (d / "m.md").write_text(
     "# Master Plan: x\n\n**Gate:**\n"
@@ -1614,13 +1633,17 @@ def baseline_world(label):
     plan.write_text("\n".join(lines))
     return plans_dir, proj, env, plan
 
+# Every check but 12, which has no dispatch log to read in these worlds.
+EVERY_CHECK = set(range(1, 12)) | NEEDS_REPO - {12}
+
+
 def snap(plan, proj):
     return run(str(plan), "--snapshot", "--repo", str(proj))
 
 plans_dir, proj, env, plan = baseline_world("bl-none")
 r, doc = run_json(str(plan), "--repo", str(proj))
 reasons = " ".join(c.get("reason", "") for c in (doc or {}).get("checks_not_run", []))
-if doc is not None and {c["finding"] for c in doc["checks_not_run"]} == {1, 3, 5, 8, 9, 10, 11} \
+if doc is not None and {c["finding"] for c in doc["checks_not_run"]} == NEEDS_REPO | {1, 3, 5, 11} \
         and "--snapshot" in reasons:
     ok("with no baseline, 1/3/5 and 11 are NOT RUN and the reason says to --snapshot")
 else:
@@ -1651,9 +1674,9 @@ if doc is not None and {1, 3, 5} <= got and r.returncode == 1:
 else:
     bad(f"expected findings 1, 3, 5 and exit 1; got {sorted(got)}, exit {r.returncode}",
         json.dumps(doc, indent=2)[:900] if doc else r.stderr)
-if doc is not None and set(doc.get("checks_run", [])) == set(range(1, 12)) \
+if doc is not None and set(doc.get("checks_run", [])) == EVERY_CHECK \
         and doc.get("baseline"):
-    ok("baseline mode with --repo reports all eleven checks run, and names the baseline")
+    ok("baseline mode with --repo reports every check run, and names the baseline")
 else:
     bad("baseline mode must report 1-7 run", json.dumps(doc, indent=2)[:500] if doc else "")
 f3 = findings_of(doc, 3) if doc else []
@@ -1748,7 +1771,7 @@ commit(proj, env, "chore: Preflight report")
 for i in range(1, 8):
     (proj / f"f{i}.kt").write_text(f"{i}\n")
     commit(proj, env, f"Stage 1 Task 1.{i}: work\n\nmutation: reverting f{i}.kt turns the test red")
-(proj / "g.txt").write_text("g\n")
+(proj / "g.md").write_text("g\n")
 commit(proj, env, "Stage 1 green\n\nevaluator: PASS — reads well")
 plan.write_text(plan.read_text().replace("- [ ]", "- [x]").replace("**Status:** [ ]", "**Status:** [x]"))
 r, doc = run_json(str(plan), "--repo", str(proj), "--require-all-checks")
@@ -1878,7 +1901,7 @@ else:
 
 r, doc, got, f11 = shrank()
 if doc is not None and not got and r.returncode == 0 \
-        and set(doc.get("checks_run", [])) == set(range(1, 12)):
+        and set(doc.get("checks_run", [])) == EVERY_CHECK:
     ok("an unchanged plan gets no finding and every check, 11 included, reports as run")
 else:
     bad(f"an unchanged plan must be clean with 1-11 run; exit {r.returncode}",
@@ -2236,7 +2259,7 @@ TESTPY = "import sys\nsys.path.insert(0, '.')\nfrom calc import add\nassert add(
 BUILD = "python3 -c 'import ast; ast.parse(open(\"calc.py\").read())'"
 
 
-def rec_world(label):
+def rec_world(label, name="2026-10-04-rec-plan.md"):
     plans_dir = newdir(f"{label}-plans")
     proj, env = newrepo(f"{label}-proj")
     (proj / "calc.py").write_text(CALC)
@@ -2244,7 +2267,7 @@ def rec_world(label):
     (proj / "tests" / "test_calc.py").write_text(TESTPY)
     (proj / ".gitignore").write_text("__pycache__/\n")
     commit(proj, env, "base")
-    plan = plans_dir / "2026-10-04-rec-plan.md"
+    plan = plans_dir / name
     plan.write_text(REC_PLAN)
     return plan, proj, env
 
@@ -2955,6 +2978,201 @@ if len(alld) == 1:
 else:
     bad("a covered req must not repeat its claim's drift line (red if each record of the "
         "same maps reports it)", json.dumps(alld, indent=2)[:900])
+# A committed record is judged against the commits naming its task, as a local one is.
+def filed_late(label, steps, completed=(), **kw):
+    """rec_world with `steps` run in order: ("code", text, subject) commits calc.py alone,
+    ("prove",) proves the index, ("file", subject) commits the records, ("beside", {path:
+    text}, subject) commits them with those files."""
+    plan, proj, env = rec_world(label, **kw)
+    shas = {}
+    for step, *with_ in steps:
+        if step == "prove":
+            prove_task(plan, proj)
+            continue
+        if step == "code":
+            (proj / "calc.py").write_text(with_[0])
+        for name, text_ in (with_[0] if step == "beside" else {}).items():
+            (proj / name).parent.mkdir(exist_ok=True)
+            (proj / name).write_text(text_)
+        subprocess.run(["git", "-C", str(proj), "add", "-A", "--",
+                        *(["calc.py"] if step == "code" else ["proof"] if step == "file" else
+                          ["proof", *with_[0]])], check=True, env=env)
+        if with_[-1]:
+            subprocess.run(["git", "-C", str(proj), "commit", "-q", "-m", with_[-1]], check=True, env=env)
+            shas[with_[-1]] = subprocess.run(["git", "-C", str(proj), "rev-parse", "HEAD"], check=True,
+                                             capture_output=True, text=True).stdout.strip()
+    if completed:
+        plan.write_text(plan.read_text() + "\n**Completed:** 2026-10-04 — commits:\n"
+                        + " ".join(shas[s][:7] for s in completed) + "\n")
+    r, doc = run_json(str(plan), "--repo", str(proj))
+    filed_late.notes = (doc or {}).get("notes", [])
+    return r, task_findings(doc, 8) if doc else [], shas
+
+
+OWN, LATER, FILED = "Stage 1 Task 1.1: twice", "Stage 4 Task 4.4: calc again", "Proofs: claim 1 recorded"
+MORE = TWICE + "# a later task's line\n"
+r, f8, shas = filed_late("filed-late", [("code", TWICE, OWN), ("code", MORE, LATER), ("prove",), ("file", FILED)])
+late = [f for f in f8 if "claim-1.json" in f["rule"] and shas[OWN][:8] in f["rule"]]
+if r.returncode == 4 and len(f8) == 1 and late and late[0]["severity"] == "advisory":
+    ok("a committed record made on a later task's code is reported, with the task commit it should match")
+else:
+    bad("a record that matches only a later commit must be named (red if it is judged against the "
+        "commit that wrote it)", f"rc={r.returncode} {str(f8)[:600]}")
+for label, steps, said in (
+        ("filed-with", [("code", TWICE, None), ("prove",), ("file", OWN)], "committed with its task"),
+        ("filed-after", [("code", TWICE, OWN), ("prove",), ("file", FILED)], "committed right after its task"),
+        ("filed-by-fix", [("code", TWICE, OWN), ("code", MORE, None), ("prove",),
+                          ("file", "Stage 1 gate fix (Task 1.1): calc")], "re-proven by a fix that names the task"),
+        # Catches: the re-proof a gate asks for, before its stage closes, called late.
+        ("filed-by-gate", [("code", TWICE, OWN), ("code", MORE, "Stage 1 Task 1.2: calc"), ("prove",),
+                           ("file", "Stage 1 green")], "re-proven at its own stage's gate, after a sibling task"),
+        # Catches: a sibling's subject that only mentions a later task read as that task's commit.
+        ("mentions", [("code", TWICE, OWN), ("code", MORE, "Stage 1 Task 1.2: refuse it until Task 3.2"),
+                      ("prove",), ("file", "Stage 1 green")], "re-proven after a sibling that mentions a later task")):
+    r, f8, shas = filed_late(label, steps)
+    if r.returncode == 0 and not f8:
+        ok(f"a record {said} is clean")
+    else:
+        bad(f"a record {said} is clean", f"rc={r.returncode} {str(f8)[:600]}")
+# Catches: the filing commit's subject naming the task, or a later subject only mentioning it.
+for label, steps in (
+        ("filed-in-its-name", [("code", TWICE, OWN), ("code", MORE, LATER), ("prove",), ("file", "Task 1.1: proof records")]),
+        ("mentioned", [("code", TWICE, OWN), ("code", MORE, "Stage 4 Task 4.4: keep Task 1.1's calc"), ("prove",),
+                       ("file", FILED)]),
+        ("carried", [("code", TWICE, OWN), ("code", MORE, None), ("prove",), ("file", LATER)]),
+        # Catches: a filing commit called the task's own for a note, a log or other code it holds.
+        *((f"filed-beside-{Path(n).name}", [("code", TWICE, OWN), ("code", MORE, LATER), ("prove",),
+                                 ("beside", {n: "x = 1\n"}, "Task 1.1: proof records")])
+          for n in ("NOTES.md", "evidence/run.log", "docs/plan.md", "other.py")),
+        ("after-the-stage", [("code", TWICE, OWN), ("code", MORE, "Stage 1 green"), ("prove",),
+                             ("beside", {"other.py": "x = 1\n"}, "Stage 1 Task 1.1: the caller")])):
+    r, f8, shas = filed_late(label, steps)
+    if len(f8) == 1 and "claim-1.json" in f8[0]["rule"] and shas[OWN][:8] in f8[0]["rule"]:
+        ok(f"{label}: a record made on a later task's code is named")
+    else:
+        bad(f"{label}: the late record must be named", f"rc={r.returncode} {str(f8)[:600]}")
+# Catches: a record filed after the sub-plan's own closing green taken for another plan's.
+SUB = {"name": "2026-10-04-rec-sub-01-first-plan.md"}
+for label, steps in (
+        ("after-close", [("code", TWICE, OWN), ("code", TWICE + "# a\n", "Stage 1 green"),
+                         ("code", TWICE + "# b\n", "Sub-plan 1 green"), ("code", MORE, "Tidy calc"), ("prove",),
+                         ("file", "Proofs: Task 1.1")]),
+        ("in-the-close", [("code", TWICE, OWN), ("code", MORE, "Stage 1 green"), ("prove",),
+                          ("file", "Sub-plan 1 green")])):
+    r, f8, shas = filed_late(label, steps, **SUB)
+    if len(f8) == 1 and f8[0]["severity"] == "advisory" and shas[OWN][:8] in f8[0]["rule"]:
+        ok(f"{label}: a late record filed at or after `Sub-plan K green` is named")
+    else:
+        bad(f"{label}: the plan's own close does not end its records",
+            f"rc={r.returncode} {str(f8)[:500]} {filed_late.notes}")
+r, f8, shas = filed_late("close-files-it", [("code", TWICE, OWN), ("prove",), ("code", TWICE, None),
+                                            ("file", "Sub-plan 1 green")], **SUB)
+if r.returncode == 0 and not f8 and not any("NOT CHECKED for the age" in n for n in filed_late.notes):
+    ok("a record of the task's code committed with `Sub-plan K green` is clean, and checked")
+else:
+    bad("an honest record in the closing commit", f"rc={r.returncode} {str(f8)[:500]} {filed_late.notes}")
+# Catches: another master's `Sub-plan 1 green`, landed the same week, taken for this plan's close.
+r, f8, shas = filed_late("other-master", [
+    ("code", CALC + "# a\n", "Stage 1 Task 1.1: theirs"), ("code", CALC + "# b\n", "Sub-plan 1 green"),
+    ("code", TWICE, OWN), ("code", MORE, "Stage 1 green"), ("prove",), ("file", FILED)], **SUB)
+if not f8 and any("NOT CHECKED for the age" in n for n in filed_late.notes):
+    ok("after another master's close a record's age is NOT CHECKED, and no commit of theirs is named")
+else:
+    bad("another master's close is not this plan's", f"rc={r.returncode} {str(f8)[:500]} {filed_late.notes}")
+# Catches: every proof filed after the close, once the next sub-plan ran, left NOT CHECKED.
+NEXT = [("code", TWICE, OWN), ("code", TWICE + "# a\n", "Sub-plan 1 green"),
+        ("code", TWICE + "# b\n", "Stage 1 Task 1.1: the next sub-plan"), ("code", MORE, "Stage 1 green"),
+        ("prove",), ("file", FILED)]
+r, f8, shas = filed_late("own-by-completed", NEXT, completed=[OWN], **SUB)
+if len(f8) == 1 and shas[OWN][:8] in f8[0]["rule"]:
+    ok("a part holding a commit the plan's Completed line names is its own")
+else:
+    bad("the Completed line shows whose part it is", f"rc={r.returncode} {str(f8)[:500]} {filed_late.notes}")
+THEIRS = "Stage 1 Task 1.1: the next sub-plan"
+r, f8, shas = filed_late("unclosed-by-completed", NEXT, completed=["Stage 1 green"], **SUB)
+if len(f8) == 1 and shas[THEIRS][:8] in f8[0]["rule"]:
+    ok("a Completed line naming a later, unclosed part makes that part the plan's, and its task is judged")
+else:
+    bad("the part the Completed line names", f"rc={r.returncode} {str(f8)[:500]} {filed_late.notes}")
+r, f8, shas = filed_late("not-by-completed", NEXT[:2] + [("code", TWICE + "# r\n", "Release 1.0")] + NEXT[2:],
+                         completed=["Release 1.0"], **SUB)
+if not f8 and any("NOT CHECKED for the age" in n for n in filed_late.notes):
+    ok("a part whose only commit the Completed line names comes before its first task is not")
+else:
+    bad("a Completed line naming other commits proves nothing", f"rc={r.returncode} {str(f8)[:500]}")
+# ...and the records a part holds show whose it is, whatever ran after it.
+r, f8, shas = filed_late("own-by-records", [
+    ("code", TWICE, OWN), ("prove",), ("file", "Proofs filed"), ("code", TWICE + "# a\n", "Sub-plan 1 green"),
+    ("code", MORE, "Stage 1 Task 1.1: the next sub-plan"), ("prove",), ("file", "Proofs again")], **SUB)
+if len(f8) == 1 and shas[OWN][:8] in f8[0]["rule"]:
+    ok("a part whose commits wrote this plan's records is its own, though another run began after it")
+else:
+    bad("the plan's own part is known by its records", f"rc={r.returncode} {str(f8)[:500]} {filed_late.notes}")
+# Catches: a record its writer's tree does not match blocked, though the task's commit does.
+r, f8, shas = filed_late("moved-since", [
+    ("code", TWICE, OWN), ("prove",), ("code", TWICE + "# a\n", "Stage 1 green"),
+    ("code", MORE, "Sub-plan 1 green"), ("file", "Proofs filed")], **SUB)
+if not any(f["severity"] == "blocking" for f in f8):
+    ok("a record proven at its task's commit and filed after the close does not block")
+else:
+    bad("the task's commit is read for a record filed after the close", f"rc={r.returncode} {str(f8)[:600]}")
+# Catches: a sibling plan's part of the branch taken for this plan's, and its commit named.
+r, f8, shas = filed_late("wrong-part", [
+    ("code", TWICE, OWN), ("code", MORE, LATER), ("prove",), ("file", FILED),
+    ("code", MORE + "# ours\n", "Stage 1 green"),
+    ("code", MORE + "# theirs\n", "Stage 1 Task 1.1: theirs"), ("code", MORE + "# theirs, too\n", "Stage 1 green")])
+if not any(shas["Stage 1 Task 1.1: theirs"][:8] in f["rule"] for f in f8):
+    ok("a record written outside the part taken for the plan's names no sibling's commit")
+    said = [n for n in filed_late.notes if "finding 8 NOT CHECKED for the age" in n and shas[FILED][:8] in n]
+    (ok if len(said) == 1 else bad)("...and says its age was NOT CHECKED")
+else:
+    bad("a wrong part gives no verdict", f"rc={r.returncode} {str(f8)[:600]}")
+# Catches: a proof of code that was dropped, passed because an earlier plan's commit held it.
+r, f8, shas = filed_late("their-state", [
+    ("code", TWICE, "Stage 1 Task 1.1: theirs"), ("code", CALC + "# a\n", "Stage 1 green"),
+    ("code", CALC + "# b\n", OWN), ("code", TWICE, None), ("prove",), ("code", CALC + "# c\n", None),
+    ("file", "Stage 1 green")])
+if r.returncode == 1 and any(f["severity"] == "blocking" for f in f8):
+    ok("a record matching only another plan's commit still blocks")
+else:
+    bad("another plan's Task 1.1 proves nothing here", f"rc={r.returncode} {str(f8)[:600]}")
+# A re-proof inside its own stage is ordinary, and still named: a note, never a finding.
+plan, proj, env = rec_world("re-proof")
+for text_, subj_ in ((TWICE, OWN), (MORE, "Stage 1 Task 1.2: calc")):
+    (proj / "calc.py").write_text(text_)
+    commit(proj, env, subj_)
+prove_task(plan, proj)
+commit(proj, env, FILED)
+r, doc = run_json(str(plan), "--repo", str(proj))
+said = [n for n in (doc or {}).get("notes", []) if "claim-1.json" in n and "Task 1.1" in n]
+if r.returncode == 0 and len(said) == 1:
+    ok("a record made on a sibling task's code is named in a note, and the run stays clean")
+else:
+    bad("a same-stage re-proof is a note", json.dumps(doc, indent=2)[:900])
+r, f8, shas = filed_late("after-green", [("code", TWICE, OWN), ("code", TWICE, None), ("code", MORE, "Stage 1 green"),
+                                         ("prove",), ("file", FILED)])
+if len(f8) == 1 and "later code" in f8[0]["rule"] and f8[0]["severity"] == "advisory":
+    ok("a record made on other code after its stage closed is reported")
+else:
+    bad("a proof made after its stage's green is late", f"rc={r.returncode} {str(f8)[:600]}")
+# Catches: a proof made in time and committed late called invalid: its task's code is what it proved.
+r, f8, shas = filed_late("made-in-time", [("code", TWICE, OWN), ("prove",), ("code", MORE, LATER), ("file", FILED)])
+if f8 and all(f["severity"] == "advisory" and "proof drift" in f["rule"] for f in f8):
+    ok("a record made on its task's code and committed after a later task is drift, not a missing proof")
+else:
+    bad("a record that matches its task's commit is valid", f"rc={r.returncode} {str(f8)[:600]}")
+# The second: a plan before this one on the branch has a task of the same number.
+for label, before in (("no-task-commit", []), ("their-task", [
+        ("code", CALC + "# theirs\n", "Stage 1 Task 1.1: theirs"), ("code", CALC + "# theirs, too\n", "Stage 1 green"),
+        ("code", CALC + "# ours\n", "Stage 1 Task 1.1: ours"), ("code", CALC + "# ours, too\n", "Stage 1 green")])):
+    steps = before + [("code", TWICE, None), ("prove",), ("file", "calc: twice")]
+    r, f8, shas = filed_late(label, steps)
+    want = "task commit not found" if not before else shas.get("Stage 1 Task 1.1: ours", "-")[:8]
+    if [f["severity"] for f in f8 if want in f["rule"]] == ["advisory"]:
+        ok(f"{label}: the record is tied to this plan's own task commit, or to none")
+    else:
+        bad(f"{label}: want `{want}`", f"rc={r.returncode} {str(f8)[:600]}")
+
 # Drift is advisory at every stage state: a closed stage (gate fully ticked, its `Stage 1
 # green` commit holding calc.py as proven) and an open one alike. The line says which:
 # a closed stage's drift is a later change, an open stage's a record that no longer fits.
@@ -3321,6 +3539,36 @@ for local_ in (False, True):
             "as a glob)", json.dumps(f8 + task_findings(doc or {}, 9), indent=2)[:900]
             if doc else r.stderr)
 
+# Catches: the same glob where the task's own commit cannot rescue the reading. The record
+# was made again in a later commit that is not the task's, so only the commit that wrote it
+# holds the code it proves: read as a glob, the decoy's commit is taken for that one.
+plan, proj, env = rec_world("rec-glob-late")
+gplan = plan.with_name("2026-10-04-rec[1]*-plan.md")
+plan.rename(gplan)
+(proj / "calc.py").write_text(CALC + "\n\ndef twice(a):\n    return 2 * a\n")
+subprocess.run(["git", "-C", str(proj), "add", "-A"], check=True, env=env)
+prove_task(gplan, proj)
+commit(proj, env, "Stage 1 Task 1.1: twice")
+(proj / "calc.py").write_text(CALC + "\n\ndef twice(a):\n    return a * 2\n")
+subprocess.run(["git", "-C", str(proj), "add", "-A"], check=True, env=env)
+prove_task(gplan, proj)
+commit(proj, env, "tidy twice")
+decoy = proj / "proof" / "2026-10-04-rec1x-plan" / "1.1"
+decoy.mkdir(parents=True)
+shutil.copy(proj / "proof" / gplan.stem / "1.1" / "claim-1.json", decoy / "claim-1.json")
+(proj / "calc.py").write_text(CALC + "\n\ndef twice(a):\n    return a + a\n")
+subprocess.run(["git", "-C", str(proj), "add", "-f", "-A", "--", "proof/2026-10-04-rec1x-plan",
+                "calc.py"], check=True, env=env)
+subprocess.run(["git", "-C", str(proj), "commit", "-q", "-m", "decoy"], check=True, env=env)
+r, doc = run_json(str(gplan), "--repo", str(proj))
+f8 = task_findings(doc, 8) if doc else []
+if doc is not None and f8 and all("proof drift" in f["rule"] for f in f8) and not task_findings(doc, 9):
+    ok("a plan stem with glob characters: a record made again is read at the commit that wrote it")
+else:
+    bad("a record made again under a stem with `[`, `*` must be read at its own commit (red if git "
+        "reads it as a glob)", json.dumps(f8 + task_findings(doc or {}, 9), indent=2)[:900]
+        if doc else r.stderr)
+
 # Catches: a plan renamed without `git mv proof/<old> proof/<new>`. Its records stay
 # under the old stem, which no plan names any more: reported, advisory, with the step.
 plan, proj, env = rec_world("rec-orphan")
@@ -3627,9 +3875,6 @@ for name, gate, want in (
     else:
         bad(name, got)
 
-for d_ in _tmpdirs:
-    shutil.rmtree(d_, ignore_errors=True)
-
 # The default range starts after the previous stage's green commit -- this plan's own. On a
 # branch sub-plans share, sub-plan 3's `Sub-plan 3 Stage 1 green` is not sub-plan 4's boundary.
 _rs = importlib.util.module_from_spec(importlib.util.spec_from_file_location("pfa_since", SCRIPT))
@@ -3677,7 +3922,9 @@ said("findings 1, 3, 5 and 11 then run (red if the baseline lies elsewhere)",
      {1, 3, 5, 11} <= set(doc["checks_run"]) and not {1, 3, 5, 11} & {c["finding"] for c in doc["checks_not_run"]}
      and "no baseline" not in r.stdout + r.stderr, (doc.get("checks_run"), doc.get("checks_not_run")))
 before = taken()[0].read_bytes()
-start(proj, plan, "finish", 1, evidence="Completed")
+# its tasks were built in this run, so they say what they decide before it may end
+plan.write_text(plan.read_text().replace("- **Status:**", "- **Decides:** nothing — a page\n- **Cases:** one — a page\n- **Status:**"))
+said("the run finishes", start(proj, plan, "finish", 1, evidence="Completed")[0] == 0, "")
 rc, again = start(proj, plan, source="owner: again", scope="plan", plan=str(plan))
 said("a second init after finish keeps the first baseline",
      rc == 0 and "kept" in again.get("baseline", "") and [p.read_bytes() for p in taken()] == [before], again)
@@ -3718,6 +3965,958 @@ outside.write_text("# Plan\n")
 rc, got = start(proj, Path("plan.md"))
 said("a tracked link to a plan outside git still gets its baseline", rc == 0 and len(taken()) == 1, got)
 
+# ---------- finding 12: a green stage with no gate review before it
 print()
+print("finding 12 — a stage gone green before its gate review was dispatched")
+
+
+def review_plan(tier="standard", note=""):
+    return ("# Plan\n\n## Preflight\n\n- [ ] Review scope: `review-scope: " + tier + " — code`\n\n"
+            "## Stage 1: parser\n\n### Task 1.1: parse\n- **Status:** [ ]\n"
+            "- **Test:** `python3 t.py` — parses\n\n### Stage 1 Gate\n\n- [ ] `make test`\n"
+            + note + "\n## Stage 2: docs\n\n### Task 2.1: docs\n- **Status:** [ ]\n"
+            "- **Test:** `python3 d.py` — documents\n\n### Stage 2 Gate\n\n- [ ] `make test`\n")
+
+
+def row(hhmm, description, event="dispatch", kind="planning:code-reviewer"):
+    r = {"ts": f"2026-10-02T{hhmm}:00+00:00", "session_id": "s", "event": event}
+    r.update({"subagent_type": kind, "description": description} if event == "dispatch"
+             else {"agent_type": kind, "agent_id": "a1"})
+    return r
+
+
+BEGAN = row("09:00", "find the parser", kind="Explore")
+OPENED = {"ts": "2026-10-02T09:00:00+00:00", "event": "open", "plan": "/elsewhere/2026-10-02-r-plan.md"}
+
+
+def review_world(label, rows, tier="standard", note="", commits=None, body="",
+                 name="2026-10-02-r-plan.md", snapshot=None, green_file="notes.md", plan_note=None, docs_from=None, files=None, redate=None):
+    """A project whose Stage 1 went green at 10:00, and the dispatch log beside it."""
+    plan = newdir(f"{label}-plans") / name
+    plan.write_text(review_plan(tier, note))
+    proj, env = newrepo(f"{label}-proj")
+    shas, code = {}, "f.py"
+    for n, (subject, author, committer) in enumerate(commits or [
+            ("Stage 1 Task 1.1: parse", "09:30", "09:30"), ("Stage 1 green", "10:00", "10:00")]):
+        code = "notes.md" if subject == docs_from else code
+        target = green_file if subject in ("Stage 1 green", "Stage 2 green") and code == "f.py" else code
+        for name, content in (files or {}).get(subject, {target: f"x = {n}\n"}).items():
+            if callable(content):
+                content(proj / name, dict(env, GIT_AUTHOR_DATE=f"2026-10-02T{author}:00+00:00",
+                                          GIT_COMMITTER_DATE=f"2026-10-02T{committer}:00+00:00"))
+            elif isinstance(content, bytes):
+                (proj / name).write_bytes(content)
+            else:
+                (proj / name).write_text(content)
+        at = dict(env, GIT_AUTHOR_DATE=f"2026-10-02T{author}:00+00:00",
+                  GIT_COMMITTER_DATE=f"2026-10-02T{committer}:00+00:00")
+        if subject == redate:
+            at["GIT_COMMITTER_DATE"] = "2026-10-09T09:00:00+00:00"
+        shas[subject] = commit(proj, at, subject + (body if subject == "Stage 1 green" else ""))
+    if rows is not None:
+        (proj / ".claude").mkdir()
+        (proj / ".claude/dispatch-log.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    if snapshot:
+        run(str(plan), "--snapshot", "--repo", str(proj))
+        taken_at = next((proj / ".claude/plan-baseline").glob("*.json"))
+        base = json.loads(taken_at.read_text())
+        base["captured_at"], base["repo_head"] = f"2026-10-02T{snapshot}:00+00:00", None
+        taken_at.write_text(json.dumps(base))
+    if plan_note:
+        plan.write_text(plan.read_text() + plan_note(shas))
+    r, doc = run_json(str(plan), "--repo", str(proj))
+    return r, doc or {}, shas
+
+
+def f12(label, rows, **kw):
+    r, doc, shas = review_world(label, rows, **kw)
+    return findings_of(doc, 12), doc, shas, r
+
+
+# Catches: the finding silent. The review came 9 minutes after the green.
+got, doc, shas, r = f12("late", [BEGAN, row("10:09", "Stage 1 Tier-2 review")])
+if len(got) == 1 and got[0].get("commit") == shas["Stage 1 green"][:8] \
+        and "Stage 1" in got[0]["rule"] and "10:09" in got[0]["text"] and 12 in doc["checks_run"]:
+    ok("a review dispatched 9 minutes after `Stage 1 green` is reported, with its time and the commit")
+else:
+    bad("a late review is finding 12", json.dumps(doc, indent=2)[:900])
+got, doc, _, r = f12("early", [row("09:58", "Stage 1 Tier-2 review")])
+if not got and 12 in doc.get("checks_run", []):
+    ok("a review 2 minutes before the green is not reported")
+else:
+    bad("a review before the green is clean", json.dumps(doc, indent=2)[:900])
+# Catches: the green's committer time read alone. The green was re-stamped past the review.
+got, doc, _, r = f12("restamped", [BEGAN, row("10:09", "Stage 1 Tier-2 review")], commits=[
+    ("Stage 1 Task 1.1: parse", "09:30", "09:30"), ("Stage 1 green", "10:00", "10:30")])
+if len(got) == 1:
+    ok("a green re-stamped to after its late review is still reported")
+else:
+    bad("the green's earlier date is the one compared", json.dumps(doc, indent=2)[:900])
+got, doc, _, r = f12("none-at-all", [BEGAN, row("09:40", "Stage 1 Task 1.1 quick review"),
+                                     row("09:45", "Stage 1 gate evaluator")])
+if len(got) == 1 and "no gate review" in got[0]["text"]:
+    ok("a task's review and an evaluator are not the stage's review")
+else:
+    bad("only a gate review of the stage counts", json.dumps(doc, indent=2)[:900])
+for tier in ("none", "light"):
+    got, doc, _, r = f12(f"tier-{tier}", [row("10:09", "Stage 1 Tier-2 review")], tier=tier)
+    if not got:
+        ok(f"tier {tier} owes no review per stage and is not judged")
+    else:
+        bad(f"tier {tier} is not judged", json.dumps(got)[:400])
+# A review that names no stage and no task is the review of the stage it falls in. Two of one
+# owner's 66 runs (2026-12-22) worded them so.
+for said_as in ("Tier-2 review, whole plan diff", "Tier-2 pass A: integrity"):
+    got, doc, _, r = f12("unnamed", [BEGAN, row("09:50", said_as)])
+    if not got and 12 in doc.get("checks_run", []):
+        ok(f"`{said_as}` before the green counts for the stage it falls in")
+    else:
+        bad("a review naming no stage counts for the stage it falls in", json.dumps(got)[:400])
+got, doc, _, r = f12("unnamed-late", [BEGAN, row("10:09", "Tier-2 review, whole plan diff")])
+if len(got) == 1:
+    ok("...and one after the green does not")
+else:
+    bad("a late review naming no stage does not clear the green", json.dumps(doc, indent=2)[:900])
+# Catches: any description holding "review" or "pass" read as the stage's review.
+for said_as, kind in (("review existing parser", "Explore"), ("fix review findings", "general-purpose"),
+                      ("second pass on the docs", "general-purpose"),
+                      ("Tier-1 quick review of the parser", "planning:code-reviewer")):
+    got, doc, _, r = f12("not-a-review", [BEGAN, row("09:50", said_as, kind=kind)])
+    if len(got) == 1:
+        ok(f"`{kind}: {said_as}` is not the stage's gate review")
+    else:
+        bad(f"`{kind}: {said_as}` clears nothing", json.dumps(doc.get("notes"))[:300])
+got, doc, _, r = f12("reviewer", [BEGAN, row("09:50", "read the whole diff for a review")])
+if not got:
+    ok("a reviewer agent whose review names no stage counts")
+else:
+    bad("a reviewer agent's unnamed review counts", json.dumps(got)[:300])
+for line, owed in (("review: Tier-1 skipped — trivial one-line task", True),
+                   ("review: Tier-1 not run — Task 1.1 is docs-only", True),
+                   ("review: Tier-2 not run — non-trivial diff, ran out of time", True),
+                   ("review: Tier-2 skipped — docs only", False),
+                   ("review: Tier-2 not run — the stage changes no code", False),
+                   ("review: Tier-2 not run — trivial diff", False)):
+    got, doc, _, r = f12("line", [BEGAN], body="\n\n" + line)
+    if len(got) == (1 if owed else 0):
+        ok(f"`{line}` {'excuses nothing' if owed else 'excuses the review'}")
+    else:
+        bad(f"`{line}` must {'not ' if owed else ''}excuse the review", json.dumps(doc.get("findings"))[:300])
+# Catches: a stage run on a host that logs no dispatch (Codex) read as a missing review,
+# because an earlier stage ran on one that does.
+two = [("Stage 1 Task 1.1: parse", "09:30", "09:30"), ("Stage 1 green", "10:00", "10:00"),
+       ("Stage 2 Task 2.1: docs", "10:30", "10:30"), ("Stage 2 green", "11:00", "11:00")]
+hosts = [BEGAN, row("09:50", "Stage 1 Tier-2 review"),
+         dict(row("10:50", "", "start"), session_id="codex"),
+         dict(row("10:55", "", "stop"), session_id="codex")]
+got, doc, _, r = f12("two-hosts", hosts, commits=two)
+if not got and any("finding 12 NOT CHECKED for Stage 2" in n for n in doc.get("notes", [])):
+    ok("a stage whose agents were logged with no dispatch row is NOT CHECKED, not missing")
+else:
+    bad("a session that logs no dispatch cannot show a review missing", json.dumps(doc, indent=2)[:900])
+got, doc, _, r = f12("one-host", hosts[:2] + [row("10:50", "", "start")], commits=two)
+if len(got) == 1 and "Stage 2" in got[0]["rule"]:
+    ok("...while one whose session does log dispatches is a missing review")
+else:
+    bad("a session that logs dispatches shows a review missing", json.dumps(doc, indent=2)[:900])
+# Catches: a review that names one stage counted as the unnamed review of the next.
+for said_as in ("Stage 1 Tier-2 review", "Sub-plan 1 Stage 1 Tier-2 review", "Stage 1 whole-diff review"):
+    got, doc, _, r = f12("late-then-none", [BEGAN, row("10:09", said_as)], commits=two)
+    if [f["rule"].split(" went")[0] for f in got] == ["Stage 1", "Stage 2"]:
+        ok(f"`{said_as}`, late for Stage 1, is not Stage 2's review")
+    else:
+        bad(f"`{said_as}` must not clear Stage 2", json.dumps(got)[:600])
+# Catches: the worker that repairs a review's findings counted as the review.
+for said_as in ("Fix Tier-2 review findings", "Apply whole-diff review fixes", "Address the Tier-2 review",
+                "Triage Tier-2 review findings", "Fixing Tier-2 review findings",
+                "Applying the whole-diff review", "Resolves Tier-2 review findings",
+                "Addressed the Tier-2 review", "Applied whole-diff review fixes",
+                "Repaired Tier-2 review findings", "Implemented Tier-2 review findings"):
+    got, doc, _, r = f12("fixer", [BEGAN, row("09:50", said_as, kind="general-purpose")])
+    if len(got) == 1:
+        ok(f"`{said_as}` is a repair, not a review")
+    else:
+        bad(f"`{said_as}` clears nothing", json.dumps(doc.get("notes"))[:300])
+# Catches: a verb read inside a longer word.
+got, doc, _, r = f12("implementation", [BEGAN, row("09:50", "Implementation Tier-2 review", kind="general-purpose")])
+if not got:
+    ok("`Implementation Tier-2 review` is a review")
+else:
+    bad("a review whose first word only starts like a repair counts", json.dumps(got)[:300])
+got, doc, _, r = f12("sub-over-tasks", [BEGAN], body='\n\nreview: Tier-2 SUBSTITUTED over Task 1.1..1.3 '
+                     'diff — owner, 2026-10-02: "do it inline"')
+if not got:
+    ok("a Tier-2 substitution whose range names tasks still excuses the stage's review")
+else:
+    bad("a Tier-2 line that names tasks is the stage's", json.dumps(got)[:300])
+# Catches: the version bump of the plan before read as this plan's code.
+got, doc, _, r = f12("their-bump", [BEGAN, row("10:09", "Stage 1 Tier-2 review")], commits=[
+    ("Stage 1 Task 1.1: theirs", "08:30", "08:30"), ("Stage 1 green ", "08:40", "08:40"),
+    ("chore: bump", "08:50", "08:50"),
+    ("Stage 1 Task 1.1: docs", "09:30", "09:30"), ("Stage 1 green", "10:00", "10:00")],
+    docs_from="Stage 1 Task 1.1: docs")
+if not got:
+    ok("the bump that closed the plan before is not this docs-only stage's code")
+else:
+    bad("another plan's close-out is not this stage's work", json.dumps(got)[:600])
+# Catches: a first stage whose code came under a subject naming no task, skipped unread.
+got, doc, _, r = f12("untasked", [BEGAN, row("10:09", "Stage 1 Tier-2 review")], commits=[
+    ("parser: add", "09:30", "09:30"), ("Stage 1 green", "10:00", "10:00")], green_file="notes.md")
+if len(got) == 1:
+    ok("a stage whose code commit names no task is still judged")
+else:
+    bad("the first stage's code is read from the start of the plan's part", json.dumps(doc, indent=2)[:900])
+
+# A log that does not reach back to the green says nothing about it: another plan's log, or
+# another worktree's. The opening row `init` writes in it is what proves it was already open; a
+# snapshot is kept beside the log, so it says nothing about a log that was lost.
+late_only = [row("10:09", "Stage 1 Tier-2 review")]
+got, doc, _, r = f12("uncovered", late_only)
+if not got and any("finding 12 NOT CHECKED for Stage 1" in n for n in doc.get("notes", [])):
+    ok("a green older than the log is NOT CHECKED")
+else:
+    bad("a green older than the log is NOT CHECKED", json.dumps(doc, indent=2)[:900])
+got, doc, _, r = f12("covered", [OPENED, *late_only])
+if len(got) == 1:
+    ok("...unless the run's opening row is older than the green: then the first dispatch was late")
+else:
+    bad("an opening row older than the green shows the log was open", json.dumps(doc, indent=2)[:900])
+got, doc, _, r = f12("log-lost", late_only, snapshot="09:00")
+if not got and any("finding 12 NOT CHECKED for Stage 1" in n for n in doc.get("notes", [])):
+    ok("a snapshot older than the green, and a log that starts after it: NOT CHECKED")
+else:
+    bad("a snapshot does not show the log was open", json.dumps(doc, indent=2)[:900])
+got, doc, _, r = f12("other-run", [dict(BEGAN, ts="2026-09-01T10:00:00+00:00"),
+                                   row("09:58", "", "start")], commits=[
+    ("chore: base", "09:10", "09:10"), ("Stage 1 Task 1.1: parse", "09:30", "09:30"),
+    ("Stage 1 green", "10:00", "10:00")])
+if not got and any("finding 12 NOT CHECKED: no dispatch rows" in n for n in doc.get("notes", [])):
+    ok("dispatches of an earlier run only: NOT CHECKED")
+else:
+    bad("only this run's dispatches make the log an answer", json.dumps(doc, indent=2)[:900])
+
+# The close-out dispatches of the plan before are not this plan's, though they come after its
+# last green.
+got, doc, _, r = f12("before-us", [row("09:16", "Plan close-out evaluator", kind="general-purpose")], commits=[
+    ("Stage 1 Task 1.1: theirs", "08:30", "08:30"), ("Stage 1 green ", "09:15", "09:15"),
+    ("chore: bump", "09:20", "09:20"),
+    ("Stage 1 Task 1.1: parse", "09:30", "09:30"), ("Stage 1 green", "10:00", "10:00")])
+if not got and any("finding 12 NOT CHECKED: no dispatch rows" in n for n in doc.get("notes", [])):
+    ok("a dispatch between the earlier plan's last green and its last commit is not this plan's")
+else:
+    bad("the plan's window opens at the last commit before it", json.dumps(doc, indent=2)[:900])
+
+# Catches: a log that cannot answer (Codex's) read as a review nobody dispatched.
+for label, rows, why in (("codex", [row("09:58", "", "start"), row("09:59", "", "stop")],
+                          "no dispatch rows"), ("nolog", None, "no dispatch log")):
+    got, doc, _, r = f12(label, rows)
+    if not got and 12 not in doc.get("checks_run", []) \
+            and f"finding 12 NOT CHECKED: {why}" in doc.get("notes", []) and r.returncode != 4:
+        ok(f"{why}: said as NOT CHECKED, never as a finding")
+    else:
+        bad(f"{why} must read NOT CHECKED", json.dumps(doc, indent=2)[:900])
+for label, line in (("sub", "`review: SUBSTITUTED — the owner asked for my own read`"),
+                    ("docs", "`review: Tier-2 not run — docs-only diff`"),
+                    ("owner", '`review: Tier-2 not run — owner, 2026-10-02: "skip it here"`')):
+    for where in ("note", "body"):
+        kw = {"note": "\n**Stage 1 handoff:** done\n" + line + "\n"} if where == "note" else {
+            "body": "\n\n" + line.strip("`")}
+        got, doc, _, r = f12(f"{label}-{where}", [BEGAN], **kw)
+        if not got:
+            ok(f"a review the report excuses ({label}, in the {where}) is not reported missing")
+        else:
+            bad(f"{label} in the {where} excuses the review", json.dumps(got)[:400])
+got, doc, _, r = f12("excuse", [BEGAN],
+                     body="\n\nreview: Tier-2 not run — not mandated, ran out of time")
+if len(got) == 1:
+    ok("`not run` with no owner's words and code in the stage excuses nothing")
+else:
+    bad("an executor's own excuse does not excuse the review", json.dumps(doc, indent=2)[:900])
+# A Stage 1 done with no dispatch, its review sent after the green: the log's first row is that
+# review. The opening row `init` writes shows the log was open; without one the note gives the time.
+for taken in (OPENED, None):
+    got, doc, _, r = f12(f"first-row-{bool(taken)}", [taken] * bool(taken) + [row("10:09", "Stage 1 Tier-2 review")])
+    said = " ".join([*(f["text"] for f in got), *doc.get("notes", [])])
+    if len(got) == (1 if taken else 0) and "dispatched at 2026-10-02T10:09" in said:
+        ok(f"a late review that is the log's first dispatch, {'with' if taken else 'without'} an opening row: its time is given")
+    else:
+        bad("a late review that opens the log must be told", json.dumps(doc, indent=2)[:900])
+# Catches: an earlier sub-plan's `Stage 1` review counted for this sub-plan's Stage 1.
+got, doc, _, r = f12("sibling", [row("09:10", "Stage 1 Tier-2 review"),
+                                 row("09:35", "find the parser", kind="Explore")],
+                     name="2026-10-02-m-sub-02-b-plan.md", commits=[
+    ("Stage 1 green", "09:15", "09:15"), ("Sub-plan 1 green", "09:20", "09:20"),
+    ("Stage 1 Task 1.1: parse", "09:30", "09:30"), ("Stage 1 green ", "10:00", "10:00")])
+if len(got) == 1:
+    ok("the review of an earlier sub-plan's Stage 1 does not count for this one's")
+else:
+    bad("only a review inside this plan's part of the history counts", json.dumps(doc, indent=2)[:900])
+
+# ---------- finding 13: a commit whose date was moved
+print()
+print("finding 13 — a commit dated before its parent, and a green with two dates")
+
+
+def f13(label, commits, plan_note=None):
+    r, doc, shas = review_world(label, [BEGAN, row("09:35", "Stage 1 Tier-2 review")], commits=commits,
+                                plan_note=plan_note)
+    return findings_of(doc, 13), doc, shas, r
+
+
+# Catches: the parent comparison dropped. The fix was made after the green and dated before it.
+got, doc, shas, r = f13("backdated", [
+    ("Stage 1 Task 1.1: parse", "09:30", "09:30"), ("Stage 1 green", "10:00", "10:00"),
+    ("Stage 1 gate fix: the parser", "09:50", "09:50")])
+if len(got) == 1 and got[0]["severity"] == "blocking" and r.returncode == 1 \
+        and got[0]["commit"] == shas["Stage 1 gate fix: the parser"][:8] and "10:00" in got[0]["text"]:
+    ok("a commit dated before its parent blocks with exit 1, naming the commit and the parent's date")
+else:
+    bad("a backdated commit is a blocking finding 13", json.dumps(doc, indent=2)[:900])
+if got and "no clock" not in got[0]["rule"] and "owner" in got[0]["rule"]:
+    ok("...and says a wrong clock does this too, and that the owner settles it")
+else:
+    bad("the finding must not claim no clock does it", json.dumps(got)[:600])
+moved = [("Stage 1 Task 1.1: parse", "09:30", "09:30"), ("Stage 1 green", "10:00", "10:00"),
+         ("Stage 1 gate fix: the parser", "09:50", "09:50")]
+# Catches: no way out — a pushed commit made on a slow clock would keep every later gate red.
+for label, words, want in (
+        ("accepted", 'owner, 2026-10-02: "the laptop clock was slow, keep it"', "advisory"),
+        ("claimed", "the laptop clock was slow", "blocking")):
+    got, doc, shas, r = f13(label, moved, plan_note=lambda shas, words=words: (
+        f"\n## Notes\n\nCommit {shas['Stage 1 gate fix: the parser'][:10]} is dated before its parent — {words}\n"))
+    if len(got) == 1 and got[0]["severity"] == want:
+        ok(f"a plan line naming the commit {'and quoting the owner makes it' if want == 'advisory' else 'with no owner words leaves it'} {want}")
+    else:
+        bad(f"{label}: finding 13 must be {want}", json.dumps(got)[:600])
+got, doc, shas, r = f13("other-sha", moved, plan_note=lambda shas: (
+    f"\n## Notes\n\nCommit {shas['Stage 1 green'][:10]}: owner, 2026-10-02: \"keep it\"\n"))
+if len(got) == 1 and got[0]["severity"] == "blocking":
+    ok("the owner's words about another commit do not settle this one")
+else:
+    bad("the line must name the commit", json.dumps(got)[:600])
+got, doc, shas, r = f13("two-dates", [
+    ("Stage 1 Task 1.1: parse", "09:30", "09:30"), ("Stage 1 green", "14:07", "16:57")])
+if len(got) == 1 and got[0]["severity"] == "advisory" and r.returncode == 4 \
+        and "14:07" in got[0]["text"] and "16:57" in got[0]["text"]:
+    ok("a green written at 14:07 and committed at 16:57 is advisory, with both times")
+else:
+    bad("a green with two dates is an advisory finding 13", json.dumps(doc, indent=2)[:900])
+got, doc, shas, r = f13("rebased-task", [
+    ("Stage 1 Task 1.1: parse", "09:30", "09:55"), ("Stage 1 green", "10:00", "10:00")])
+if not got and 13 in doc.get("checks_run", []) and r.returncode == 0:
+    ok("a rebased task commit that is not a green prints nothing")
+else:
+    bad("only a green's two dates are read", json.dumps(doc, indent=2)[:900])
+# Catches: another plan's backdated commit blocking this one's gate.
+got, doc, shas, r = f13("theirs", [
+    ("Stage 1 Task 1.1: theirs", "08:30", "08:30"), ("Stage 1 green ", "09:00", "09:00"),
+    ("chore: bump", "08:50", "08:50"),
+    ("Stage 1 Task 1.1: parse", "09:30", "09:30"), ("Stage 1 green", "10:00", "10:00")])
+if not got:
+    ok("a backdated commit of the plan before this one is not this plan's finding")
+else:
+    bad("only this plan's own commits are read", json.dumps(got)[:600])
+
+print()
+# ---------- finding 14: code changed after a green, before the next stage began
+def f14(label, commits, files=None, **kw):
+    r, doc, shas = review_world(label, [BEGAN, row("09:35", "Stage 1 Tier-2 review"),
+                                        row("10:50", "Stage 2 Tier-2 review")],
+                                commits=commits, files=files, **kw)
+    return findings_of(doc, 14), doc, shas, r
+
+
+TASK1, GREEN1 = ("Stage 1 Task 1.1: parse", "09:30", "09:30"), ("Stage 1 green", "10:00", "10:00")
+TASK2, GREEN2 = ("Stage 2 Task 2.1: docs", "10:30", "10:30"), ("Stage 2 green", "11:00", "11:00")
+FOLLOW = "Stage 1 gate review follow-up"
+# Catches: the subject read instead of the diff; no known run called its late fix a gate fix.
+for said_as in (FOLLOW, "Stage 1 gate fix: the parser", "Stage 2 prep: one helper",
+                "Stage 1 Task 1.1: the parser again", "Stage 1 gate fix (Task 1.1): refuse it until Task 2.1",
+                "Stage 1 gate fix: refuse it until Task 2.1", "Stage 3 review follow-up",
+                "Stage 1 green — review fixes", "Stage 1 green (round 2)"):
+    got, doc, shas, r = f14("follow-up", [TASK1, GREEN1, (said_as, "10:10", "10:10"), TASK2, GREEN2])
+    if len(got) == 1 and got[0]["severity"] == "advisory" and got[0]["commit"] == shas[said_as][:8] \
+            and shas["Stage 1 green"][:8] in got[0]["text"] and "f.py" in got[0]["text"] \
+            and 14 in doc["checks_run"]:
+        ok(f"`{said_as}` changing code after `Stage 1 green` is reported, with the file and the green")
+    else:
+        bad(f"`{said_as}` after the green is finding 14", json.dumps(doc, indent=2)[:900])
+for said_as in ("Stage 2 Task 2.9: apply review fixes", "Stage 3 Task 3.1: not in this plan", "Stage 0 green",
+                "Refactor ahead of Task 2.1", "Stage 7 Task 2.1: x"):
+    got, doc, shas, r = f14("not-held", [TASK1, GREEN1, (said_as, "10:10", "10:10"),
+                                         ("Tidy", "10:20", "10:20"), TASK2, GREEN2])
+    if [g["commit"] for g in got] == [shas[said_as][:8], shas["Tidy"][:8]]:
+        ok(f"`{said_as}`, which the plan does not hold, hides neither itself nor the commit after it")
+    else:
+        bad(f"`{said_as}` ends no stretch", json.dumps(doc, indent=2)[:900])
+got, doc, shas, r = f14("folded", [TASK1, GREEN1, TASK2, GREEN2], files={"Stage 1 green": {"f.py": "x = 9\n"}})
+if len(got) == 1 and got[0]["severity"] == "advisory" and got[0]["commit"] == shas["Stage 1 green"][:8] \
+        and "holds code" in got[0]["rule"] and "f.py" in got[0]["text"]:
+    ok("code inside the one `Stage 1 green` is reported: no check and no review ran on that commit")
+else:
+    bad("code folded into the green", json.dumps(doc, indent=2)[:900])
+for label, said_as, touched in (
+        ("handoff", "Stage 1 handoff", {"2026-10-02-r-plan.md": "# Plan\n"}),
+        ("docs", "Say what the parser reads", {"README.md": "reads f\n"}),
+        ("record", "Stage 1 proof", {"NOTICE": "x\n"})):
+    got, doc, shas, r = f14(label, [TASK1, GREEN1, (said_as, "10:10", "10:10"), TASK2, GREEN2],
+                            files={said_as: touched})
+    if not got and 14 in doc.get("checks_run", []):
+        ok(f"a commit touching only {next(iter(touched))} is not a code change")
+    else:
+        bad(f"{label}: prose after a green is not finding 14", json.dumps(doc, indent=2)[:900])
+got, doc, shas, r = f14("clean", [TASK1, GREEN1, TASK2, GREEN2])
+if not got and 14 in doc.get("checks_run", []):
+    ok("a run with nothing after its greens is clean")
+else:
+    bad("a clean run has no finding 14", json.dumps(doc, indent=2)[:900])
+# Catches: the last green left out, or every later plan's work charged to this one.
+LATE = ("Repair the parser", "11:20", "11:20")
+for label, line, want in (("live", "", 1), ("same-day", "\n**Completed:** 2026-10-02 — commits: x\n", 1),
+                          ("later", "\n**Completed:** 2026-10-01 — commits: x\n", 0)):
+    got, doc, shas, r = f14(label, [TASK1, GREEN1, TASK2, GREEN2, LATE], plan_note=lambda shas, line=line: line)
+    if len(got) == want:
+        ok(f"{label}: code after the last green is {'reported' if want else 'later work once the plan is completed'}")
+    else:
+        bad(f"{label}: want {want} finding 14", json.dumps(got)[:600])
+# Catches: the work of a stage whose commits name no task charged to the green before it.
+got, doc, shas, r = f14("no-task", [TASK1, GREEN1, ("Stage 2 work: the docs parser", "10:20", "10:20"),
+                                    ("Repair the docs parser", "10:30", "10:30"), GREEN2])
+if not got:
+    ok("a stage whose commits name no task begins at the first one naming the stage")
+else:
+    bad("`Stage 2 work` opens a stage with no task commit", json.dumps(got)[:600])
+got, doc, shas, r = f14("no-task-live", [TASK1, GREEN1, ("Stage 2 prep: one helper", "10:20", "10:20")])
+if len(got) == 1:
+    ok("a stage named before its first task, and not green yet, has not begun")
+else:
+    bad("`Stage 2 prep` in a live run is after the green", json.dumps(got)[:600])
+# Catches: a behaviour change read as a version bump, or a source file read as release notes.
+def swap(label, before, after, name="m.py", want=1, also=None):
+    got, doc, shas, r = f14("swap", [TASK1, GREEN1, TASK2, GREEN2, ("Tidy", "11:20", "11:20")], files={
+        TASK1[0]: {name: before, **{k: v[0] for k, v in (also or {}).items()}},
+        "Tidy": {name: after, **{k: v[1] for k, v in (also or {}).items()}}})
+    if len(got) == want:
+        ok(f"{label} is {'a code change' if want else 'a version bump'}")
+    else:
+        bad(f"{label}: want {want} finding 14", json.dumps(got)[:600])
+
+
+swap("a threshold 0.5 -> 0.9", "THRESHOLD = 0.5\n", "THRESHOLD = 0.9\n")
+swap("a list of numbers", 'STEPS = "4.8.16"\n', 'STEPS = "4.8.32"\n')
+swap("a conversion_rate", "conversion_rate = 100\n", "conversion_rate = 1\n")
+swap("a condition that reads api_version", "if api_version >= 2 and n < 3:\n", "if api_version >= 2 and n < 30:\n")
+swap("a minimum version compared with", 'if version >= "1.2.0":\n', 'if version >= "1.3.0":\n')
+swap("an api_version", "api_version = 2\n", "api_version = 3\n")
+swap("src/changelog.py", "x = 1\n", "x = 2\n", name="changelog.py")
+VERSION = ('"version": "0.1.0"\n', '"version": "0.2.0"\n')
+swap("a bump beside a replaced binary", *VERSION, name="m.json", also={"a.bin": (b"\0one", b"\0two")})
+swap("a bump beside a chmod", *VERSION, name="m.json", also={"run.sh": ("x\n", lambda p, env: p.chmod(0o755))})
+for text in ('version = "{}"\n', "Version: {}\n", "<version>{}</version>\n", '__version__ = "{}"\n',
+             'versionName = "{}"\n'):
+    swap(f"`{text.strip()}`", text.format("0.1.0"), text.format("0.2.0"), want=0)
+swap("`versionCode = N`", "versionCode = 6\n", "versionCode = 7\n", want=0)
+# Catches: an honest bump reported, in the forms real projects write one.
+for text in ('export const VERSION = "{}";\n', 'versionName "{}"\n', "VERSION   ?= {}\n", "VERSION := {}\n",
+             '    static let version = "{}"\n', 'pub const VERSION: &str = "{}";\n', "version='{}'\n",
+             "**Version:** {}\n"):
+    swap(f"`{text.strip()}`", text.format("0.1.0"), text.format("0.2.0"), want=0)
+for name in ("VERSION", "VERSION.txt", ".version"):
+    swap(f"a bare version in {name}", "0.1.0\n", "0.2.0\n", name=name, want=0)
+swap("a bare version in m.py", "0.1.0\n", "0.2.0\n")
+swap("a word in VERSION", "0.1.0\n", "beta\n", name="VERSION")
+# A mirror of the version is part of the bump: the same line, but for the number declared here.
+for text in ("  <string>{}</string>\n", ': "${{APP_VERSION:=v{}}}"\n', 'label("v{} · about")\n',
+             "Depends: app-core (= {}), libc6\n"):
+    swap(f"the mirror `{text.strip()}` beside its declaration", *VERSION, name="m.json", want=0,
+         also={"mirror": (text.format("0.1.0"), text.format("0.2.0"))})
+swap("a mirror's number with no declaration", 'label("v0.1.0")\n', 'label("v0.2.0")\n')
+swap("a mirror of another number", *VERSION, name="m.json", also={"mirror": ("pin 3.1.0\n", "pin 3.2.0\n")})
+swap("a mirror whose line changes more", *VERSION, name="m.json",
+     also={"mirror": ("app 0.1.0 on\n", "app 0.2.0 off\n")})
+swap("a longer number holding the version", *VERSION, name="m.json",
+     also={"mirror": ("pin 10.1.0\n", "pin 10.2.0\n")})
+for op in (">=", "<", ">", "=<"):
+    swap(f"a limit `{op}` at the version", *VERSION, name="m.json",
+         also={"limit.py": (f'if have {op} "0.1.0":\n', f'if have {op} "0.2.0":\n')})
+    swap(f"a limit `{op}` with no space", *VERSION, name="m.json",
+         also={"limit.txt": (f"lib{op}0.1.0\n", f"lib{op}0.2.0\n")})
+for text in ('<string name="v">{}</string>\n', "version => '{}'\n"):
+    swap(f"the mirror `{text.strip()}`", *VERSION, name="m.json", want=0,
+         also={"mirror": (text.format("0.1.0"), text.format("0.2.0"))})
+# Catches: a dependency's version read as the project's own.
+POM = ("<project>\n  <version>{}</version>\n  <dependencies>\n    <dependency>\n      <artifactId>log</artifactId>\n"
+       "      <version>{}</version>\n    </dependency>\n  </dependencies>\n</project>\n")
+CARGO = '[package]\nname = "app"\nversion = "{}"\n\n[dependencies.serde]\nversion = "{}"\n'
+for name, text in (("pom.xml", POM), ("Cargo.toml", CARGO)):
+    swap(f"a dependency's version in {name}", text.format("0.1.0", "2.14.1"), text.format("0.1.0", "2.17.0"), name=name)
+    swap(f"a dependency's version beside the project's in {name}", text.format("0.1.0", "2.14.1"),
+         text.format("0.2.0", "2.17.0"), name=name)
+    swap(f"the project's version in {name}", text.format("0.1.0", "2.14.1"), text.format("0.2.0", "2.14.1"),
+         name=name, want=0)
+swap("a version after the dependencies closed", "<a>\n<dependency>\n</dependency>\n<version>0.1.0</version>\n</a>\n",
+     "<a>\n<dependency>\n</dependency>\n<version>0.2.0</version>\n</a>\n", name="pom.xml", want=0)
+os.environ.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="diff.noprefix", GIT_CONFIG_VALUE_0="true")
+swap("a bare version in VERSION, with diff.noprefix set", "0.1.0\n", "0.2.0\n", name="VERSION", want=0)
+for k_ in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
+    del os.environ[k_]
+
+
+# Catches: an edit made while resolving a merge, in no commit's own diff.
+def merged(path, env):
+    def git(*a):
+        subprocess.run(["git", *a], cwd=path.parent, check=True, env=env, capture_output=True)
+    git("checkout", "-q", "-b", "side")
+    (path.parent / "NOTICE").write_text("side\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "Side prose")
+    git("checkout", "-q", "-")
+    git("merge", "--no-commit", "--no-ff", "side")
+    path.write_text("x = 'edited in the merge'\n")
+
+
+got, doc, shas, r = f14("merge", [TASK1, GREEN1, ("Merge branch 'side'", "10:20", "10:20"), TASK2, GREEN2],
+                        files={"Merge branch 'side'": {"f.py": merged}})
+if len(got) == 1 and "f.py" in got[0]["text"] and got[0]["text"].startswith("Merge"):
+    ok("code edited while resolving a merge after the green is reported")
+else:
+    bad("a merge's own change is finding 14", json.dumps(got)[:600])
+# Catches: a rebase after completion moving the plan's own late change past its last day.
+got, doc, shas, r = f14("rebased", [TASK1, GREEN1, TASK2, GREEN2, ("Repair the parser", "11:20", "11:20")],
+                        files={"Repair the parser": {"f.py": lambda p, env: p.write_text("x = 99\n")}},
+                        plan_note=lambda shas: "\n**Completed:** 2026-10-02 — commits: x\n", redate="Repair the parser")
+if len(got) == 1:
+    ok("a late change re-committed after the plan's last day is still its own")
+else:
+    bad("the written date decides whether a commit is the plan's", json.dumps(got)[:600])
+# Catches: the close-out's own version bump called a change the gate never saw.
+MANIFEST = '{{"version": "{}", "limit": {}}}\n'
+BUMP = ("Raise the version", "11:20", "11:20")
+for label, after, want in (("bump", ("0.2.0", 5), 0), ("bump-and-more", ("0.2.0", 6), 1), ("number", ("0.1.0", 6), 1),
+                           ("bump with notes", ("0.2.0", 5), 0)):
+    got, doc, shas, r = f14(label, [TASK1, GREEN1, TASK2, GREEN2, BUMP], files={
+        TASK1[0]: {"manifest.json": MANIFEST.replace(", ", ",\n").format("0.1.0", 5)},
+        BUMP[0]: {"manifest.json": MANIFEST.replace(", ", ",\n").format(*after),
+                  **({"app.metainfo.xml": "<release/>\n", "changelog-7.txt": "New.\n"} if "notes" in label else {})}})
+    if len(got) == want:
+        ok(f"{label}: {'reported' if want else 'a commit that only raises a version is not'}")
+    else:
+        bad(f"{label}: want {want} finding 14", json.dumps(got)[:600])
+
+# ---------- finding 15: the evidence's commit, and the code the green holds
+def f15(label, evidence, commits=None, files=None):
+    """`evidence` is the green's report, given the shas of the commits before the green."""
+    plan = newdir(f"{label}-plans") / "2026-10-02-r-plan.md"
+    plan.write_text(review_plan())
+    proj, env = newrepo(f"{label}-proj")
+    shas = {}
+    for n, subject in enumerate(commits or ["Stage 1 Task 1.1: parse", "Stage 1 gate fix: the parser"]):
+        for name in (files or {}).get(subject, ["f.py"]):
+            (proj / name).write_text(f"x = {n}\n")
+        shas[subject] = commit(proj, env, subject)
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "Stage 1 green\n\n" + evidence(shas)],
+                   cwd=proj, check=True, env=env)
+    r, doc = run_json(str(plan), "--repo", str(proj))
+    return findings_of(doc or {}, 15), doc or {}, r
+
+
+ONE, FIX = "Stage 1 Task 1.1: parse", "Stage 1 gate fix: the parser"
+got, doc, r = f15("behind", lambda s: f"evidence: make test — host at {s[ONE][:8]}")
+if len(got) == 1 and got[0]["severity"] == "advisory" and "f.py" in got[0]["text"] and 15 in doc["checks_run"]:
+    ok("evidence taken one code change before the green's parent is reported, with the file")
+else:
+    bad("evidence on other code is finding 15", json.dumps(doc, indent=2)[:900])
+for label, line, why in (
+        ("parent", lambda s: f"evidence: make test — host at {s[FIX][:8]}", "evidence at the green's parent"),
+        ("ticked", lambda s: f"evidence: make test — host at `{s[FIX]}`.", "a full sha in backquotes"),
+        ("two", lambda s: f"evidence: make test — host at {s[ONE][:8]}; the fix's tests — host at {s[FIX][:8]}",
+         "a fix re-run at the parent, after the stage's run"),
+        ("red-green", lambda s: f"evidence: make test — host at {s[ONE][:8]} RED and {s[FIX][:8]} green",
+         "the later of two commits joined by `and`"),
+        ("two-lines", lambda s: f"evidence: make test — host at {s[FIX][:8]}\nevidence: old run — host at {s[ONE][:8]}",
+         "one of two evidence lines at the parent"),
+        ("wrapped", lambda s: f"evidence: make test — host;\n  lint — host\n  at {s[FIX][:8]}\nrounds: 0 of 2", "a wrapped line"),
+        ("wrapped-colon", lambda s: f"evidence: make test — host\n  lint: host at {s[FIX][:8]}", "a wrapped line with a colon"),
+        ("bold", lambda s: f"**evidence:** make test — host at {s[FIX][:8]}", "a bold evidence line"),
+        ("bold-word", lambda s: f"**Evidence**: make test — host at {s[FIX][:8]}", "`**Evidence**:`"),
+        ("flush-wrap", lambda s: f"evidence: make test — host\nat {s[FIX][:8]}", "a line wrapped flush left"),
+        ("item-wrap", lambda s: f"- evidence: make test — host\n  lint: host at {s[FIX][:8]}", "a wrapped list item"),
+        ("no-line", lambda s: "rounds: 0 of 2", "a report with no evidence line")):
+    got, doc, r = f15(label, line)
+    if not got and 15 in doc.get("checks_run", []):
+        ok(f"{why} is clean")
+    else:
+        bad(f"{label}: {why} is clean", json.dumps(doc, indent=2)[:900])
+for label, line in (("no-at", "evidence: make test — host"), ("not-a-sha", "evidence: make test — host at 12 o'clock"),
+                    ("elsewhere", "evidence: make test — host\nreview: Tier-2 over a at deadbeef"),
+                    # Catches: the next line of a bold or an indented report joined to the evidence.
+                    ("bold-report", "**evidence:** make test — host\n**review:** Tier-2 over a at deadbeef"),
+                    ("bold-words", "**evidence**: make test — host\n**review**: Tier-2 over a at deadbeef"),
+                    ("list-report", "  - evidence: make test — host\n  - review: Tier-2 over a at deadbeef"),
+                    ("bare-next", "evidence: make test — host\nreview:\n  Tier-2 over a at deadbeef")):
+    got, doc, r = f15(label, lambda s, line=line: line)
+    if len(got) == 1 and got[0]["severity"] == "advisory" and "evidence names no commit" in got[0]["rule"]:
+        ok(f"{label}: `evidence names no commit`")
+    else:
+        bad(f"{label}: evidence with no commit is said", json.dumps(doc, indent=2)[:900])
+got, doc, r = f15("prose-since", lambda s: f"evidence: make test — host at {s[ONE][:8]}", files={FIX: ["README.md"]})
+if not got:
+    ok("prose changed since the evidence is no other code")
+else:
+    bad("only a code file makes the evidence stale", json.dumps(got)[:600])
+# Catches: a commit of another repository, or one a rebase dropped, read as clean or as stale.
+got, doc, r = f15("foreign", lambda s: "evidence: make test — host at 0123456789")
+if not got and any("finding 15 NOT CHECKED" in n and "0123456789" in n for n in doc.get("notes", [])):
+    ok("evidence at a commit this repo does not hold is NOT CHECKED, and says so")
+else:
+    bad("an unknown commit is a note", json.dumps(doc, indent=2)[:900])
+
+
+# ---------- finding 16: a dispatched task nobody saw red
+def f16(label, commits):
+    """The audit over (subject, body, {path: text}) commits, after a base commit."""
+    plan, proj, env = rec_world(label)
+    shas = []
+    for subject, body, files in commits:
+        for name, text_ in files.items():
+            (proj / name).parent.mkdir(parents=True, exist_ok=True)
+            (proj / name).write_text(text_)
+        subprocess.run(["git", "add", "-A"], cwd=proj, check=True, env=env)
+        subprocess.run(["git", "commit", "-q", "-m", f"{subject}\n\n{body}"], cwd=proj, check=True, env=env)
+        shas.append(subprocess.run(["git", "rev-parse", "HEAD"], cwd=proj, check=True, capture_output=True,
+                                   text=True).stdout.strip())
+    r, doc = run_json(str(plan), "--repo", str(proj))
+    return findings_of(doc or {}, 16), doc or {}, shas
+
+
+SENT = "Executor: dispatched — general-purpose"
+SEEN = "RED: python3 tests/test_calc.py failed at 2026-10-04T10:12:00Z — AssertionError\n\n" + SENT
+got, doc, shas = f16("unseen", [("Stage 1 Task 1.1: calc", SENT, {"calc.py": TWICE}),
+                                ("Stage 1 Task 1.2: more", SEEN, {"calc.py": MORE}),
+                                ("Stage 1 Task 1.3: less", SENT, {"b.py": "x = 1\n"})])
+if len(got) == 1 and got[0]["severity"] == "advisory" and shas[0][:8] in got[0]["text"] \
+        and shas[2][:8] in got[0]["text"] and shas[1][:8] not in got[0]["text"] and 16 in doc["checks_run"]:
+    ok("the dispatched task commits with no RED line are listed in one advisory, and no other")
+else:
+    bad("a dispatched task nobody saw red is finding 16", json.dumps(doc, indent=2)[:900])
+for label, commits, why in (
+        ("seen", [("Stage 1 Task 1.1: calc", SEEN, {"calc.py": TWICE})], "a RED line"),
+        ("inline", [("Stage 1 Task 1.1: calc", "Executor: inline", {"calc.py": TWICE})], "an inline task"),
+        ("records", [("Stage 1 Task 1.1: proofs", SENT, {"proof/x/1.1/note.md": "x\n"})], "a commit of records alone"),
+        ("no-task", [("Tidy", SENT, {"calc.py": TWICE})], "a commit of no task")):
+    got, doc, shas = f16(label, commits)
+    if not got and 16 in doc.get("checks_run", []):
+        ok(f"{why} is no finding 16")
+    else:
+        bad(f"{label}: {why} is no finding 16", json.dumps(got)[:600])
+
+# ---------- finding 17: a stage with no sheet ready to close
+# Every combination of the stage, its sheet, the run on record and where the plan lies. The
+# expected severities are the sheet of the plan that brought this in, written before the code.
+SHEET_LINES = ("- **Decides:** whether it is late — from its date — cannot tell: a moved clock → a note\n"
+               "- **Cases:** log: open | closed\n")
+SHEET_PLAN = ("# Project Plan: x\n\n## Stage 1: one\n\n### Task 1.1: a\n- **Status:** [{a}]\n" + SHEET_LINES
+              + "\n### Stage 1 Gate\n\n- [{g}] `true`\n\n## Stage 2: two\n\n### Task 2.1: b\n- **Status:** [ ]\n" + SHEET_LINES
+              + "\n### Stage 2 Gate\n\n- [ ] `true`\n")
+ATTACKED = ("# Stage 1 attack — x\n\n## Attack\nAgent: {agent}\nCommit: {commit}\n\n### Task 1.1: a\n"
+            "- Case: the log is a folder\n  Came back: exit 0\n  Verdict: {verdict}\n")
+OWNER = 'a friend — owner, 2026-10-02: "they tried it"'
+SHEET_KINDS = {"absent": None, "ready to start": "", "ready to close": "t.py::a", "unreadable": b"\xff\xfe\x00"}
+
+
+def sheet_world(label, stage, where):
+    """A repo at the point where Stage 1 is `stage`, with the plan in it or beside it."""
+    proj, env = newrepo(f"f17-{label}")
+    home = proj if where == "in git" else newdir(f"f17-{label}-records")
+    plan = home / "2026-10-02-x-plan.md"
+    plan.write_text(SHEET_PLAN.format(a=" " if stage == "not begun" else "x", g="x" if stage == "already green" else " "))
+    (proj / ".gitignore").write_text(".claude/\nproof/\n")
+    (proj / "m.py").write_text("x = 1\n")
+
+    commit(proj, env, "base")
+    if stage != "not begun":
+        (proj / "m.py").write_text("x = 2\n")
+        commit(proj, env, "Stage 1 Task 1.1: a\n\nExecutor: inline")
+    if stage == "already green":
+        (proj / "m.py").write_text("x = 3\n")
+        commit(proj, env, "Stage 1 green")
+    return plan, proj
+
+
+def set_sheet(proj, kind, stage=1):
+    path = proj / "proof" / "2026-10-02-x-plan" / f"stage-{stage}" / "checks.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = SHEET_KINDS[kind]
+    path.with_name("attack.md").unlink(missing_ok=True)
+    if kind == "ready to close":    # ready also means that somebody else tried the check
+        path.with_name("attack.md").write_text(ATTACKED.format(agent=OWNER, commit="abc1234", verdict="holds"))
+    if body is None:
+        path.unlink(missing_ok=True)
+    else:
+        path.write_bytes(body if isinstance(body, bytes) else (
+            f"## Task {stage}.1: a\n{SHEET_LINES}- log: open — expected: late — test: {body}\n"
+            f"- log: closed — expected: not late — test: {body}\n").encode())
+
+
+def set_run(proj, plan, whose, stage):
+    path = proj / ".claude" / "plan-progress.json"
+    path.parent.mkdir(exist_ok=True)
+    path.unlink(missing_ok=True)
+    if whose != "none":
+        at = {"not begun": (1, "preflight"), "under test": (1, "gate"), "already green": (2, "task")}[stage]
+        path.write_text(json.dumps({"schema_version": 2, "disposition": "working", "stage": at[0], "phase": at[1], "task": "",
+                                    "plan": str(plan if whose == "on this plan" else plan.with_name("2026-10-03-y-plan.md"))}))
+
+
+wrong, n = [], 0
+for stage, where in itertools.product(("under test", "already green", "not begun"), ("in git", "outside git")):
+    plan, proj = sheet_world(f"{stage}-{where}".replace(" ", "-"), stage, where)
+    for kind, whose in itertools.product(SHEET_KINDS, ("on this plan", "on another", "none")):
+        n += 1
+        set_sheet(proj, kind)
+        set_run(proj, plan, whose, stage)
+        found, notes = _gm.scan_sheets(plan, plan.read_text(), proj)
+        got = [f["severity"] for f in found] + ["note"] * len(notes)
+        if stage == "not begun" or kind == "ready to close":
+            want = []
+        elif whose != "on this plan":
+            want = ["note"]
+        else:
+            want = ["blocking"] if stage == "under test" else ["advisory"]
+        said = json.dumps([found, notes], ensure_ascii=False)
+        if got != want or (want and "Stage 1" not in said) or "Stage 2" in said:
+            wrong.append((stage, kind, whose, where, got, want))
+if n == 72 and not wrong:
+    ok("finding 17: every stage, sheet, run and place gives the severity the rule gives")
+else:
+    bad(f"finding 17: {len(wrong)} of {n} combinations are wrong", json.dumps(wrong[:6], indent=1))
+
+plan, proj = sheet_world("cli", "under test", "outside git")
+set_run(proj, plan, "on this plan", "under test")
+for kind, code, part in (("absent", 1, "the stage's sheet"), ("ready to start", 1, "the test of `log: open`"),
+                         ("unreadable", 1, "cannot be read")):
+    set_sheet(proj, kind)
+    r, doc = run_json(str(plan), "--repo", str(proj))
+    f17 = findings_of(doc or {}, 17)
+    if r.returncode == code and len(f17) == 1 and part in f17[0]["text"] and "stage-brief.py checks" in f17[0]["evidence"] \
+            and "before the code" in f17[0]["rule"] and 17 in doc["checks_run"]:
+        ok(f"finding 17, {kind}: exit {code}, the missing part, the command, and what it cannot tell")
+    else:
+        bad(f"finding 17, {kind}", json.dumps(f17)[:700] + r.stderr[:300])
+set_sheet(proj, "ready to close")
+r, doc = run_json(str(plan), "--repo", str(proj))
+if not findings_of(doc or {}, 17) and 17 in (doc or {}).get("checks_run", []):
+    ok("finding 17: a sheet ready to close reports nothing, and the check ran")
+else:
+    bad("a sheet ready to close is no finding 17", json.dumps(doc)[:600])
+r, doc = run_json(str(plan))
+if any(c["finding"] == 17 for c in (doc or {}).get("checks_not_run", [])):
+    ok("finding 17 with no --repo is NOT RUN, and says so")
+else:
+    bad("finding 17 must be NOT RUN without --repo", json.dumps(doc)[:600])
+# while the stage's tasks are still being built, only what it needed to start is asked
+two = SHEET_PLAN.replace("### Stage 1 Gate", "### Task 1.2: later\n- **Status:** [ ]\n- **Decides:** nothing — a page\n"
+                         "- **Cases:** one — a page\n\n### Stage 1 Gate")
+plan.write_text(two.format(a="x", g=" "))
+for kind, phase, want in (("ready to start", "task", []), ("ready to start", "gate", ["close"]), ("absent", "task", ["start"])):
+    set_sheet(proj, kind)
+    set_run(proj, plan, "on this plan", "under test")
+    state = json.loads((proj / ".claude" / "plan-progress.json").read_text())
+    (proj / ".claude" / "plan-progress.json").write_text(json.dumps({**state, "phase": phase}))
+    got = [f["rule"] for f in _gm.scan_sheets(plan, plan.read_text(), proj)[0]]
+    if len(got) == len(want) and all(f"not ready to {w}" in g for w, g in zip(want, got)):
+        ok(f"finding 17: a stage still being built, phase {phase}, sheet {kind}: {want or 'nothing'}")
+    else:
+        bad(f"finding 17: being built, phase {phase}, sheet {kind}", str(got))
+# what makes a stage begun, one sign at a time, with no sheet
+for sign in ("a task's commit", "the run's state", "a ticked task", "none"):
+    plan, proj = sheet_world(f"sign-{sign}".replace(" ", "-").replace("'", ""), "under test" if sign == "a task's commit" else "not begun", "outside git")
+    plan.write_text(SHEET_PLAN.format(a="x" if sign == "a ticked task" else " ", g=" "))
+    set_run(proj, plan, "on this plan", "not begun")
+    if sign == "the run's state":
+        (proj / ".claude" / "plan-progress.json").write_text(json.dumps(
+            {"plan": str(plan), "stage": 1, "phase": "task", "task": "1.1", "disposition": "working"}))
+    got = [f["severity"] for f in _gm.scan_sheets(plan, plan.read_text(), proj)[0]]
+    if got == ([] if sign == "none" else ["blocking"]):
+        ok(f"finding 17: begun by {sign}: {got or 'nothing'}")
+    else:
+        bad(f"finding 17: begun by {sign}", str(got))
+# a `Stage 1 green` of another plan stands after this plan's file and before its work
+for order, box in itertools.product(("before the plan", "before its work", "after its work", "with no task named"), (" ", "x")):
+    plan, proj = sheet_world(f"whose-{order.replace(' ', '-')}-{box}", "not begun", "outside git")
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    inside = proj / plan.name
+    inside.write_text(SHEET_PLAN.format(a=box, g=box))
+    steps = {"before the plan": ("Stage 1 green", "plan", "Task 1.1: a"), "before its work": ("plan", "Stage 1 green", "Task 1.1: a"),
+             "after its work": ("plan", "Task 1.1: a", "Stage 1 green"),
+             "with no task named": ("plan", "the reader", "Stage 1 green")}[order]
+    for n, subject in enumerate(steps):
+        subprocess.run(["git", "add", inside.name] if subject == "plan" else ["git", "add", "m.py"], cwd=proj, check=True, env=env)
+        subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", subject], cwd=proj, check=True, env=env)
+        (proj / "m.py").write_text(f"x = {n + 10}\n")
+    set_run(proj, inside, "on this plan", "already green")     # the run has gone on to Stage 2
+    got = [f["severity"] for f in _gm.scan_sheets(inside, inside.read_text(), proj)[0]]
+    # no commit names a task and nothing is ticked: nobody can tell that this plan's stage was begun
+    if got == ([] if (order, box) == ("with no task named", " ") else ["advisory"] if order in ("after its work", "with no task named") else ["blocking"]):
+        ok(f"finding 17: a green {order}, gate [{box}]: {got}")
+    else:
+        bad(f"finding 17: a green {order}, gate [{box}]", str(got))
+# where the run is: the stage an unfinished run is in is never excused, and one it left owes all of it
+for stage, at in itertools.product(("already green", "under test"), ((1, "gate", "working"), (1, "task", "working"), (1, "closeout", "complete"),
+                                                                    (2, "task", "working"), (2, "closeout", "complete"))):
+    plan, proj = sheet_world(f"at-{stage}-{'-'.join(map(str, at))}".replace(" ", "-"), stage, "outside git")
+    if stage == "under test":       # one task committed, none ticked: the stage is half built
+        plan.write_text(SHEET_PLAN.format(a=" ", g=" "))
+    set_sheet(proj, "ready to start")
+    set_run(proj, plan, "on this plan", stage)
+    (proj / ".claude" / "plan-progress.json").write_text(json.dumps(
+        {"plan": str(plan), "stage": at[0], "phase": at[1], "task": "", "disposition": at[2]}))
+    got = [f["severity"] for f in _gm.scan_sheets(plan, plan.read_text(), proj)[0] if "Stage 1" in f["rule"] + f["text"]]
+    want = ((["blocking"] if at in ((1, "gate", "working"), (1, "task", "working")) else ["advisory"]) if stage == "already green" else
+            [] if at in ((1, "task", "working"), (2, "closeout", "complete")) else ["blocking"])
+    said = f"finding 17: a stage {stage}, the run at Stage {at[0]}, {at[1]}, {at[2]}"
+    ok(f"{said}: {want or 'nothing'}") if got == want else bad(said, f"{got}, not {want}")
+# the run may live in another worktree
+plan, proj = sheet_world("worktree", "under test", "outside git")
+subprocess.run(["git", "worktree", "add", "-q", "-b", "side", str(proj / ".claude" / "side")], cwd=proj, check=True, capture_output=True)
+set_run(proj, plan, "on this plan", "under test")
+got = [f["severity"] for f in _gm.scan_sheets(plan, plan.read_text(), proj / ".claude" / "side")[0]]
+ok("finding 17: the run in the main worktree is found from a linked one") if got == ["blocking"] else bad("a run in another worktree", str(got))
+
+# one sheet, every reader: the state tool, the audit, the commit check and `checks` give one answer
+sys.path.insert(0, str(SCRIPT.parent))
+import plan_state as _ps  # noqa: E402
+WHOLE = SHEET_LINES + "- log: open — expected: late — test: t.py::a\n- log: closed — expected: in time — test: t.py::a\n"
+ONE = {"whole": (WHOLE, "ready"), "no file": (None, "not ready"), "a test missing": (WHOLE.replace("in time — test: t.py::a", "in time — test:"), "not ready"),
+       "a note under the last line": (WHOLE.replace("in time — test: t.py::a", "in time — test:") + "Still to do.\n", "not ready"),
+       "a case twice": (WHOLE + "- log: open — expected: early — test:\n", "not ready"),
+       "another rule": (WHOLE.replace("from its date", "from its size"), "not ready"),
+       "one byte that is not UTF-8": (WHOLE.replace("late", "caf\udce9"), "unreadable"), "a symlink": (WHOLE, "unreadable")}
+for (kind, (body, want)), proof in itertools.product(ONE.items(), ("local", "tracked")):
+    plan, proj = sheet_world(f"one-{len(kind)}-{proof}", "under test", "outside git")
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    if proof == "tracked":
+        (proj / ".gitignore").write_text(".claude/\n")
+    (proj / ".claude").mkdir(exist_ok=True)
+    (proj / ".claude" / "plan-progress.json").write_text(json.dumps({"plan": str(plan), "phase": "gate", "stage": 1}))
+    path = proj / "proof" / plan.stem / "stage-1" / "checks.md"
+    path.parent.mkdir(parents=True)
+    if body is not None:
+        real = path.with_name("elsewhere.md") if kind == "a symlink" else path
+        real.write_bytes(("## Task 1.1: a\n" + body).encode("utf-8", "surrogateescape"))
+        if real != path:
+            path.symlink_to(real.name)
+    path.with_name("attack.md").write_text(ATTACKED.format(agent=OWNER, commit="abc1234", verdict="holds"))
+    answers = {}
+    found, _ = _gm.scan_sheets(plan, plan.read_text(), proj)
+    answers["audit"] = "ready" if not found else "unreadable" if "cannot be read" in found[0]["text"] else "not ready"
+    try:
+        got = _ps.sheet_gate({"owner": {"root": str(proj)}, "plan": str(plan), "stage": 1, "phase": "gate", "task": "1.1"},
+                             "transition", {"phase": "task", "stage": 2})
+        answers["state"] = "unreadable" if "note" in got else "ready"
+    except _ps.StateError:
+        answers["state"] = "not ready"
+    r = subprocess.run([sys.executable, str(SCRIPT.with_name("stage-brief.py")), "checks", "--plan", str(plan), "--repo", str(proj),
+                        "--stage", "1"], capture_output=True, text=True)
+    answers["checks"] = "unreadable" if r.returncode == 2 else "ready" if "and to close." in r.stdout else "not ready"
+    if body is None:
+        path.unlink()   # `checks` has just written it
+    HOOK = SCRIPT.parents[3] / "hooks" / "commit-check.sh"
+    hook = lambda command: subprocess.run(["bash", str(HOOK)], capture_output=True, text=True, env=env, input=json.dumps(  # noqa: E731
+        {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(proj)})).stdout
+    hook("git status")
+    commit(proj, env, "Stage 1 green") if proof == "tracked" else subprocess.run(
+        ["git", "commit", "-q", "--allow-empty", "-m", "Stage 1 green"], cwd=proj, check=True, env=env)
+    text = hook("git commit")
+    answers["commit check"] = "ready" if "Stage 1 sheet" not in text else "unreadable" if "cannot be read" in text else "not ready"
+    if set(answers.values()) == {want}:
+        ok(f"one sheet ({kind}, proof/ {proof}): every reader says {want}")
+    else:
+        bad(f"one sheet ({kind}, proof/ {proof}): {want}", f"{answers}\n{text[:500]}")
+
+# the attack on the stage's checks: every report and log, for the audit, the state tool and the commit check
+
+
+def attack_answers(numbered):
+    """None when every reader gives the rule's answer, else what each said."""
+    n, ((where, proof), report, log) = numbered
+    plan, proj = sheet_world(f"attack-{n}", "under test", where)
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    if proof == "tracked":
+        (proj / ".gitignore").write_text(".claude/\n")
+        commit(proj, env, "chore: keep the records")
+    (proj / ".claude").mkdir(exist_ok=True)
+    (proj / ".claude" / "plan-progress.json").write_text(json.dumps({"plan": str(plan), "phase": "gate", "stage": 1}))
+    set_sheet(proj, "ready to close")
+    path = proj / "proof" / plan.stem / "stage-1" / "attack.md"
+    sha, when = (subprocess.run(["git", "log", "-1", f"--format={f}"], cwd=proj, capture_output=True, text=True).stdout.strip() for f in ("%h", "%cI"))
+    path.unlink()
+    if report == "not text":
+        path.write_bytes(b"\xff\xfe\x00")
+    elif report == "a folder":
+        path.mkdir()
+        (path / "x").write_text("x")
+    elif report != "absent":
+        path.write_text(ATTACKED.format(agent="general-purpose a1", commit=sha, verdict="holds" if report == "holds" else "broken: silent"))
+    later, opened = (_gm.rr.ts(when) + _gm.rr.datetime.timedelta(minutes=m) for m in (1, -1))
+    rows = [] if log == "not known to be open" else [{"event": "open", "plan": str(plan), "ts": opened.isoformat()}]
+    rows += {"has the row": [{"event": "dispatch", "description": "Stage 1 attack"}],
+             "no dispatch rows": [{"event": "start"}, {"event": "stop"}]}.get(log, [{"event": "dispatch", "description": "Stage 1 Tier-2 review"}])
+    (proj / ".claude" / "dispatch-log.jsonl").write_text("".join(json.dumps({"ts": later.isoformat(), "session_id": "s", **r}) + "\n" for r in rows))
+    want = ("blocking" if report != "holds" or log == "open, no row" else "nothing" if log == "has the row" else "note")
+    found, notes = _gm.scan_sheets(plan, plan.read_text(), proj)
+    got = {"audit": found[0]["severity"] if found else "note" if notes else "nothing"}
+    try:
+        r = _ps.sheet_gate({"owner": {"root": str(proj)}, "plan": str(plan), "stage": 1, "phase": "gate", "task": "1.1"},
+                           "transition", {"phase": "task", "stage": 2})
+        got["state"] = "note" if "note" in r else "nothing"
+    except _ps.StateError:
+        got["state"] = "blocking"
+    if report == "a folder" and got["state"] == "note":
+        got["state"] = "blocking"   # the move goes on with a note; the audit and the commit check fail it
+    hook = lambda command: subprocess.run(["bash", str(HOOK)], capture_output=True, text=True, env=env, input=json.dumps(  # noqa: E731
+        {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(proj)})).stdout
+    hook("git status")
+    subprocess.run(["git", "add", "-A"], cwd=proj, check=True, env=env)
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "Stage 1 green"], cwd=proj, check=True, env=env)
+    text = hook("git commit")
+    named = _gm.re.findall(r"Stage 1 (?!green)[^;]*", text.replace("Stage 1 Task", "Task"))     # whatever it says of the stage, a crash of its own included
+    got["commit check"] = "nothing" if not named else "note" if all("NOT CHECKED" in n for n in named) else \
+        "crash" if "unreadable (" in text else "blocking"
+    if set(got.values()) != {want} or found and "stage-brief.py attack" not in found[0]["evidence"]:
+        return where, proof, report, log, want, got, found and found[0]["text"], text[150:900]
+    return None
+
+
+rows = list(enumerate(itertools.product((("in git", "local"), ("outside git", "local"), ("outside git", "tracked")),
+                                        ("absent", "holds", "broken", "not text", "a folder"),
+                                        ("has the row", "open, no row", "not known to be open", "no dispatch rows"))))
+with ThreadPoolExecutor(8) as pool:
+    wrong, n = [w for w in pool.map(attack_answers, rows) if w], len(rows)
+ok(f"finding 17, the attack: {n} reports, logs and places, one answer from every reader") if not wrong else bad(
+    f"finding 17, the attack: {len(wrong)} of {n} are wrong", json.dumps(wrong[:4], indent=1))
+plan, proj = sheet_world("attack-green", "already green", "outside git")
+set_run(proj, plan, "on this plan", "already green")
+set_sheet(proj, "ready to close")
+(proj / "proof" / plan.stem / "stage-1" / "attack.md").unlink()
+got = _gm.scan_sheets(plan, plan.read_text(), proj)[0]
+ok("finding 17: a stage green before with no attack is advisory") if [f["severity"] for f in got] == ["advisory"] and "an attack" in got[0]["text"] \
+    else bad("a green stage with no attack", str(got))
+
+plan, proj = sheet_world("ticked", "under test", "outside git")
+set_run(proj, plan, "on this plan", "under test")
+# the gate's boxes are ticked before the green commit: the stage is still the one under test
+plan.write_text(SHEET_PLAN.format(a="x", g="x"))
+set_sheet(proj, "absent")
+got = [f["severity"] for f in _gm.scan_sheets(plan, plan.read_text(), proj)[0]]
+ok("finding 17: a ticked gate with no green commit is still under test") if got == ["blocking"] else bad("ticked, not green", str(got))
+nothing = SHEET_PLAN.replace(SHEET_LINES, "- **Decides:** nothing — a page\n- **Cases:** one — a page\n").format(a="x", g=" ")
+got = _gm.scan_sheets(plan, nothing, proj)
+ok("finding 17: a stage whose tasks build no check owes no sheet") if got == ([], []) else bad("no check, no sheet", str(got))
+(proj / "proof" / plan.stem / "stage-1" / "attack.md").write_text(ATTACKED.format(agent=OWNER, commit="abc1234", verdict="broken: silent"))
+got = _gm.scan_sheets(plan, nothing, proj)
+ok("finding 17: a break on record stays owed when the plan says the task builds nothing") if [f["severity"] for f in got[0]] == ["blocking"] \
+    and "broke at abc1234" in got[0][0]["text"] else bad("a break and no check", str(got))
+
 print(f"passed {passed}, failed {failed}")
 sys.exit(1 if failed else 0)

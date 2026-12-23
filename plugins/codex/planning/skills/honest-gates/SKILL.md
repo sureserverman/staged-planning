@@ -175,7 +175,9 @@ agent dispatch, so they are **untiered — they run at every review scope includ
    population the defect belongs to — as a *command*, in the commit: `grep -rl`,
    a list of siblings, every caller of the changed symbol. Fix every member, then
    derive one test from the set — a fix scoped from the one counterexample regenerates
-   on the next sibling.
+   on the next sibling. For a check that decides something, the set is its rule's cases:
+   every combination of what may vary, each expected result written before the code
+   (the stage's sheet, executing-plans Step 3.0).
 
 2. **Revert the fix; the suite must go red.** It binds a verdict-producing checker and a
    task the plan marks `Proof: required`. If it stays green you do not have a

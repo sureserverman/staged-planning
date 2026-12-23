@@ -207,6 +207,8 @@ Master: [2026-12-11-bar-master-plan.md](2026-12-11-bar-master-plan.md)
 
 ### Task 1.1: First
 - **Status:** [x]
+- **Decides:** nothing — a page
+- **Cases:** one — a page
 - **Depends on:** none
 - **Blocks:** Task 1.2
 - **Dispatch:** NO
@@ -214,6 +216,8 @@ Master: [2026-12-11-bar-master-plan.md](2026-12-11-bar-master-plan.md)
 
 ### Task 1.2: Second
 - **Status:** [ ]
+- **Decides:** nothing — a page
+- **Cases:** one — a page
 - **Depends on:** Task 1.1
 - **Blocks:** none
 - **Dispatch:** NO

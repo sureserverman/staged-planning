@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: 29a4138c4e6f0555bc88cc2b8e4a2239645b62f736b0dfe1b51e17c465ff60c4
+  base_sha256: 12f5b763fe5d07bc438f1ccb83abfaf0d21095468b467f5c445482d8d727d441
 agents/architecture-researcher.md:
   base_sha256: a86aa8da79eddb2182f9a90fc0a87846a36e9ae432d2aa6f6803e0e002cc4090
 agents/claim-verifier.md:
@@ -17,19 +17,19 @@ skills/applying-design-handoff/references/handoff-pack-format.md:
 skills/architecting-projects/SKILL.md:
   base_sha256: ed3ebb1b9a9b8f98802f1c5722aa1b45c0d46aafe2fe1329bbce35fcb1c3cbb5
 skills/executing-plans/SKILL.md:
-  base_sha256: 8d2e4eaf75c669930b807d21fb946498161f4bc8dcafa7edf805d2a1f3bffa16
+  base_sha256: 7229004005f2eec64e192ed5a685a7864241b28988c836297d0e3a6a90567d32
 skills/executing-plans/references/close-out.md:
-  base_sha256: c305f9248c629cdfce4f8a9218ce4235bb5f6df9f276019aa1063400614828c0
+  base_sha256: 780f3a027474e2efbc0d5d369f84756fca6a9199084148bb397a24e37dac248e
 skills/executing-plans/references/dispatch-fidelity.md:
   base_sha256: 173690694f0efeccf1b929ba4f5821f503912e45a9031505e9129071356df538
 skills/executing-plans/references/dispatch.md:
-  base_sha256: 2947f4a494d53c3cd6c141ccd21cab1c8be85dc872febf5d3e746f952f5d802f
+  base_sha256: 90c0d2d1927635b66dc2395bd7df00a1a06ec0fcf0735180154e2657499a1512
 skills/executing-plans/references/extraction-classification.md:
-  base_sha256: bda394a19633a110bfdc8a94e447df615378ae7ea574b4d3df28c7749d9899e0
+  base_sha256: 7fd8cefa0bb97843bb9a35580ee7f296f8f44d6a0718f4cb0a1d22c6e6c55100
 skills/executing-plans/references/gate-failure-procedure.md:
-  base_sha256: ce5bc96028520b1f94fc09b80c2c7288ffed18edbf3eeff1abbe8cb28c6c8bdd
+  base_sha256: 1cf14134daaa6c7c4cec76e14adedfa695800b754d6c22212365f1dd13b1b5c2
 skills/executing-plans/references/integration.md:
-  base_sha256: 2a2568da9eccea44531bb979ef6a8aa29d6c7798ff4f3b20988283f82c6c3116
+  base_sha256: 55e83f47e94f313c93c73c256a02bd0aafdbafbb41a09fddafdf0ee6adb3eeac
 skills/executing-plans/references/master-plans.md:
   base_sha256: 4e50cf09e22ba731d0dbbaef599d6680902ffcde0bacc5e8d72352743bfc8d30
 skills/executing-plans/references/plan-continue-hook.md:
@@ -37,21 +37,21 @@ skills/executing-plans/references/plan-continue-hook.md:
 skills/executing-plans/references/preflight-checks.md:
   base_sha256: 1b75759b1be2b0f573d01580b50c2cbd654cf9ceaeee114d46ef3187f8a879ee
 skills/executing-plans/references/progress-state-file.md:
-  base_sha256: 8478fcb7810a2c14f151ef4f6d27f91b82e84f765d32041cdadffc299b5828d0
+  base_sha256: a0d60b4df588434cd0fc081a110932c3fb609d1e0fcbc0bfdb3936f078610c65
 skills/executing-plans/references/session-handoff.md:
   base_sha256: 3d7932faefeed41bf42884fc7267b8b8a4f02ca0a32c8c488e24d90d0f3823e4
 skills/executing-plans/references/stack-routing.md:
   base_sha256: 388352abe5176adfca594472192dfdc0705f1d9cdefe8d133a961c80bc6f3f43
 skills/executing-plans/references/stage-gate.md:
-  base_sha256: 2b006aac82a49e9b6cdc5b6b8d2204fdee60e647aa2cf2d941ac09b8ee209a79
+  base_sha256: 7b00a6dfcf98a206cd76cd1ce8b03829be5f3a3e95c20976c241263b35692f3a
 skills/executing-plans/references/task-execution.md:
-  base_sha256: db2dc2765783b633959239b242fad97d2b698ae24757d768ca1dcf6b9614f560
+  base_sha256: fc786bba478255f7933c179608498f91e3eaf4ab7fe4295feddc6eda07a5482d
 skills/executing-plans/scripts/context-usage.py:
   base_sha256: ac59f9805a0faed544df0f5b48720011bbaf91a711ff27b720f13c422c9a2eee
   host_fact: 'OpenCode keeps no transcript file and sets no session id in a shell''s environment: it records each model call''s token use in its SQLite session store (opencode.db in its data directory) and each model''s context limit in its config or the store''s model catalog, so the fork reads those, newest top-level session for the working directory unless --session names one; the sidecar writer goes with the planning mod, which OpenCode does not ship.'
   depends_on:
-    skills/executing-plans/scripts/handoff-envelope.py: ef795658c4f73f19fc05dcc846094175ac53891f5b13fc889c82de7245c41e1f
-    skills/executing-plans/scripts/handoff_destination.py: 506415cd813810d6dd701aba53c709e5d3197bebc1216c2d85c640f4ae00ccfd
+    skills/executing-plans/scripts/handoff-envelope.py: 69c426c737ef5c6f688a53c2fc1a61c1c9e3340a9dab83c4ea8aea6164f58819
+    skills/executing-plans/scripts/handoff_destination.py: f848b68f2230f25c547ce597dd02e581b5a8f863bb26b7af2dad892527eb3dda
 skills/executing-plans/scripts/validate-stack-routing.py:
   base_sha256: 25b8f76e828df535a7e1270559709e367fec4068668665e8886cdaf9581d7bb2
   host_fact: OpenCode registers an agent under its file name (agents/<name>.md carries no name field), has no plugin namespacing, and its built-in subagents are general and explore, so the fork reads the shipped agents from their file names, accepts the bare name and refuses a planning:<name> id.

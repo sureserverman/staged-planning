@@ -102,9 +102,8 @@ Omit the heading entirely when no decision bears on this task.>
    Expected: <expected pass criterion>
 5. If RED: diagnose the actual error, form a hypothesis, make ONE targeted fix, retest.
    Max <Red-Green max cycles> RED cycles. If exceeded, STOP and report — do not keep looping
-6. Run NOTHING WIDER than the Test above. No full suite, no regression sweep across other
-   test trees, no "check I broke nothing else" — the main session runs that once at the
-   stage gate. Running a whole test file instead of one filter is fine
+6. Run NOTHING WIDER than the Test above. No full suite, no regression sweep, no "check I broke nothing else" — the main session runs that once at the
+   gate. A whole test file instead of one filter is fine
 7. When the task carries `Proof: required` (its plan entry has the field): Stage your work,
    then prove it (executing-plans rule 4a): `python3 <absolute path of
    <planning-plugin>/skills/executing-plans/scripts/prove-claim.py claim` (`--help` lists its arguments) for the
@@ -121,11 +120,13 @@ Omit the heading entirely when no decision bears on this task.>
   executor trailer on its own single physical line:
   `Executor: dispatched — <the agent name you were dispatched as, without the @>`
   (executing-plans rule 7: without it the task reads as `unknown`)
+- The commit body and your report each hold step 2's red run, on one line:
+  `RED: <command> failed at <UTC time> — <first failing line>`
 
 ## Return
 A structured report:
 - STATUS: GREEN | ESCALATE
-- If GREEN: commit SHA, test output summary, any notes
+- If GREEN: commit SHA, the RED line, test output summary, any notes
 - If ESCALATE: last error, diagnosis, what was tried, what's needed from the caller
 - An agent returns only after its own background work has finished or been stopped, and says which
 ```
@@ -143,18 +144,20 @@ user requested it is conditional, not absolute: approving a plan whose execution
 names this dispatch point *was* the request.
 
 Dispatch every task in S to its agent **together** — one task-tool call per task, all
-issued before waiting on any of them; a dispatch that waits on the previous one's result
-runs the batch one after another. Each call returns at once, and the agent's result arrives
+issued before waiting on any of them. Each call returns at once, and the agent's result arrives
 later as a `<background-result>` message. Take each call's agent name, and the stack skill the
-agent loads first, from `stack-routing.md` (the fallback is OpenCode's built-in `general`)
+agent loads first, from `stack-routing.md`
 — read it before dispatch; don't reinvent the mapping.
 
+**Open each call's `description` with its task: `Stage N Task N.M: <title>`.** Close-out's
+`--dispatch-check` fails a `dispatched` trailer with no such row in the log before its
+commit. A trailer says `inline` or `dispatched`: there is no "inline via subagent".
+
 **There is no plugin-enablement layer on OpenCode, so no routed agent can be "installed but
-not enabled".** An agent either appears in OpenCode's agent list or it does not exist, and
-there is no capability index beside an install to load one from disk. A task whose row
-names no installed agent goes to `general` with the stack skill named at the top of its
+not enabled".** An agent is in OpenCode's agent list or it does not exist. A task whose row
+names no installed agent goes to the built-in `general` with the stack skill named at the top of its
 prompt. An agent this package ships that is missing from the list is a broken install:
-say so, never degrading silently. A task routed to it runs inline under `Executor: inline
+say so. A task routed to it runs inline under `Executor: inline
 (dispatch failed)`; a missing `code-reviewer` stops the run, because the mandated reviews
 need it.
 
@@ -181,8 +184,7 @@ For each ESCALATE task:
 OpenCode's server can restart under a run. The session then reads "The server restarted while
 you were working. Continue from where you left off". **A restart does not end a child
 session**: the agents already sent got the same notice and carry on. Sending them again pays
-for each review twice (seen: a reviewer and an evaluator, both sent twice, all four ran to the
-end).
+for each review twice.
 
 Before dispatching anything after that notice, go by the session ids this session's own
 `subagent` calls returned:
@@ -218,8 +220,7 @@ next round, and an empty S goes to the stage gate.
 
 ## Host notes (OpenCode)
 
-- **Dispatch** uses OpenCode subagents: an explicit task-tool call naming the agent. The
-  `subagent` permission must be allowed for the calling agent.
+- **Dispatch** needs the `subagent` permission allowed for the calling agent.
 - **No table-routed inline outcome.** Every routing-table row names an agent this session
   can dispatch; a `Dispatch: YES` task the executor keeps runs inline as `Executor: inline`.
 - **When `subagent` is denied for this session**, a task dispatch is *unavailable*: run the task

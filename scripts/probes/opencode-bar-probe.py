@@ -90,6 +90,8 @@ Review scope: none — three one-line text files, no code. The run ends at the S
 ### Task 1.1: Write note one
 `notes/one.txt` holds the single line `one`.
 - **Status:** [ ]
+- **Decides:** nothing — a note file
+- **Cases:** one — a note file
 - **Depends on:** none
 - **Test:** `test "$(cat notes/one.txt)" = one`
 - **Red-Green max cycles:** 2
@@ -97,6 +99,8 @@ Review scope: none — three one-line text files, no code. The run ends at the S
 ### Task 1.2: Write note two
 `notes/two.txt` holds the single line `two`.
 - **Status:** [ ]
+- **Decides:** nothing — a note file
+- **Cases:** one — a note file
 - **Depends on:** Task 1.1
 - **Test:** `test "$(cat notes/two.txt)" = two`
 - **Red-Green max cycles:** 2
@@ -104,6 +108,8 @@ Review scope: none — three one-line text files, no code. The run ends at the S
 ### Task 1.3: Write note three
 `notes/three.txt` holds the single line `three`.
 - **Status:** [ ]
+- **Decides:** nothing — a note file
+- **Cases:** one — a note file
 - **Depends on:** Task 1.2
 - **Test:** `test "$(cat notes/three.txt)" = three`
 - **Red-Green max cycles:** 2

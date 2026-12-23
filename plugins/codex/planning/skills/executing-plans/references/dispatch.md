@@ -8,7 +8,7 @@ type and stack skill a task gets is `stack-routing.md`'s to say.
 > On Codex, `<planning-plugin>` is this plugin's installed folder: the folder that holds `skills/` and `.codex-plugin/`. In a shell command use its absolute path, quoted.
 
 On Codex a sub-agent is one this session spawns with `spawn_agent` and collects with
-`wait_agent` (§ How an agent is spawned on Codex). Codex never spawns on its own.
+`wait_agent` (§ How an agent is spawned on Codex).
 
 ## Preconditions
 
@@ -127,11 +127,13 @@ When none is installed, leave this heading out and say so in the Context block.>
   executor trailer on its own single physical line:
   `Executor: dispatched — planning:<the role you were spawned as>`
   (executing-plans rule 7: without it the task reads as `unknown`)
+- The commit body and your report each hold step 2's red run, on one line:
+  `RED: <command> failed at <UTC time> — <first failing line>`
 
 ## Return
 A structured report:
 - STATUS: GREEN | ESCALATE
-- If GREEN: commit SHA, test output summary, any notes
+- If GREEN: commit SHA, the RED line, test output summary, any notes
 - If ESCALATE: last error, diagnosis, what was tried, what's needed from the caller
 - An agent returns only after its own background work has finished or been stopped, and says which
 ```
@@ -152,6 +154,10 @@ absolute: approving a plan whose execution model names this dispatch point *was*
 `spawn_agent` with the routed role, the task id, `fork_turns: "none"` and its prompt; only
 then collect them with `wait_agent`. With more ready than free slots, fill the slots and
 start the next as each agent finishes.
+
+**The trailer is this host's only record of who did a task**, `inline` or `dispatched`:
+there is no "inline via subagent". Codex's hooks see an agent start and stop, never what it
+was sent, so close-out's `--dispatch-check` prints `NOT CHECKED: no dispatch rows`.
 
 ### How an agent is spawned on Codex
 
@@ -215,8 +221,7 @@ For each ESCALATE task:
 
 Count a round in **three** terms on this host — dispatched to an agent, table-routed
 inline, escalated — plus green (`3 dispatched, 2 table-routed inline, 0 escalated; 5
-green`). Folding the table-routed inlines into the dispatched count overstates delegation;
-counting them as plain inline loses the route the table chose.
+green`).
 
 ## Merge check
 
@@ -234,11 +239,9 @@ next round, and an empty S goes to the stage gate.
 ## Host notes (Codex)
 
 - **The roles are installed, not shipped.** A Codex plugin cannot carry agent roles, so the
-  plugin's installer writes them under `$CODEX_HOME/agents`. A trailer or report naming a
-  role it has not written records a dispatch nobody can reproduce.
+  plugin's installer writes them under `$CODEX_HOME/agents`.
 - **Most stacks route inline.** Codex has no general stack agent, so the routing table sends
-  every stack to table-routed inline execution. The table decides it, never the executor,
-  and every instance is visible in `git log`.
+  every stack to table-routed inline execution.
 - **Progress is a file, not a message.** The plan's `Status:` fields and the
   execution state are the record, with or without a task-list tool. A progress note between phases is
   commentary inside the turn; only a final message ends it, and the Stop hook may continue

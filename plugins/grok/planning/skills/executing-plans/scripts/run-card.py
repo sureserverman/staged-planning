@@ -106,7 +106,7 @@ def calls_of(phase, state, stages):
             Call("After the fix's commit, bind the gate to it", STATE, ["transition", "--help"],
                  {"phase": "gate", "stage": stage,
                   "gate": {"id": gid, "repair_revision": "<commit>", "checks": checks}}),
-            Call("Then record what the checks gave", STATE, ["record-verification", "--help"],
+            Call('Then record what the checks gave; one failed: add "failed": ["<its name>"]', STATE, ["record-verification", "--help"],
                  {"gate_id": gid, "repair_revision": "<commit>",
                   "evidence": "<what ran, and its result>",
                   "checks": {str(c): "<passed or failed>" for c in checks}}),
@@ -118,10 +118,12 @@ def calls_of(phase, state, stages):
                      {"phase": "task", "stage": 1})]
     if phase == "task":
         brief = Call("A stage with Outcomes opens: before its first task", "stage-brief.py", [])
+        sheet = Call("The stage's sheet: filled before its first task, each test named as its task goes green",
+                     "stage-brief.py", [], swap=("stage-brief.py premise", "stage-brief.py checks"))
         rows = [Call("A task of this stage starts", STATE, ["transition", "--help"],
                      {"phase": "task", "stage": stage, "task": "<N.M>", "task_desc": "<title>"}),
                 Call("A claim of a `Proof: required` task", "prove-claim.py", ["claim"])]
-        return rows + [brief, context] if state["task"] else [brief] + rows + [context]
+        return rows + [sheet, brief, context] if state["task"] else [brief, sheet] + rows + [context]
     if phase == "closeout":
         return [Call("The last step", STATE, ["finish", "--help"]), audit]
     out = []
@@ -133,16 +135,18 @@ def calls_of(phase, state, stages):
         rounds = {"done": 0, "budget": 1}
     if mine and rounds["done"] < rounds["budget"]:
         out.append(Call("Only if the gate failed: a fix round starts", STATE, ["begin-round", "--help"],
-                        {"gate_id": gid}))
+                        {"gate_id": gid, "failed": ["<what it is to fix>"]}))
     if stages is None:
         return out + [audit, context]
+    out += [audit, Call("The stage's attack", "stage-brief.py", [],
+                        swap=("stage-brief.py premise", "stage-brief.py attack"))]
     after = [n for n in stages if n > stage]
     if after:
         opens = Call("Once the gate is green and committed: the next stage opens", STATE,
                      ["transition", "--help"], {"phase": "task", "stage": min(after)})
-        return out + [audit, context, opens]
-    return out + [audit, Call("This last gate's demo brief", "stage-brief.py", [],
-                              swap=("stage-brief.py premise", "stage-brief.py demo")), context]
+        return out + [context, opens]
+    return out + [Call("The last gate's demo brief", "stage-brief.py", [],
+                       swap=("stage-brief.py premise", "stage-brief.py demo")), context]
 
 
 def load(name):
@@ -300,7 +304,7 @@ def card(cwd, max_chars, transcript=None):
     rows = call_rows(calls_of(phase, state, stages), state, plan, root)
     for keep in range(len(rows), -1, -1):
         shown = [(label, line) for label, line in rows[:keep] if line]
-        out = [label for label, line in rows if (label, line) not in shown]
+        out = [label.split(",")[0] for label, line in rows if (label, line) not in shown]
         lines = head + ([intro] if shown else [])
         for label, line in shown:
             lines += [f"{label}:", line]

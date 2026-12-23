@@ -2242,17 +2242,11 @@ def dispatch_yes_tasks(text):
     snapshot of it. A plan amended mid-run adds YES tasks the snapshot never
     names, so the check reads the fields too.
 
-    Nothing inside a ``` or ~~~ fence counts: an example field there is not the
-    task's own. Only a heading of level 1 to 3 (a stage, a gate, the next task)
+    Nothing inside a code fence or an HTML comment counts: an example field there
+    is not the task's own. Only a heading of level 1 to 3 (a stage, a gate, the next task)
     ends a task; a `####` subheading inside one does not hide its field."""
-    ids, task, fence = [], None, None
-    for line in text.splitlines():
-        mark = line.lstrip()[:3]
-        if mark in ("```", "~~~"):
-            fence = None if fence == mark else (fence or mark)
-            continue
-        if fence:
-            continue
+    ids, task = [], None
+    for line in pu.live_lines(text):
         m = pu.TASK_RE.match(line)
         if m:
             task = m.group(1)
@@ -2276,9 +2270,76 @@ STAGE_ORDER_EXAMPLE = "python3 <planning-plugin>/skills/executing-plans/scripts/
 JSON_EXAMPLE = "echo '{\"cwd\": \"<repo>\"}' | python3 <planning-plugin>/skills/executing-plans/scripts/plan-progress.py --json"
 
 
+def _run_record():
+    """run_record.py, loaded only by the check that needs it: the bar runs this file often."""
+    spec = importlib.util.spec_from_file_location("staged_planning_run_record",
+                                                  Path(__file__).resolve().parent / "run_record.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def read_against_log(rr, plan, commits, since, written):
+    """(false, notes): the tasks whose trailer says dispatched and whose dispatch the log
+    does not hold, and the lines to print. `commits`: {task: [(time or None, [Executor
+    values])]}; `written`: when the range's first commit was written. RecordError for a log
+    that cannot be read.
+
+    A row counts when it is the task's work (run_record.does_task), logged after the commit
+    where this branch left `since` and before the task's last dispatched commit. The log
+    cannot answer, and the trailer stands unread, when it holds no dispatch row at all
+    (Codex's hooks see none), when it opened after the commit, when a session that logs no
+    dispatch started an agent in that time, when the commit has no readable date, or when a
+    rebase put a younger commit under the work and the only row is older than that one.
+    An `inline` trailer with a row is a note; a dispatch that failed leaves one honestly."""
+    said = {tid: [at for at, values in rows if any(v.startswith("dispatched") for v in values)]
+            for tid, rows in commits.items()}
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    repo = top.stdout.strip() or os.getcwd()
+    rows, why = rr.dispatch_rows(repo)
+    if why:
+        return [], [f"NOT CHECKED: {why}, so the trailers are taken at their word"]
+    base = None
+    if since:
+        left = subprocess.run(["git", "merge-base", since, "HEAD"], capture_output=True, text=True).stdout.strip()
+        r = subprocess.run(["git", "log", "-1", "--format=%cI", left or since], capture_output=True, text=True)
+        base = rr._time(r.stdout.strip()) if r.returncode == 0 else None
+    moved = base is not None and written is not None and written < base
+    rows = [(rr.ts(r["ts"]), r) for r in rows]
+    opened = rr.log_opened(repo, plan)
+    unseen = [at for at, _r in rr.undescribed(repo)]
+    own = rr.own_sub_plan(plan)
+    false, notes = [], []
+    for tid in sorted(commits, key=lambda t: tuple(map(int, t.split(".")))):
+        when = max((at for at in said[tid] or [at for at, _values in commits[tid]] if at), default=None)
+        if when is None:
+            if said[tid]:
+                notes.append(f"NOT CHECKED: Task {tid} — its commit has no readable date")
+            continue
+        does = [(at, r) for at, r in rows if at <= when and rr.does_task(r, tid, own)]
+        work = [r for at, r in does if base is None or at >= base]
+        if said[tid] and not work:
+            if moved and does:
+                notes.append(f"NOT CHECKED: Task {tid} — its dispatch is older than the commit this "
+                             "branch was rebased onto")
+            elif opened > when or any((base is None or at >= base) and at <= when for at in unseen):
+                notes.append(f"NOT CHECKED: Task {tid} — the dispatch log "
+                             + ("opened after its commit" if opened > when else
+                                "holds an agent started by a session that logs no dispatch"))
+            else:
+                false.append(tid)
+        elif work and not said[tid] and any(
+                v.startswith(INLINE) and not v.startswith("inline (dispatch failed")
+                for _at, values in commits[tid] for v in values):
+            notes.append(f"advisory: Task {tid} — trailer says inline, and the log holds a dispatch "
+                         f"for it: \"{work[-1].get('description')}\"")
+    return false, notes
+
+
 def dispatch_check(args):
     """Exit status for `--dispatch-check <plan> [--since <ref>]`: 0 when every
-    rostered task is reconciled, 2 otherwise.
+    rostered task is reconciled and every `dispatched` trailer has its row in the
+    dispatch log, 2 otherwise.
 
     Since 3.0.0 the executor decides whether a `Dispatch: YES` task goes to a
     subagent, so the check counts who ran each one and fails only a missing record.
@@ -2286,9 +2347,10 @@ def dispatch_check(args):
     (counted dispatched) or an `inline …` one (counted inline; a table-routed one the
     roster declared is its own term). A YES task whose commits carry no `Executor:`
     trailer, only an unreadable one (neither `dispatched …` nor `inline …`), or no
-    commit in range, fails: an empty trailer is a missing record, never `inline`. Every failure path — unreadable plan, missing or
-    inconsistent roster, not a git repo, bad ref — is a FAIL: line and exit 2,
-    never a silent 0.
+    commit in range, fails: an empty trailer is a missing record, never `inline`. A
+    `dispatched` trailer, on any task, is read against the log (read_against_log). Every
+    failure path — unreadable plan, missing or inconsistent roster, not a git repo, bad
+    ref, unreadable log — is a FAIL: line and exit 2, never a silent 0.
     """
     def fail(msg, wrong_call=False):
         print(f"FAIL: {msg}", file=sys.stderr)
@@ -2317,9 +2379,9 @@ def dispatch_check(args):
 
     roster = parse_roster(text)
     # A Light plan has no Preflight, so no roster: its tasks run inline by format.
-    if roster is None and pu.is_light_plan(text, plan):
-        print("dispatch: 0 of 0 (light plan, inline by format)")
-        return 0
+    light = roster is None and pu.is_light_plan(text, plan)
+    if light:
+        roster = 0, []
     if roster is None:
         return fail(f"roster missing — no `Dispatch roster` item in {plan}")
     count, ids = roster
@@ -2332,36 +2394,43 @@ def dispatch_check(args):
         ids = []
     elif count != len(ids):
         return fail(f"roster says {count} tasks but lists {len(ids)} task ids")
-    late = [tid for tid in dispatch_yes_tasks(text) if tid not in ids]
+    late = [] if light else [tid for tid in dispatch_yes_tasks(text) if tid not in ids]
     for tid in late:
         print(f"note: Task {tid} is Dispatch: YES but not on the Preflight roster; "
               "reconciled with it")
     ids = ids + late
     count = len(ids)
     if count == 0:
-        print("dispatch: 0 of 0 rostered tasks dispatched")
-        return 0
+        print("dispatch: 0 of 0 " + ("(light plan, inline by format)" if light else
+                                     "rostered tasks dispatched"))
 
     rng = f"{since}..HEAD" if since else "HEAD"
     try:
         r = subprocess.run(
-            ["git", "log", "--format=%s%x1f%(trailers:key=Executor,valueonly,unfold)%x1e", rng],
+            ["git", "log", "--format=%aI%x1f%cI%x1f%s%x1f%(trailers:key=Executor,valueonly,unfold)%x1e", rng],
             capture_output=True, text=True)
     except OSError as e:
-        return fail(f"cannot run git: {e}")
+        return 0 if count == 0 else fail(f"cannot run git: {e}")
     if r.returncode != 0:
+        if count == 0 and not since:
+            return 0    # no task to reconcile and no history to read a trailer from
         why = (r.stderr.strip().splitlines() or ["git log failed"])[0]
         return fail(f"git log {rng}: {why}")
 
     seen = {}  # task id -> list of Executor values across its commits
+    times = {}  # task id -> [(the commit's time, its Executor values)]
+    rr, written = _run_record(), []
     for rec in r.stdout.split("\x1e"):
         if "\x1f" not in rec:
             continue
-        subject, trailer = rec.split("\x1f", 1)
+        author, committer, subject, trailer = rec.strip("\n").split("\x1f", 3)
         values = [v.strip() for v in trailer.splitlines() if v.strip()] or ["unknown"]
+        dates = [t for t in map(rr._time, (author, committer)) if t]
+        written += dates
         m = COMMIT_TASK_RE.match(subject.strip())
         if m:
             seen.setdefault(m.group(1), []).extend(values)
+            times.setdefault(m.group(1), []).append((max(dates, default=None), values))
 
     dispatched = 0
     table_routed = 0
@@ -2384,11 +2453,22 @@ def dispatch_check(args):
             unreconciled.append(
                 (tid, "Dispatch: YES, unreadable Executor trailer ("
                  + ", ".join(dict.fromkeys(values)) + ")"))
+    notes = []
+    if count or any(v.startswith("dispatched") for values in seen.values() for v in values):
+        try:
+            false, notes = read_against_log(rr, plan, times, since, min(written, default=None))
+        except (rr.RecordError, OSError) as e:
+            return fail(str(e))
+        unreconciled += [(tid, "trailer says dispatched, and the dispatch log holds no dispatch of it before its commit")
+                         for tid in false]
     for tid, why in unreconciled:
         print(f"FAIL: Task {tid} — {why}", file=sys.stderr)
     tail = f"; {table_routed} table-routed inline" if table_routed else ""
     tail += f"; {inline} inline" if inline else ""
-    print(f"dispatch: {dispatched} of {count} rostered tasks dispatched{tail}")
+    if count:
+        print(f"dispatch: {dispatched} of {count} rostered tasks dispatched{tail}")
+    for note in notes:
+        print(note)
     return 2 if unreconciled else 0
 
 

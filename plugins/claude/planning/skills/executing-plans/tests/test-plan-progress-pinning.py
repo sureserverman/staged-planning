@@ -23,7 +23,8 @@ GIT_ID = ('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid')
 def plan_text(statuses, completed=False):
     lines = ['# Plan: fixture', '', '## Stage 1: only', '']
     for n, mark in enumerate(statuses, 1):
-        lines += [f'### Task 1.{n}: step {n}', f'- **Status:** [{mark}]', '']
+        lines += [f'### Task 1.{n}: step {n}', f'- **Status:** [{mark}]',
+                  '- **Decides:** nothing — a page', '- **Cases:** one — a page', '']
     if completed:
         lines += ['**Completed:** 2026-11-12 — commits: fixture', '']
     return '\n'.join(lines)

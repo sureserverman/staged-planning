@@ -147,7 +147,7 @@ recorded **before** the message that ends the turn, never after
 ## The plan is the authorization — dispatch without a confirmation turn
 
 **A dispatch this plan mandates is a direct order, and you execute it without asking.** That
-covers a review the declared tier calls for and an evaluator the tier funds at a `(judgment)`
+covers a review the declared tier calls for, the attack on a stage's checks, and an evaluator the tier funds at a `(judgment)`
 gate — **each on the conditions `references/review-scope.md` already sets for it, never beyond
 them**. A `Dispatch: YES` task is not a mandated dispatch: whether it goes to a subagent is
 your call (Step 3.2), and when you choose to dispatch it you do not ask either. The rule
@@ -380,9 +380,9 @@ reviewable** — downgrading silently and openly produce the same diff.
 
 **What the tier gates** is both review tiers, the gate evaluator and `high`'s second pass. What it does **not** gate is the dispatch roster, the executor trailer,
 the dispatched-vs-inline reconciliation, honest-gates disclosure, the class sweep every
-surfaced bug requires, and the plan's own tests and gate checks: those run at every tier
+surfaced bug requires, the attack on a stage's checks, and the plan's own tests and gate checks: those run at every tier
 including `none`. The line is cost — a mandate costing an
-agent dispatch is tiered, a mandate costing a line of text is not.
+agent dispatch is tiered, a mandate costing a line of text is not. The attack is the one exception.
 
 **The format decides the review's SHAPE. The tier decides its DEPTH.** **Resolve a
 disagreement by the risk floor**, not by taking the lighter or the heavier option: touching a
@@ -429,9 +429,16 @@ out whether it is.
    a deviation: changing the plan is the owner's decision.
 5. **If one cannot be checked here** (no device attached, no access), its verdict is
    `not checkable here — <why>`; carry on. The demo brief hands it to the evaluator.
+6. **Write the stage's sheet, with or without Outcomes, before any code.** Run
+   `python3 <planning-plugin>/skills/executing-plans/scripts/stage-brief.py checks --plan <plan> --repo <repo> --stage <N>`:
+   it writes `proof/<plan>/stage-<N>/checks.md`, a line for each case of every check the stage
+   builds. Fill each `expected:` from the task's rule, never from what the code returned. A
+   case the rule does not answer is a gap in the rule: settle it here. `plan-state.py` refuses
+   the stage's first task until the sheet is filled. Commit it like the premise worksheet. Why:
+   `references/task-execution.md` § The cases come from the rule.
 
 A stage with no `**Outcomes:**` — nobody outside the code meets its result — has no premise
-worksheet to write; steps 2–5 still apply to what its Risk line assumes.
+worksheet to write; the other steps still apply to what its Risk line assumes.
 
 ### Step 3.1 — Identify what can run now
 
@@ -527,6 +534,11 @@ write them.** The reasons behind all three: `references/task-execution.md`.
    whether the mechanism can decide the property at all. Why:
    `../honest-gates/SKILL.md` § *A test does not exist until its mutant dies*.
 
+4b. **Run every case on the stage's sheet.** A task that builds a check is green when a test
+   ran each of its lines and got the `expected:` written there; name that test after `test:`.
+   A different answer means the code or the rule is wrong: say which, and never edit
+   `expected:` to match the code. A failure the sheet has no case for is a case it lacked: add
+   it, and ask what the listed cases took for granted.
 5. **Flip the task's Status to `[x]` the moment its test is green**, in the same change as the work — except for a plan the repo does not contain, where rule 7 says what happens instead. It is the authoritative done-marker; downstream tools (backlog unify) read it rather than guessing from gates or git. **The flip records that the task is done, never who did it** — an inlined task and a dispatched one write the identical `[x]`, so rule 7's trailer is the only artifact carrying that.
 6. **Quick review gate (Tier 1) — `high` tier's risk-listed tasks and `Review: required` tasks only.** Whether it runs comes from `references/review-scope.md`; do not re-derive it. **At `none`, `light` and `standard` there is no per-task review**: a green task goes straight to its commit, and the stage's Tier-2 pass is where its diff is read. When it does run: after the test is green and Status is flipped but **before** the commit, spawn `planning:code-reviewer` (read-only) as a **fresh agent seeing only the task diff** — never the executor self-reviewing. A **Critical is blocking** (fix inline, sweep its class, re-run at fix-scope, re-spawn the review over the fix diff only — all against the same cycle budget); **Important / Suggestion are advisory**, appended to the plan as `**Review notes (Task N.M):** …` for the gate's deep review to triage. Trivial/non-code diffs skip it — but a docs change *asserting* a command, flag, exit code, default or path is not trivial. Full machinery: `references/task-execution.md`.
 7. **Commit after each green task** (`"Stage 2 Task 2.3: parse config entries"`), including the work, any Tier-1 fixes, and — where this repo contains the plan — the flipped `Status: [x]`. The per-task commit is the unit of record and what makes a mid-plan stop recoverable. A passed gate adds its own `"Stage N green"` commit: keep **both** granularities, never collapse to one.
@@ -607,6 +619,12 @@ When every task in the stage is green, run the stage gate:
   plus one `--repo` per further repository the stage's tasks commit in — exit 1, a `blocking` finding, fails the gate. Exit 2 is an error to fix first; name each
   `advisory` finding (exit 4) in the report. Report each check it lists NOT RUN (exit 3) as
   unrun.
+  A case of the stage's sheet with no result or no test blocks (finding 17); the report
+  names the sheet (`references/stage-gate.md` § The stage's sheet).
+- **A stage that builds a check is attacked before it closes, at every tier.** An agent that did
+  not build it gets the brief `stage-brief.py attack` prints, as `Stage N attack`, beside the
+  reviews. The run cannot leave the stage without its report, nor with a break the same agent has
+  not tried again (`references/stage-gate.md` § The attack on the stage's checks).
 - A scoped gate report states what scope actually ran (honest-gates disclosure) — e.g. "gate green — stage-scope: `:payments` instrumented + full `check`."
 - **The gate report states the stage's dispatched-vs-inline counts** — one `dispatch:` line, read off the executor trailers rather than from memory, and reconciled against the roster Preflight declared. An inlined `Dispatch: YES` task is counted, and owes no reason. A stage that dispatched all it marked still says `dispatch: 4 of 4`; silence is never interpreted. **An empty trailer value is `unknown`, never `inline`.** On this host the line carries a **third term** whenever the roster routed a task inline — `dispatch: 3 of 5 rostered tasks dispatched; 1 table-routed inline; 1 inline` — per `references/dispatch-fidelity.md` § Counting on this host: the routing table's decision and the executor's are counted apart.
 - **The gate report names every review that ran, the agent that ran it, and the diff it saw** — and, for one that did not, which of the **four** reasons applies: the declared tier never mandated it (a *scope* statement, needing no excuse), or, where the tier did mandate it, an evidenced opt-out, a trivial/non-code diff, or — for the gate evaluator below `high` only — a recorded goal command that decides the goal (`references/stage-gate.md` § Skipped when a recorded command decides the goal). Never report a tier-scoped absence as an opt-out. Name the agent by a role Codex can actually spawn — an installed role such as `planning:code-reviewer`, or `planning:goal-evaluator` for the evaluator. An agent spawned with no custom role never satisfies a review line: the ledger cannot tell it from any other untyped spawn.
@@ -800,7 +818,7 @@ Stop immediately and escalate to the user when:
 - A stage gate's remediation budget is exhausted — the responsible task(s), or the defect class they belong to, were re-run and Critical findings remain (escalate with the residual list)
 - The plan contains an instruction you don't understand
 - A test cannot be run (missing fixture, unreachable service, unclear invocation)
-- **A mandated verification cannot be performed** — a review the gate requires, or the gate evaluator, cannot be dispatched, or `planning:code-reviewer` is not installed. Reviewing the work yourself in its place, or proceeding unreviewed, is not a documented resolution; asking is. An execution dispatch that fails is not a stop: the task runs inline under `Executor: inline (dispatch failed)`, and a task the routing table sends inline is not this condition either: the mechanism routed
+- **A mandated verification cannot be performed** — a review the gate requires, or the gate evaluator, cannot be dispatched, or the attack on the stage's checks, or `planning:code-reviewer` is not installed. Reviewing the work yourself in its place, or proceeding unreviewed, is not a documented resolution; asking is. An execution dispatch that fails is not a stop: the task runs inline under `Executor: inline (dispatch failed)`, and a task the routing table sends inline is not this condition either: the mechanism routed
 - Verifying the test requires modifying shared infrastructure (production DB, live service) — see Safety rails
 - **An Outcome cannot be met as written** — a task or the demo finds it wrong (one it cannot show here is a residual, no stop). Report it (`ACTION NEEDED:`) with the evidence and the options, and record it with `plan-state.py set-blocker` (`awaiting_owner_decision`): the Stop hook reads the snapshot, not prose. Do not drop or reword it yourself: `Stage N green` is checked against the Outcomes recorded in the Step 3.0 worksheet, and a change stands only with the owner's words quoted in its amendment note (`owner, <date>: "<their words>"`)
 - **The plan's premise is false** — Step 3.0, a task or the gate's demo shows that something the stage's Goal, Outcomes or Risk relies on does not hold in the real environment. Report the evidence (`ACTION NEEDED:`), what it means for the Goal, and the options you can see, and record it with `plan-state.py set-blocker` (`awaiting_owner_decision`). Building around it, or recording it as a deviation, is not a resolution: the plan is the owner's to change

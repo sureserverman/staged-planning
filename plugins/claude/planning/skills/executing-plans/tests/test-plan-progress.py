@@ -2507,6 +2507,157 @@ DISPATCH_PLAN = """# Plan: dispatch demo
 """
 
 
+def case_dispatch_log():
+    """--dispatch-check reads each `dispatched` trailer against the dispatch log.
+
+    A trailer is the executor's word; the log is written by a hook. A task whose trailer
+    says dispatched and whose log holds no row for it fails. A log that cannot answer (a
+    host whose hooks see no dispatch, a log opened later) is NOT CHECKED, never a failure.
+    """
+    print("--dispatch-check reads the dispatch log:")
+    tmp = Path(tempfile.mkdtemp(prefix="plan-progress-dispatch-log-"))
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+
+    def row(at, description=None, event="dispatch", session="s1", agent="general-purpose"):
+        out = {"ts": f"2026-10-02T{at}:00Z", "event": event, "session_id": session}
+        if event == "dispatch":
+            out.update(subagent_type=agent, description=description)
+        return out
+
+    def run(name, commits, rows, plan_name="plan.md", roster="1 of 4 tasks", text=None, since=True, then=None):
+        """--dispatch-check over commits (time, subject, trailer) and these log rows."""
+        repo = tmp / name
+        repo.mkdir()
+
+        def git(at, *args):
+            when = f"2026-10-02T{at}:00+00:00"
+            return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True,
+                                  env=dict(env, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)).stdout.strip()
+        git("08:00", "init", "-q", "--template=")
+        plan = repo / plan_name
+        plan.write_text(text or "# Plan: demo\n\n## Preflight\n\n- [x] Dispatch roster — `" + roster + "`: "
+                        + ("Task 2.2 → `general-purpose`" if roster[0] != "0" else "none")
+                        + "\n\n## Stage 2: x\n\n### Task 2.2: parser\n- **Status:** [x]\n")
+        git("08:00", "add", plan_name)
+        git("08:00", "commit", "-q", "--no-verify", "-m", "plan base")
+        base = git("08:00", "rev-parse", "HEAD")
+        for at, subject, trailer in commits:
+            git(at, "commit", "-q", "--no-verify", "--allow-empty", "-m", f"{subject}\n\nExecutor: {trailer}")
+        if rows is not None:
+            (repo / ".claude").mkdir()
+            (repo / ".claude" / "dispatch-log.jsonl").write_text(
+                rows if isinstance(rows, str) else "".join(json.dumps(r) + "\n" for r in rows))
+        base = then(repo, git, base) or base if then else base
+        return subprocess.run([sys.executable, str(SCRIPT), "--dispatch-check", str(plan),
+                               *(["--since", base] if since else [])],
+                              cwd=repo, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
+    opened = row("08:30", "Explore: the parser")
+    sent = [("10:00", "Stage 2 Task 2.2: parser", "dispatched — general-purpose")]
+    kept = [("10:00", "Stage 2 Task 2.2: parser", "inline")]
+    named = "FAIL: Task 2.2 — trailer says dispatched"
+
+    r = run("no-row", sent, [opened])
+    check(r.returncode == 2 and named in r.stderr,
+          f"a dispatched trailer with no row for its task fails and is named ({r.returncode}: {r.stderr!r})")
+    for i, said in enumerate(("Stage 2 Task 2.2: parser", "Stage 2 Task 2.2: review the parser", "Task 2.2 parser",
+                              "Task 2.2 review-readme repoint", "Implement Task 2.2", "Tasks 2.1-2.3: the parser")):
+        r = run(f"row-{i}", sent, [opened, row("09:00", said)])
+        check(r.returncode == 0 and "NOT CHECKED" not in r.stdout and "advisory" not in r.stdout,
+              f"a row `{said}` is the task's work ({r.returncode}: {r.stdout!r} {r.stderr!r})")
+    # Catches: another dispatch that only names the task, read as the one that did it.
+    for i, (other, why) in enumerate((
+            (row("09:00", "Tier-1 review of Task 2.2"), "a review of it"),
+            (row("09:00", "Stage 2 Task 2.2: parser", agent="planning:code-reviewer"), "a reviewer agent"),
+            (row("09:00", "Task 2.2 claims", agent="planning:claim-verifier"), "a verifier agent"),
+            (row("09:00", "Stage 2 Task 2.1: refuse it until Task 2.2"), "a sibling that mentions it"),
+            (row("09:00", "Stage 2 Task 2.22: parser"), "a task whose number starts the same"),
+            (row("11:00", "Stage 2 Task 2.2: parser"), "a dispatch after its commit"),
+            (row("07:00", "Stage 2 Task 2.2: parser"), "a dispatch before this plan's base"))):
+        r = run(f"other-{i}", sent, [opened, other])
+        check(r.returncode == 2 and named in r.stderr, f"{why} is not its work ({r.returncode}: {r.stdout!r})")
+    sub = "2026-10-02-x-sub-02-y-plan.md"
+    r = run("sub-theirs", sent, [opened, row("09:00", "Sub-plan 1 Task 2.2: parser")], plan_name=sub)
+    check(r.returncode == 2 and named in r.stderr, f"another sub-plan's Task 2.2 is not its work ({r.stdout!r})")
+    r = run("sub-ours", sent, [opened, row("09:00", "Sub-plan 2 Stage 2 Task 2.2: parser")], plan_name=sub)
+    check(r.returncode == 0, f"this sub-plan's own is ({r.stderr!r})")
+
+    # Catches: an honest trailer failed because the ref `--since` names is younger than the dispatch.
+    work = [opened, row("09:00", "Stage 2 Task 2.2: parser")]
+
+    def main_moved(repo, git, base):
+        git("12:00", "branch", "trunk", base)
+        git("12:00", "worktree", "add", "-q", str(repo) + "-trunk", "trunk")
+        git("12:00", "-C", str(repo) + "-trunk", "commit", "-q", "--no-verify", "--allow-empty", "-m", "other work")
+        return "trunk"
+    r = run("main-moved", sent, work, then=main_moved)
+    check(r.returncode == 0 and "NOT CHECKED" not in r.stdout,
+          f"--since a branch that moved on: the row before that is still read ({r.stdout!r} {r.stderr!r})")
+    r = run("main-moved-none", sent, [opened], then=main_moved)
+    check(r.returncode == 2 and named in r.stderr, f"...and a missing row still fails ({r.stdout!r})")
+
+    def rebased(repo, git, base):
+        main_moved(repo, git, base)
+        git("12:30", "rebase", "-q", "--keep-empty", "trunk")
+        return "trunk"
+    r = run("rebased", sent, work, then=rebased)
+    check(r.returncode == 0 and "NOT CHECKED: Task 2.2" in r.stdout,
+          f"a branch rebased onto a younger base: the older row is NOT CHECKED, no failure ({r.stdout!r} {r.stderr!r})")
+    r = run("rebased-none", sent, [opened], then=rebased)
+    check(r.returncode == 2 and named in r.stderr, f"...and with no row at all it fails ({r.stdout!r})")
+
+    # Catches: a check that cannot read its input ending in a traceback and exit 1.
+    def no_log(repo, git, base):
+        (repo / ".claude" / "dispatch-log.jsonl").unlink()
+        (repo / ".claude" / "dispatch-log.jsonl").mkdir()
+    r = run("log-unreadable", sent, work, then=no_log)
+    check(r.returncode == 2 and "FAIL: cannot read the dispatch log" in r.stderr and "Traceback" not in r.stderr,
+          f"a log that cannot be read is a FAIL line and exit 2 ({r.returncode}: {r.stderr[-200:]!r})")
+
+    def bad_date(repo, git, base):
+        raw = git("10:00", "cat-file", "commit", "HEAD")
+        raw = re.sub(r"(?m)^(author|committer) (.*> )\d+ [+-]\d+$", r"\1 \2not-a-date", raw)
+        sha = subprocess.run(["git", "-C", str(repo), "hash-object", "--literally", "-t", "commit", "-w", "--stdin"],
+                             input=raw + "\n", capture_output=True, text=True, check=True).stdout.strip()
+        git("10:00", "update-ref", "HEAD", sha)
+    r = run("bad-date", sent, work, then=bad_date)
+    check(r.returncode == 0 and "NOT CHECKED: Task 2.2" in r.stdout and "Traceback" not in r.stderr,
+          f"a commit with no readable date is NOT CHECKED ({r.returncode}: {r.stdout!r} {r.stderr[-200:]!r})")
+
+    r = run("inline-row", kept, [opened, row("09:00", "Stage 2 Task 2.2: parser")])
+    check(r.returncode == 0 and "advisory: Task 2.2" in r.stdout and "inline" in r.stdout,
+          f"an inline trailer with a row is advisory ({r.returncode}: {r.stdout!r})")
+    r = run("inline-failed", [("10:00", "Stage 2 Task 2.2: parser", "inline (dispatch failed)")],
+            [opened, row("09:00", "Stage 2 Task 2.2: parser")])
+    check(r.returncode == 0 and "advisory" not in r.stdout, f"a failed dispatch leaves a row honestly ({r.stdout!r})")
+    r = run("inline-review", kept, [opened, row("09:00", "Tier-1 review of Task 2.2")])
+    check(r.returncode == 0 and "advisory" not in r.stdout, f"an inline task's review is no advisory ({r.stdout!r})")
+
+    # Catches: a log that cannot answer read as `it was not dispatched`.
+    for label, rows, why in (
+            ("codex", [row("09:00", event="start"), row("09:30", event="stop")], "no dispatch rows"),
+            ("no-log", None, "no dispatch log"), ("garbled", "{not json\n", "no readable row in the dispatch log"),
+            ("late-log", [row("10:30", "Stage 3 Task 3.1: later")], "Task 2.2"),
+            ("two-hosts", [opened, row("09:00", event="start", session="s2")], "Task 2.2")):
+        r = run(label, sent, rows)
+        check(r.returncode == 0 and "NOT CHECKED: " in r.stdout and why in r.stdout
+              and "dispatch: 1 of 1 rostered tasks dispatched" in r.stdout,
+              f"{label}: NOT CHECKED, and the trailers alone are judged ({r.returncode}: {r.stdout!r} {r.stderr!r})")
+
+    # Catches: a false trailer on a task no roster names, or in a plan that has none.
+    r = run("unrostered", sent, [opened], roster="0 tasks")
+    check(r.returncode == 2 and named in r.stderr, f"a task off the roster is read too ({r.returncode}: {r.stderr!r})")
+    r = run("light", sent, [opened], plan_name="2026-10-02-x-light-plan.md",
+            text="# Light Plan: demo\n\n### Task 2.2: parser\n- **Status:** [x]\n")
+    check(r.returncode == 2 and named in r.stderr, f"a light plan's false trailer is read ({r.returncode}: {r.stderr!r})")
+    r = run("light-honest", kept, [opened], plan_name="2026-10-02-x-light-plan.md",
+            text="# Light Plan: demo\n\n### Task 2.2: parser\n- **Status:** [x]\n")
+    check(r.returncode == 0 and r.stdout == "dispatch: 0 of 0 (light plan, inline by format)\n",
+          f"a light plan run inline prints its one line ({r.stdout!r})")
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
 def case_dispatch_check():
     """Close-out's roster reconciliation becomes an exit status.
 
@@ -4174,6 +4325,7 @@ def main():
     case_label_first_open_task()
     case_budget_check()
     case_dispatch_check()
+    case_dispatch_log()
     case_stage_order()
     case_palette_contrast()
     case_json_mode()

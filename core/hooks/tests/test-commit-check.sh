@@ -35,18 +35,24 @@ cat > "$PLAN" <<'EOF'
 
 ### Task 1.1: calc
 - **Status:** [ ]
+- **Decides:** nothing — a function
+- **Cases:** one — a function
 - **Proof:** required
 - `add` returns the sum.
 - **Test:** `python3 tests/test_calc.py` — add returns the sum (red if add subtracts); add stays a plain function
 
 ### Task 1.2: calc again
 - **Status:** [ ]
+- **Decides:** nothing — a function
+- **Cases:** one — a function
 - **Proof:** required
 - `add` returns the sum.
 - **Test:** `python3 tests/test_calc.py` — add returns the sum (red if add subtracts); add keeps its sign (red if add drops the sign)
 
 ### Task 1.3: calc, unmarked
 - **Status:** [ ]
+- **Decides:** nothing — a function
+- **Cases:** one — a function
 - **Test:** `python3 tests/test_calc.py` — add returns the sum (red if add subtracts)
 EOF
 
@@ -116,6 +122,20 @@ try_commit 'git commit -q -m "Stage 1 Task 1.1: v1"'
 if [ $rc -ne 0 ] && [ "$(head_of)" = "$h" ] && grep -q 'Task 1.1 claim 1' <<<"$err"; then
     ok "an unproven task commit is refused, naming the missing record"
 else bad "unproven task commit must be refused (rc=$rc)" "$err"; fi
+
+# Catches: a commit dated before the run began read as history, so its proof is never asked for.
+change; h=$(head_of)
+try_commit 'GIT_AUTHOR_DATE="2026-01-02T09:00:00+00:00" GIT_COMMITTER_DATE="2026-01-02T09:00:00+00:00" git commit -q -m "Stage 1 Task 1.1: backdated"'
+if [ $rc -ne 0 ] && [ "$(head_of)" = "$h" ] && grep -q 'Task 1.1 claim 1' <<<"$err"; then
+    ok "an unproven task commit dated before the run is refused all the same"
+else bad "a backdated commit must not escape the proof check (rc=$rc)" "$err"; fi
+
+# Catches: a colleague's older commit, fast-forwarded in, judged as this run's.
+change; h=$(head_of)
+try_commit 'git -c user.name=c -c user.email=c@c commit -q -m x --dry-run; GIT_COMMITTER_NAME=c GIT_COMMITTER_EMAIL=c@c GIT_COMMITTER_DATE="2026-01-02T09:00:00+00:00" git commit -q -m "Stage 1 Task 1.1: theirs" && git update-ref refs/remotes/origin/theirs HEAD'
+if [ $rc -eq 0 ] && [ "$(head_of)" != "$h" ]; then ok "a pushed commit another person made is not judged"
+else bad "a colleague's commit must not be judged (rc=$rc)" "$err"; fi
+git -C "$REPO" update-ref -d refs/remotes/origin/theirs; git -C "$REPO" reset -q --soft "$h"
 
 # Catches: every claim being required. Claim 2 names no break, and requirement 1
 # has no record: an unaccounted requirement is advisory, so neither blocks.
@@ -456,6 +476,8 @@ cat > "$OPLAN" <<'EOF'
 
 ### Task 1.1: calc
 - **Status:** [x]
+- **Decides:** nothing — a function
+- **Cases:** one — a function
 - `add` returns the sum.
 - **Test:** `python3 tests/test_calc.py` — add returns the sum (red if add subtracts)
 
@@ -492,6 +514,30 @@ try_commit 'git commit -q -m "Stage 1 green"'
 if [ $rc -eq 0 ] && [ "$(head_of)" != "$h" ]; then
     ok "filled reports in the commit's tree let the green commit land"
 else bad "filled reports must let the green commit land (rc=$rc)" "$err"; fi
+# A green whose two dates differ is said at the commit itself: advisory, never NOT PROVEN.
+# Catches: the hook silent, so a re-stamped green is first heard of at the next gate.
+change; h=$(head_of)
+export GIT_AUTHOR_DATE="2026-10-05T14:07:00+00:00"
+try_commit 'git commit -q -m "Stage 1 green"'
+unset GIT_AUTHOR_DATE
+if [ $rc -eq 0 ] && [ "$(head_of)" != "$h" ] && grep -q '14:07' <<<"$err" && grep -q 'two dates' <<<"$err"; then
+    ok "a green commit with two dates lands, and the note gives both"
+else bad "a green with two dates must be noted at the commit (rc=$rc)" "$err"; fi
+# Catches: a green dated before its parent called "not blocking", or, with both dates moved
+# alike, not mentioned at all: the audit blocks on it.
+change; h=$(head_of)
+export GIT_AUTHOR_DATE="2026-10-01T09:00:00+00:00" GIT_COMMITTER_DATE="2026-10-01T09:00:00+00:00"
+try_commit 'git commit -q -m "Stage 1 green"'
+unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
+if grep -q 'before its parent' <<<"$err" && ! grep -q 'not blocking' <<<"$err"; then
+    ok "a green dated before its parent is said at the commit, as what will block the gate"
+else bad "a backdated green must be noted as blocking (rc=$rc)" "$err"; fi
+git -C "$REPO" reset -q --soft "$h"
+change; h=$(head_of)
+try_commit 'git commit -q -m "Stage 1 green"'
+if [ $rc -eq 0 ] && ! grep -q 'two dates\|before its parent' <<<"$err"; then
+    ok "a green commit with one date gets no such note"
+else bad "one date must raise no note (rc=$rc)" "$err"; fi
 # One demo per plan: an earlier stage's green commit needs its premise worksheet and no
 # demo; the last stage's needs the demo of every stage's Outcomes, in its own folder.
 TWO="$T/plans/2026-10-05-two-plan.md"
@@ -549,6 +595,8 @@ cat > "$REPO/plans/$TSTEM.md" <<'EOF'
 
 ### Task 2.1: calc
 - **Status:** [x]
+- **Decides:** nothing — a function
+- **Cases:** one — a function
 - **Test:** `python3 tests/test_calc.py` — add returns the sum (red if add subtracts)
 
 ### Stage 2 Gate
@@ -1255,6 +1303,49 @@ for pair in ([("/a", big), ("/b", small)], [("/b", small), ("/a", big)]):
 both = cc.say_all([("/a", big), ("/b", big)], "s1")
 assert all("FIX THIS" in t and "more)" in t for t in both) and len("\n\n".join(both)) <= cc.TEXT_MAX, both
 PY
+# A subagent's task commit says its test was seen red. Task 1.3 owes no proof, so nothing
+# else speaks. Catches: an `inline` commit judged, whose executor this session watched.
+REPO="$T/red"; mkrepo "$REPO"; run_hook "git status" "$REPO" >/dev/null
+red_note() {  # $1 = label, $2 = commit message, $3 = want (note|none)
+    change; try_commit "git commit -q -F - <<'MSG'
+$2
+MSG"
+    local got=none; grep -q 'no `RED:` line' <<<"$err" && got=note
+    if [ $rc -eq 0 ] && [ "$got" = "$3" ]; then ok "$1: $3"; else bad "$1: want $3 (rc=$rc)" "$err"; fi
+}
+BY='Executor: dispatched — general-purpose'
+RED='RED: python3 tests/test_calc.py failed at 2026-10-04T10:12:00Z — AssertionError: add(2, 3)'
+red_note "a dispatched task commit with no RED line" "Stage 1 Task 1.3: calc
+
+$BY" note
+red_note "the same with its RED line" "Stage 1 Task 1.3: calc
+
+$RED
+
+$BY" none
+red_note "a RED line wrapped by the mailer width" "Stage 1 Task 1.3: calc
+
+RED: python3 tests/test_calc.py --with a long selector failed at
+2026-10-04T10:12:00Z — AssertionError: add(2, 3)
+
+$BY" none
+red_note "a RED line that names no time" "Stage 1 Task 1.3: calc, once more
+
+RED: it failed first
+
+$BY" note
+red_note "an inline task commit" "Stage 1 Task 1.3: calc
+
+Executor: inline" none
+red_note "an inline commit whose body mentions a dispatched one" "Stage 1 Task 1.3: calc
+
+Task 1.2 was dispatched — see its commit.
+
+Executor: inline (dispatch failed)" none
+red_note "a dispatched commit of no task" "Tidy calc
+
+$BY" none
+
 # Catches: anything left behind in a project that has no plan.
 REPO="$T/plain"; mkrepo "$REPO"; rm "$REPO/.claude/plan-progress.json"
 change; try_commit 'git commit -q -m "Stage 1 Task 1.1: no plan here"'
@@ -1264,6 +1355,103 @@ else bad "a project with no plan must be left alone (rc=$rc)" "$err"; fi
 REPO="$SAVED_REPO"
 if [ -z "$(find "$T" -path '*/hooks/reference-transaction')" ]; then ok "no repo in this suite was given a git hook"
 else bad "nothing may be written into a git hooks directory"; fi
+
+# ---- the stage's sheet: every stage, sheet, run and place of the plan, each in its own repo.
+# The expected answers are the rule's, written before the code. This check reads the run's own
+# plan alone: with a run on another plan it has nothing to say of this one (the audit's note
+# does), and with none it reports the green commit itself.
+echo
+echo "the stage's sheet at Stage N green"
+sheets="$(python3 - "$T/sheets" "$HOOK" <<'PY'
+import itertools, json, os, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+base, hook = Path(sys.argv[1]), sys.argv[2]
+LINES = ("- **Decides:** whether it is late — from its date — cannot tell: a moved clock → a note\n"
+         "- **Cases:** log: open | closed\n")
+PLAN = "# Plan\n\n## Stage 1: one\n\n### Task 1.1: a\n- **Status:** [x]\n" + LINES + "\n### Stage 1 Gate\n\n- [ ] `true`\n"
+SHEET = "## Task 1.1: a\n" + LINES + "- log: open — expected: late — test: {0}\n- log: closed — expected: in time — test: {0}\n"
+KINDS = {"absent": None, "ready to start": SHEET.format(""), "ready to close": SHEET.format("t.py::a"), "unreadable": 0,
+         "a symlink": SHEET.format("t.py::a"), "not attacked": SHEET.format("t.py::a")}
+
+
+def case(n, stage, kind, whose, where, proof):
+    repo = base / str(n)
+    (repo / ".claude").mkdir(parents=True)
+
+    def git(*args, ago=0):
+        when = f"{int(time.time()) - ago} +0000"
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,
+                       env={**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
+
+    def said(command):
+        payload = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(repo)}
+        r = subprocess.run(["bash", hook], input=json.dumps(payload), capture_output=True, text=True)
+        return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout.strip() else ""
+
+    def commit(subject, ago=0):
+        with (repo / "m.py").open("a") as f:
+            f.write(f"x = {subject!r}\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", subject, ago=ago)
+    home = repo / "plans" if where == "in git" else base / f"{n}-records"
+    home.mkdir()
+    plan, other = home / "2026-10-05-x-plan.md", home / "2026-10-05-y-plan.md"
+    plan.write_text(PLAN)
+    other.write_text(PLAN.replace(LINES, "- **Decides:** nothing — a page\n- **Cases:** one — a page\n"))
+    (repo / ".gitignore").write_text(".claude/\n" + ("proof/\n" if proof == "local" else ""))
+    git("init", "-q", "-b", "main", "--template=")
+    commit("base", 3600)
+    if stage == "already green":     # from before this run was first seen
+        commit("Stage 1 Task 1.1: a", 3500)
+        commit("Stage 1 green", 3400)
+    if whose != "none":
+        (repo / ".claude" / "plan-progress.json").write_text(json.dumps(
+            {"plan": str(plan if whose == "on this plan" else other), "phase": "gate", "stage": 1}))
+    said("git status")
+    sheet = repo / "proof" / plan.stem / "stage-1" / "checks.md"
+    if KINDS[kind] is not None:
+        sheet.parent.mkdir(parents=True)
+        # Unreadable: no read bit where it is read from disk, no text where git holds it.
+        sheet.write_bytes(b"\xff\xfe\x00" if kind == "unreadable" else KINDS[kind].encode())
+        if kind == "unreadable" and proof == "local":
+            sheet.chmod(0)
+        if kind == "ready to close":    # ready also means that somebody else tried the check
+            sheet.with_name("attack.md").write_text(
+                "## Attack\nAgent: a friend — owner, 2026-10-02: \"they tried it\"\nCommit: abc1234\n\n### Task 1.1: a\n"
+                "- Case: the log is a folder\n  Came back: exit 0\n  Verdict: holds\n")
+        if kind == "a symlink":
+            sheet.rename(sheet.with_name("elsewhere.md"))
+            sheet.symlink_to("elsewhere.md")
+    if stage == "under test":       # the task and its green are often judged together, by one call
+        commit("Stage 1 Task 1.1: a")
+    commit("Stage 1 Task 1.1: a" if stage == "not begun" else "Stage 1 green")
+    text = said("git commit")
+    sheet.exists() and sheet.chmod(0o600)
+    named, refused = ("Stage 1 attack" if kind == "not attacked" else "Stage 1 sheet") in text, "NOT PROVEN" in text
+    if kind == "a symlink" and named:
+        named = "symlink" in text      # the reason is said, not only the refusal
+    if stage == "not begun" or whose == "on another":
+        want = (False, False)
+    elif whose == "none":
+        want = (False, True)
+        refused = "names a plan in flight" in text
+    elif kind == "ready to close":
+        want = (False, False)
+    else:
+        want = (True, stage == "under test")
+    return None if (named, refused) == want else f"{stage}, {kind}, {whose}, {where}, proof {proof}: {(named, refused)} not {want}: {text[:200]}"
+
+
+rows = list(itertools.product(("under test", "already green", "not begun"), KINDS, ("on this plan", "on another", "none"),
+                              ("in git", "outside git"), ("local", "tracked")))
+with ThreadPoolExecutor(8) as pool:
+    wrong = [w for w in pool.map(lambda a: case(a[0], *a[1]), enumerate(rows)) if w]
+print(f"{len(rows)} forms, {len(wrong)} wrong", *wrong[:5], sep="\n")
+PY
+)"
+if [ "$(head -1 <<<"$sheets")" = "216 forms, 0 wrong" ]; then ok "refused under test, named once green before, silent elsewhere (216 forms)"
+else bad "a sheet not ready to close" "$sheets"; fi
 
 echo
 echo "passed: $pass   failed: $fail"

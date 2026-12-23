@@ -1,5 +1,37 @@
 # Changelog
 
+## 5.5.0 — 2026-12-23
+
+- **A check is made from its rule, not from one example.** A new plan's task that builds a
+  check states what it decides, from which evidence, what it cannot tell (`Decides:`) and what
+  may vary (`Cases:`). `validate-gate-checks.py --authoring` refuses a new Standard or Light
+  plan without them. A task that builds none says so. Old plans are not failed.
+- **Each stage has a sheet.** `stage-brief.py checks` writes `proof/<plan>/stage-<N>/checks.md`,
+  one line per combination of the cases. A stage starts when each line says what the rule
+  gives, and closes when each names the test that runs it. An old plan gets the parts to fill.
+- **Another agent tries to break each check** before the next stage builds on it, at every
+  review tier. `stage-brief.py attack` writes its brief and reads its report. A break stays
+  open until the same agent has tried it again on the fix. One attack took 58,000 to 138,000
+  tokens in our runs. A stage that builds no check owes none.
+- **A failure that comes back needs a rethink.** `begin-round` now has to name what the round
+  is to fix (`failed`); a call without it is refused and says what to add. When a named failure
+  returns, or two rounds are spent, the next round waits until `strategy-review` records the
+  shared assumption and the new method.
+- **Three readers ask by one rule**: `plan-state.py`, the record audit (finding 17) and the
+  commit check. **An old plan in progress**: a stage with work on it and no `Stage N green`
+  commit now owes its sheet and attack before the run moves on. One with that commit is named
+  and not refused.
+- **The record audit sees more.** A gate review that came after the green commit (finding 12), a commit
+  whose date was moved (13), code changed after a green (14), gate evidence from another tree
+  (15) and a dispatched task with no red run on record (16). `--dispatch-check` compares the
+  trailers with the dispatch log.
+- **Known limits.** A `Stage N green` committed while the attack is owed is reported by the
+  commit check, not undone, and excuses the stage once the run is past it. Fix rounds count per run and per
+  gate id: a new run starts from zero, and `init` says so when it replaces the earlier one.
+  An attack report is read as it stands: a verdict changed by hand is not noticed, and a retry
+  is taken on the report's word.
+  Codex's log holds no dispatches, so who ran an attack reads NOT CHECKED there.
+
 ## 5.4.0 — 2026-12-22
 
 - **A run hands off before its host compacts.** The context check compared a run with half

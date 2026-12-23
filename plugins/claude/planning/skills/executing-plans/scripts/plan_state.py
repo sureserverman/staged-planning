@@ -8,6 +8,7 @@ import datetime
 import errno
 import fcntl
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -17,6 +18,7 @@ import shlex
 import stat
 import subprocess
 import sys
+import unicodedata
 import uuid
 
 VERSION = 2
@@ -68,13 +70,14 @@ PAYLOAD_FIELDS = {
     'init': (('plan','source','scope'), ('budget','stage','task','task_desc')),
     'show': ((), ()),
     'transition': (('phase',), ('stage','task','task_desc','gate','qualification')),
-    'begin-round': (('gate_id',), ()),
-    'record-verification': (('gate_id','repair_revision','evidence','checks'), ()),
+    'begin-round': (('gate_id','failed'), ()),
+    'record-verification': (('gate_id','repair_revision','evidence','checks'), ('failed',)),
     'complete-round': (('gate_id',), ()),
     'authorize': (('source','scope'), ('budget',)),
     'set-blocker': (('disposition','prevented_operation','evidence','dependency','remaining_work'),
                     ('owner_source','cancelled','reason','handoff_id')),
-    'strategy-review': (('gate_id','checkpoint','observations','assessment','alternatives'), ()),
+    'strategy-review': (('gate_id','checkpoint','observations','assessment','alternatives'),
+                        ('shared_assumption','new_method')),
     'migrate': (('source','scope'), ('legacy_evidence','legacy_blocker')),
     'finish': (('evidence',), ()),
     'recover': (('run_id','plan','source','scope','gate','rounds','round_evidence','last_known',
@@ -618,13 +621,17 @@ def handoff_failed(owner,state):
             and handoff_outcome(owner,state['blocker'].get('handoff_id'))=='HANDOFF_FAILED')
 
 
-def run_command(owner,operation,payload=None,revision=None,git=None):
-    """The one command a refusal names, ready to run from any folder. `git` runs first."""
+def run_command(owner,operation,payload=None,revision=None,git=None,prose=False):
+    """The one command a refusal names, ready to run from any folder. `git` runs first. With
+    `prose` the blanks take sentences, which hold apostrophes: no shell quotes stand round them."""
     call=(f"python3 {shlex.quote(str(Path(__file__).resolve().with_name('plan-state.py')))} {operation} "
           f"--repo {shlex.quote(owner['root'])}")
     if payload is not None:
-        call=(f"printf '%s\\n' {shlex.quote(json.dumps(payload))} | {call} --expected-revision {revision} "
-              f"--operation-id {operation}-{uuid.uuid4().hex[:8]}")
+        text=json.dumps(payload)
+        call=((f"{call} " if prose else f"printf '%s\\n' {shlex.quote(text)} | {call} ")
+              +f"--expected-revision {revision} --operation-id {operation}-{uuid.uuid4().hex[:8]}")
+        if prose:
+            call+=f" <<'JSON'\n{text}\nJSON"
     if git:
         call=' '.join(shlex.quote(w) for w in ('git','-C',owner['root'],*git))+' && '+call
     return call
@@ -703,7 +710,7 @@ def next_step(owner,state):
         facts+=f", with repair round {active['number']} open"
         gate=state['gate']
         if not verified_now(state):
-            return (facts+'. Record what its checks show now, then complete it\nrun: '
+            return (facts+'. Record what its checks show now, then complete it. If one failed, add `failed`, a list of what did\nrun: '
                     +run_command(owner,'record-verification',{'gate_id':gate['id'],'repair_revision':gate['repair_revision'],
                         'evidence':'<what ran, and its result>','checks':{c:'<passed or failed>' for c in gate['checks']}},
                         state['revision'],git))
@@ -978,6 +985,122 @@ def new_state(owner,payload):
             'qualification':'pending','blocker':None,'strategy':None,'receipts':{},'integrity':''}
 
 
+def check_sheet():
+    return beside('check_sheet')
+
+
+def beside(name):
+    path=Path(__file__).resolve().with_name(name+'.py')
+    spec=importlib.util.spec_from_file_location(name,path)
+    module=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def asked_stages(state,operation,payload,tasks,closed,begun,excused):
+    """[(stage, closing)] whose sheet this move needs, before the move changes the state. `tasks` is
+    the plan's, `closed` its stages with every gate box ticked, `begun` those with work a tick or a
+    commit shows, and `excused` those that went green before (run_record.stages_done).
+
+    The question is what the state holds before and after, never which operation or phase makes
+    the move. A stage starts when the state first names a task of it. The stage the run is in is
+    left for a later stage, and always asked. So is every other stage left behind that is begun and
+    not excused, whether or not the run entered it. Close-out says that every stage is done, so it
+    asks each one that is not excused; a finish outside close-out ends the run where it is, so it
+    asks those that are begun. Going back is not leaving, and a stage whose gate is ticked is gone
+    back to as it is."""
+    now=state['stage'];to=payload.get('stage',now);task=payload.get('task')
+    stages={t['stage'] for t in tasks if t['stage'] is not None}
+    if operation=='finish':
+        return [] if state['phase']=='closeout' else [(s,True) for s in sorted({now}|(begun-excused)) if s]
+    home=next((t['stage'] for t in tasks if t['task']==task),None)
+    need(not task or home is None or home==to,
+         f"Task {task} is of Stage {home}, not Stage {to}: name `stage` {home} beside it",'conflict')
+    if payload.get('phase')=='closeout':
+        return [] if state['phase']=='closeout' else [(s,True) for s in sorted({now,to}|(stages-excused)) if s]
+    asked=[(s,True) for s in sorted({now}|(begun-excused)) if 0<s<to] if to>now else []
+    before=next((t['stage'] for t in tasks if t['task']==state['task']),now) if state['task'] else None
+    if task and before!=to and (to>=now or to not in closed):
+        asked.append((to,False))
+    return asked
+
+
+def sheet_gate(state,operation,payload):
+    """Refuse a move whose stage has no sheet ready for it, or, to be left, checks nobody else has
+    tried or a break still open. {'note': …} says what could not be judged: a plan, sheet or report
+    that cannot be read, or who ran the attack. The record audit asks again."""
+    root=Path(state['owner']['root']);plan=root/state['plan'];stage=payload.get('stage',state['stage'])
+    if operation!='finish' and payload.get('phase')!='closeout' and not payload.get('task') and stage<=state['stage']:
+        return {}
+    notes=[]
+    try:
+        sheet=check_sheet();text=plan.read_text(encoding='utf-8')
+        closed=sheet.closed_stages(text);lines=sheet.task_lines(text)
+    except Exception as e:  # noqa: BLE001 — a file nobody can read must not stop an honest run
+        return {'note':f'the sheet of Stage {stage} was not checked: cannot read {plan}: {e}'}
+    try:
+        _,named,excused=beside('run_record').stages_done(root,plan,text)
+    except Exception as e:  # noqa: BLE001 — a history nobody can read excuses nothing
+        named=excused=set()
+        notes.append(f'which stages went green before could not be read, so none is excused: {e}')
+    begun=closed|{t['stage'] for t in lines if (t['done'] or t['task'] in named) and t['stage'] is not None}
+    asked=asked_stages(state,operation,payload,lines,closed,begun,excused)
+    # The stages this move leaves behind without asking: what they lack is said, once at each end.
+    there=payload.get('stage',state['stage']);ends=operation=='finish' or payload.get('phase')=='closeout'
+    before=[s for s in sorted({t['stage'] for t in lines if t['stage'] is not None}-{s for s,_ in asked})
+            if ends or s<there and there>state['stage']]
+    def refuse(stage,why,kind,owed,then):
+        command=shlex.join(['python3',str(Path(__file__).resolve().with_name('stage-brief.py')),kind,
+                            '--plan',str(plan),'--repo',str(root),'--stage',str(stage)])
+        more=f'\n  … and {len(owed)-5} more' if len(owed)>5 else ''
+        raise StateError(f'Stage {stage} cannot {why}:\n'+'\n'.join('  '+w for w in owed[:5])+more+f'\nrun: {command}\n{then}','conflict')
+    for stage,closing in asked:     # one that cannot be read hides nothing of the next
+        path=sheet.sheet_path(root,plan,stage);what='sheet'
+        try:
+            builds=sheet.sheet_problems(text,None,stage,closing)
+            if not builds and not (closing and sheet.attack_path(root,plan,stage).exists()):
+                continue    # it builds no check, and no attack ever found a break in one
+            held=sheet.read_sheet(path)
+            owed=[f'Task {t}: {w}' for t,w in sheet.sheet_problems(text,held,stage,closing)]
+            if owed:
+                refuse(stage,('be left' if closing else 'start')+f': its sheet, {path}, lacks {len(owed)} thing(s)','checks',owed,
+                       'then name the test that runs each case, and make the move again' if closing
+                       else 'then say what the rule gives in each case, and make the move again')
+            if not closing:
+                continue
+            path=sheet.attack_path(root,plan,stage);what='attack'
+            owed,untold=beside('run_record').attack_owed(root,plan,text,stage,held,sheet.read_sheet(path,report=True))
+            if owed:
+                refuse(stage,f'be left: an agent that did not build its checks must have tried to break them, with no break open. '
+                       f'{path} still owes {len(owed)} thing(s)','attack',owed,
+                       'it prints what to do next: the brief for that agent, a break to fix, or the message for the retry; then make the move again')
+            notes+=[untold] if untold and (stage==state['stage'] or ends or operation=='init') else []     # said when it was left
+        except StateError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            notes.append(f'the {what} of Stage {stage} was not checked: cannot read {path}: {e}')
+    lacking=[]
+    for stage in before:    # a break on record is excused by nothing
+        path=sheet.attack_path(root,plan,stage)
+        try:
+            report=sheet.read_sheet(path,report=True)
+            broke=[f"`{case['words']}` broke at {at['commit'] or 'no named commit'}" for case,at in sheet.open_breaks(report)]
+            if broke:
+                refuse(stage,f'be left: {path} has {len(broke)} break(s) open','attack',broke,
+                       'fix each, have the same agent try it again, and make the move again')
+            held=sheet.read_sheet(sheet.sheet_path(root,plan,stage))
+            if stage in begun and sheet.attacked(text,held,stage) and (operation=='init' or ends) and (
+                    sheet.sheet_problems(text,held,stage,True) or beside('run_record').attack_owed(root,plan,text,stage,held,report)[0]):
+                lacking.append(str(stage))
+        except StateError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            notes.append(f'the attack of Stage {stage} was not checked: cannot read {path}: {e}')
+    if lacking:
+        notes.append(f"worked on before this move, with a check that has no finished sheet and attack: Stage {', '.join(lacking)}")
+    return {'note':'; '.join(notes)} if notes else {}
+
+
 def transition(state,payload):
     need(state['disposition'] in ('working','repairing'),
          'resolve structured blocker before transitioning','conflict')
@@ -994,10 +1117,13 @@ def transition(state,payload):
         elif old and old!=new and rounds['active']:
             rounds['active']['verification']=None
         state['gate']=new
+    need(integer(payload.get('stage',state['stage'])),'stage must be a whole number')
+    said=sheet_gate(state,'transition',payload)
     if payload['phase']=='task' and 'stage' in payload and 'task' not in payload:
         # A stage opens naming no task, so the last stage's task leaves the bar.
         state['task']='';state['task_desc']=''
     state.update(payload)
+    return said
 
 
 def worktree_digest(owner):
@@ -1067,24 +1193,150 @@ def worktree_digest(owner):
     return h.hexdigest()
 
 
+# What failed and the rethinks are kept in the receipts and nowhere else: a session on an older
+# version refuses a snapshot with a field it does not know, and reads a receipt with any.
+RETHINK=('shared_assumption','new_method')
+KEPT=('failed','rethink')
+
+
+def printed(receipt):
+    """A receipt as the caller reads it, without what is only kept: the hooks find a session's own
+    writes by the receipt's shape in its transcript, and free text would break that."""
+    return {k:v for k,v in receipt.items() if k not in KEPT}
+
+
+def one_name(text):
+    """A failure's or a method's name as it is compared: case, spacing and a last stop aside."""
+    return ' '.join(unicodedata.normalize('NFKC',text).casefold().split()).rstrip(' .,;:!\u3002\u3001\u0964\u06d4')
+
+
+def named_failures(payload):
+    """The payload's `failed`: what failed, each in the words that would name it if it came back."""
+    failed=payload['failed']
+    need(isinstance(failed,list) and 1<=len(failed)<=16 and
+         all(isinstance(f,str) and len(f)<=300 and one_name(f) and not re.fullmatch(r'\s*<[^<>]*>\s*',f) for f in failed),
+         '`failed` lists what failed: 1 to 16 short names, each one you would use again if it came back')
+    return failed
+
+
+def receipts_in_order(state):
+    """Oldest first. The file keeps them sorted by operation id, which tells nothing of when."""
+    return sorted((row['receipt'] for row in state['receipts'].values()),key=lambda r:r['revision'])
+
+
+def rounds_at(state,gate_id):
+    """[(what the round set out to fix, [what each of its verifications found])] for each round
+    on record at this gate, oldest first. A round is of the gate its complete-round receipt
+    names, which every version writes. What one taken over by `recover` or `migrate` set out to
+    fix is None: its begin-round receipt is lost."""
+    out,start,found=[],None,[]
+    for receipt in receipts_in_order(state):
+        operation=receipt['operation'];named={one_name(f) for f in receipt.get('failed') or ()}
+        if operation=='begin-round':
+            start,found=named,[]
+        elif operation=='record-verification':
+            found.append(named)
+        elif operation=='complete-round':
+            if (receipt.get('verification') or {}).get('gate_id')==gate_id:
+                out.append((start,found))
+    return out
+
+
+def rethinks_at(state,gate_id):
+    return [r['rethink'] for r in receipts_in_order(state) if (r.get('rethink') or {}).get('gate_id')==gate_id]
+
+
+def rounds_left_behind(owner,over,state):
+    """What the new run of a plan does not count, or None: rounds and names are kept per run."""
+    if len({(Path(owner['root'])/s['plan']).resolve() for s in (over,state)})>1:
+        return None
+    accounts={**over['gate_accounts'],(over['gate'] or {}).get('id'):over['rounds']}
+    spent={gate:a['completed']+(a['active'] is not None) for gate,a in accounts.items()}   # one left open too
+    said=', '.join(f'{n} at {gate}' for gate,n in spent.items() if n)
+    return said and (f'the fix rounds of the run before ({said}) and the failures they named do not count in this '
+                     'one: if one of those failures is still there, the way it was fixed did not work, so take another') or None
+
+
+def rethink_due(state,failed):
+    """Why another round at this gate needs a rethink first, or None. Two rules: the failure in
+    hand (what the last round left, and what the new one names) was met before; or two rounds
+    are complete. Met before: in an earlier round, as what the last round set out to fix, or
+    inside the last round and gone since. One first seen in the last round and still there
+    at its end is one sighting, however often it was checked: nothing here can tell a check run
+    twice from a fix that missed. A rethink answers the rounds completed when it was recorded,
+    so it opens one round. Not seen: two names for one failure, and a failure whose name is
+    not on record; the second rule is for them. Whether a rethink is any good cannot be told."""
+    completed=state['rounds']['completed'];gate_id=state['gate']['id']
+    if any(r['after_round']==completed for r in rethinks_at(state,gate_id)):
+        return None
+    rounds=rounds_at(state,gate_id);left,before=set(),set()
+    if rounds:
+        start,found=rounds[-1];start=start or set()
+        left=found[-1] if found else set()
+        # Still there since it was first seen in this round: one sighting, not a return.
+        stayed={f for f in left if all(f in seen for seen in found[next(i for i,s in enumerate(found) if f in s):])}
+        before=start.union(*found)-(stayed-start)
+        for start,found in rounds[:-1]:
+            before|=(start or set()).union(*found)
+    again=sorted((left|{one_name(f) for f in failed})&before)
+    if again:
+        return 'the same failure came back: '+names(again,3)
+    if completed>=2:
+        return f'{"two" if completed==2 else completed} rounds are complete at this gate, and it needs another'
+    return None
+
+
+def ask_rethink(state,why):
+    n=state['rounds']['completed']
+    raise StateError(f'round {n+1} waits for a rethink: {why}. Another fix of the same kind will likely fail the '
+        'same way. Say in `shared_assumption` what the fixes so far all took for granted, and in `new_method` '
+        'what you do differently now (a double quote in them is written \\")\nrun: '
+        +run_command(state['owner'],'strategy-review',{'gate_id':state['gate']['id'],
+            'checkpoint':{'after_completed':n,'source':'plan-state.py begin-round: '+why},'observations':[],
+            'assessment':'continue_repair','alternatives':[{'kind':'repair','scope':'existing','evidence':'see new_method'}],
+            'shared_assumption':'<what every fix so far took for granted>',
+            'new_method':'<what you do differently now>'},state['revision'],prose=True)
+        +'\nIt opens one round, and gives none beyond the owner\'s limit','strategy_review_due')
+
+
 def round_operation(state,operation,payload):
     gate=state['gate'];rounds=state['rounds']
     need(gate is not None,'declare gate before round operations','conflict')
     need(payload.get('gate_id')==gate['id'],'round belongs to another gate','conflict')
     if operation=='begin-round':
-        operation_fields(payload,'begin-round')
+        # The name is asked last: a call without it, as 5.4.0 prints it, still hears that no round is left.
+        operation_fields({'failed':None,**payload},'begin-round')
         need(state['disposition'] in ('working','repairing'),'new round prevented by disposition','conflict')
         need(rounds['active'] is None,'one round already active','conflict')
         need(rounds['completed']<rounds['budget'],'new round exceeds recorded authority','budget_exhausted')
+        need('failed' in payload,'say what this round is to fix: add `failed`, a list, each failure in the words '
+             'you would use again if it came back')
+        failed=named_failures(payload)
+        why=rethink_due(state,failed)
+        if why:
+            ask_rethink(state,why)
         rounds['active']={'number':rounds['completed']+1,
                          'authorization_id':state['authorization']['id'],'verification':None}
         state['disposition']='repairing'
+        if sum(bool(start) for start,_ in rounds_at(state,gate['id']))<rounds['completed']:
+            return {'failed':failed,'note':'not every round here has its failure on record (begun by an older version, or '
+                    'lost in recover or migrate): one of those that comes back will look new'}
+        return {'failed':failed}
     else:
         active=rounds['active']
         need(active is not None,'no active round to verify or complete','conflict')
         if operation=='record-verification':
             verification_valid(gate,payload)
-            active['verification']={**payload,'worktree_digest':worktree_digest(state['owner'])}
+            if 'failed' in payload['checks'].values():
+                need('failed' in payload,'a check failed: name what failed in `failed`, a list, in the words you '
+                     'would use again if it came back')
+                named=named_failures(payload)
+            else:
+                need('failed' not in payload,'every check passed, so `failed` has nothing to name')
+                named=[]
+            active['verification']={**{k:v for k,v in payload.items() if k!='failed'},
+                                    'worktree_digest':worktree_digest(state['owner'])}
+            return {'failed':named} if named else {}
         else:
             operation_fields(payload,'complete-round')
             receipt=active['verification']
@@ -1339,6 +1591,18 @@ def strategy_review(state,payload):
     need(state['gate'] is not None and payload['gate_id']==state['gate']['id'],
          'strategy belongs to another gate','conflict')
     completed=state['rounds']['completed']
+    rethink={k:payload[k] for k in RETHINK if k in payload}
+    payload={k:v for k,v in payload.items() if k not in RETHINK}
+    if rethink:
+        need(len(rethink)==2 and all(text_field(v) and one_name(v) for v in rethink.values()),
+             'a rethink is both `shared_assumption` and `new_method`, each in words')
+        need(state['rounds']['active'] is None,'complete the open round first: a rethink answers the rounds that '
+             'have ended','conflict')
+        # Of two recorded for one round the later stands: the other opened nothing.
+        tried={r['after_round']:one_name(r['new_method']) for r in rethinks_at(state,payload['gate_id'])}
+        need(one_name(rethink['new_method']) not in [m for n,m in tried.items() if n<completed],
+             '`new_method` is one this gate tried already: '+rethink['new_method'][:200],'conflict')
+        rethink={'gate_id':payload['gate_id'],'after_round':completed,**rethink}
     need(completed>=payload['checkpoint']['after_completed'],
          'authored checkpoint has not been reached','conflict')
     need(all(o['round']<=completed for o in payload['observations']),
@@ -1363,7 +1627,7 @@ def strategy_review(state,payload):
              any(a['scope']=='new' for a in payload['alternatives']),
         'corpus':'audit-and-benign-v1','calibration':'uncalibrated-advisory'}
     state['strategy']=payload
-    return {'strategy_assessment':assessment}
+    return {'strategy_assessment':assessment,**({'rethink':rethink} if rethink else {})}
 
 
 def mutate(state,operation,payload):
@@ -1377,7 +1641,7 @@ def mutate(state,operation,payload):
         need(operation!='authorize' or payload.get('budget',state['rounds']['budget'])<=state['rounds']['budget'],
              'recovered history is unresolved: no ceiling increase','conflict')
     if operation=='transition':
-        transition(state,payload)
+        return transition(state,payload)
     elif operation in ('begin-round','record-verification','complete-round'):
         return round_operation(state,operation,payload)
     elif operation=='authorize':
@@ -1393,8 +1657,10 @@ def mutate(state,operation,payload):
         need(text_field(payload['evidence']),'finish needs close-out evidence','conflict')
         if state['rounds']['active'] is not None:
             raise StateError('finish needs no active round: '+next_step(state['owner'],state),'conflict')
+        said=sheet_gate(state,'finish',payload)
         state['disposition']='complete';state['phase']='closeout'
         state['blocker']={'closeout_evidence':payload['evidence']}
+        return said
     else:
         raise StateError('operation not implemented: '+operation)
     return {}
@@ -1470,7 +1736,7 @@ def execute(repo,operation,payload,expected=None,operation_id=None):
             if state and state.get('schema_version')==VERSION and operation_id in state['receipts']:
                 old=state['receipts'][operation_id]
                 need(old['request']==request,'operation id reused with changed payload','conflict')
-                return {**old['receipt'],**left}
+                return {**printed(old['receipt']),**left}
             if state and operation_id in state.get('recovery',{}).get('known_operation_ids',()):
                 raise StateError('operation id ran before the snapshot was lost','conflict')
             if operation=='init' and state is not None and state.get('schema_version')==VERSION:
@@ -1487,8 +1753,13 @@ def execute(repo,operation,payload,expected=None,operation_id=None):
                 operation_fields(payload,'init')
                 need(state is None,'run already exists','conflict')
                 state=new_state(owner,payload)
+                if payload.get('task'):     # a run that starts inside a stage starts it
+                    details=sheet_gate({**state,'stage':0,'task':''},operation,payload)
                 if over:
-                    details={'archived':archived_run(owner,over)}
+                    details={**details,'archived':archived_run(owner,over)}
+                    said=[n for n in (details.get('note'),rounds_left_behind(owner,over,state)) if n]
+                    if said:
+                        details['note']='; '.join(said)
             elif operation=='migrate':
                 state=migrate(owner,state,payload)
                 details={'legacy_evidence':payload.get('legacy_evidence'),
@@ -1526,11 +1797,29 @@ def execute(repo,operation,payload,expected=None,operation_id=None):
             replace_json(directory,'plan-progress.json',state)
             if operation in ('init','migrate'):
                 publish_pointer(owner,state['run_id'])
+                if operation=='init':
+                    left=open_log(directory,state)
             elif operation=='finish':
                 # A finished run is read from its snapshot. Its pointer would outlive a
                 # removed worktree and refuse the next one that takes the same name.
                 left=tidy_pointer(owner)
-            return {**receipt,**left}
+            return {**printed(receipt),**left}
+
+
+def open_log(directory,state):
+    """Write the dispatch log's opening row: the hook writes from the moment a run exists, so
+    from here a dispatch missing from the log was never made (run_record.log_opened). {} when
+    written, else why not, for the answer. A failure never stops a start."""
+    row={'ts':datetime.datetime.fromisoformat(state['updated']).isoformat(timespec='seconds'),
+         'event':'open','plan':state['plan'],'run_id':state['run_id']}
+    try:
+        fd=os.open('dispatch-log.jsonl',os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+                   0o600,dir_fd=directory)
+        with os.fdopen(fd,'a') as f:
+            f.write(json.dumps(row)+'\n')
+        return {}
+    except OSError as e:
+        return {'dispatch_log':'no opening row: '+failure(e)}
 
 
 def take_baseline(owner,plan):

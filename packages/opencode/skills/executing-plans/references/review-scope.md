@@ -89,6 +89,14 @@ gated by it, and is named here because a table that leaves it off is a half-meas
   dispatch per gate to the row's count, and only at `light` and above — at `none` no review
   read the original either. It is not a remediation round.
 
+**Not tier-gated: the attack on a check.** It runs once per stage that builds a check, at every tier,
+`none` included. An agent that did not build the check tries to break it
+(`stage-gate.md` § The attack on the stage's checks). A review reads the diff, and a check that answers wrongly in a
+case nobody thought of reads as correct. What keeps the cost down is the plan, not the tier: a
+stage whose tasks all say they build no check owes none. One attack used 58,000 to 138,000
+tokens and up to five and a half minutes (2026-12-23). `Review: skip` and a trivial diff excuse a
+review, never this; without its report the run cannot leave the stage.
+
 **Not tier-gated, but relocated: the decisions-conformance check.** It runs at the **final**
 stage gate and at close-out rather than at every intermediate gate — at every tier where the
 diff is code. This is a **position** rule, not a tier rule, and it is stated here rather than
@@ -102,7 +110,7 @@ invisible — is the dispatch roster, the executor trailer, the dispatch
 reconciliation, honest-gates disclosure, the class sweep of `../SKILL.md` § *A bug found
 during execution is a class*, and the plan's own tests and gate checks. Those run
 at every tier including `none`. The distinction is cost: **a *verification* mandate that costs
-an agent dispatch is tiered; one that costs a line of text is not.**
+an agent dispatch is tiered; one that costs a line of text is not.** The attack is the one exception.
 
 "Verification" is load-bearing in that sentence. The run's **execution** dispatches — the
 rostered `Dispatch: YES` tasks — also cost an agent, and are deliberately **not** tiered:

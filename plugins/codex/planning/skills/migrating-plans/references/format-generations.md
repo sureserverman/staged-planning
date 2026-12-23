@@ -25,7 +25,9 @@ stage already open, never to a new one.
 | `G-REVIEW-SCOPE` | before 1.0 | Preflight declares `review-scope: <tier> — <reason>` | Declare it in a Preflight still to run |
 | `G-DRY-RUN` | 2.4.0 | A new plan records a `**Dry run**` block in Preflight | Regenerate through planning-projects, which runs and records it |
 
-From 3.1.0 to 5.2.0 the plan format did not change.
+From 3.1.0 to 5.2.0 the plan format did not change. From 5.5.0 a new plan's tasks carry
+`Decides:` and `Cases:` (`../../planning-projects/references/task-fields.md`). An older plan without
+them is not a gap, and `inspect` does not report CHECK-UNSTATED.
 
 **`V-<CLASS>`** is a failure that `validate-gate-checks.py` (plus its
 `TEST-COMMAND-AFTER-DASH` note) or `validate-dispatch.py --cutover 0000-01-01` reports over

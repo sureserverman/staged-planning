@@ -786,7 +786,7 @@ class Leftovers(Case):
         gate = {'id': 'g', 'repair_revision': 'a', 'checks': ['t']}
         self.start(OLD)
         self.call('transition', {'phase': 'gate', 'gate': gate})
-        self.call('begin-round', {'gate_id': 'g'})
+        self.call('begin-round', {'gate_id': 'g', 'failed': ['x']})
         with mock.patch.object(plan_state, 'filled', lambda payload: None):
             saved = plan_state.result(self.repo, 'record-verification', {'gate_id': 'g', 'repair_revision': 'a',
                 'evidence': '<what ran, and its result>', 'checks': {'t': 'passed'}}, self.rev, 'old')
@@ -806,7 +806,7 @@ class Leftovers(Case):
     def test_says_an_open_repair_round(self):
         self.start(OLD)
         self.call('transition', {'phase': 'gate', 'gate': {'id': "stage 1's", 'repair_revision': 'a', 'checks': ['t']}})
-        self.call('begin-round', {'gate_id': "stage 1's"})
+        self.call('begin-round', {'gate_id': "stage 1's", 'failed': ['x']})
         self.says(OLD, self.branch, 'repairing', 'round 1', asked=('init', 'release'))
         answer = self.call('finish', {'evidence': 'Completed'}, status='conflict')
         for message in (answer['message'], self.ask('init', self.repo)['message']):

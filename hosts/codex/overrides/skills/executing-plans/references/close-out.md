@@ -270,6 +270,11 @@ sub-plan that never closed.
 
 ## Last step, every close-out
 
+**First run the record audit once more**, `plan-flip-audit.py <plan> --repo <repo>
+--require-all-checks`, while the dispatch log is still in place. The last stage's gate could not
+judge its own green, so only this run can name its review as late or its commit's date as moved.
+Read its exit as a gate does.
+
 Run `plan-state.py finish` with actual close-out evidence and retain the
 terminal snapshot and its receipts; `finish` removes the run's pointer itself. The terminal run is immutable: nothing mutates it, and the
 next `init`, on this branch or another, moves it to `.claude/plan-state-archive/<run_id>.json`

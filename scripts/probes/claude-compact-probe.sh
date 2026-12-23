@@ -219,12 +219,16 @@ cat > "$WS/docs/plans/2026-12-22-compact-plan.md" <<'PLAN'
 
 ### Task 1.1: First
 - **Status:** [x]
+- **Decides:** nothing — a page
+- **Cases:** one — a page
 - **Depends on:** none
 - **Dispatch:** NO
 - **Test:** `true`
 
 ### Task 1.2: Second
 - **Status:** [ ]
+- **Decides:** nothing — a page
+- **Cases:** one — a page
 - **Depends on:** Task 1.1
 - **Dispatch:** NO
 - **Test:** `true`

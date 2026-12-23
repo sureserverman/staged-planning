@@ -38,6 +38,8 @@ A synthetic plan for test-validate-gate-checks.py: one HIGH-risk stage the dry r
 - **Blocks:** Task 2.1
 - **Dispatch:** NO (one task)
 - Sends a signed request.
+- **Decides:** nothing — a call to the vendor API
+- **Cases:** one — the one request the widget sends
 - **Test:** `python3 tests/test_widget.py` — the request is signed (red if the signature is dropped)
 - **Red-Green max cycles:** 3
 
@@ -58,6 +60,9 @@ A synthetic plan for test-validate-gate-checks.py: one HIGH-risk stage the dry r
 - **Blocks:** none
 - **Dispatch:** NO (one task)
 - Shows the reply.
+- **Decides:** whether a reply may be shown — from its status code — cannot tell: a code the vendor has not
+  documented → the gadget says the reply was not understood
+- **Cases:** status: 200 | 404 | 500; body: whole | cut short
 - **Test:** `python3 tests/test_gadget.py` — the reply is shown (red if it is not)
 - **Red-Green max cycles:** 3
 

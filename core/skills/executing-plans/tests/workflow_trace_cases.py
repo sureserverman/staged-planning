@@ -36,7 +36,7 @@ evaluation=importlib.util.module_from_spec(spec);spec.loader.exec_module(evaluat
 
 
 class AuthorizedExperiment(evaluation.Ledger):
-    begin=Rounds.begin
+    begin=Rounds.begin;rethink=Rounds.rethink
     verify=Rounds.verify
     review=Strategy.review
 
@@ -65,7 +65,7 @@ class AuthorizedExperiment(evaluation.Ledger):
         self.call('transition',{'phase':'task','task':'authorized-diagnosis'})
         self.call('authorize',{'source':'fixture owner input: extend existing scope to three',
             'scope':'fixture','budget':3})
-        self.begin();self.verify();self.call('complete-round',{'gate_id':'stage-1'})
+        self.rethink(2);self.begin();self.verify();self.call('complete-round',{'gate_id':'stage-1'})
         self.call('transition',{'phase':'task','task':'next-green-task'})
         state=self.state()
         self.assertEqual(state['task'],'next-green-task')
@@ -161,14 +161,14 @@ class Complete(evaluation.Ledger):
                 input=json.dumps({'state':self.state(),'last_text':'Task assessment completed.'}),
                 capture_output=True,text=True,timeout=10,check=True)
             self.assertEqual(json.loads(p.stdout)['decision'],'block')
-        self.call('begin-round',{'gate_id':'stage-1'})
+        self.call('begin-round',{'gate_id':'stage-1','failed':['the application check fails']})
         failed=application_check();self.assertEqual(failed.returncode,2);continuation_check()
         self.call('record-verification',{'gate_id':'stage-1','repair_revision':'fixture-code-v1',
             'evidence':'original local application failure and actual Stop receipt',
-            'checks':{'application':'failed','continuation':'passed'}})
+            'checks':{'application':'failed','continuation':'passed'},'failed':['adoption is on']})
         first=self.call('complete-round',{'gate_id':'stage-1'})
         self.assertEqual(first['verification_verdict'],'failed')
-        self.call('begin-round',{'gate_id':'stage-1'})
+        self.call('begin-round',{'gate_id':'stage-1','failed':['adoption is on']})
         config.write_text('{"adoption":"off","diagnosis":"available"}')
         passed=application_check();self.assertEqual(passed.returncode,0)
         self.assertEqual(json.loads(passed.stdout)['adoption'],'off');continuation_check()

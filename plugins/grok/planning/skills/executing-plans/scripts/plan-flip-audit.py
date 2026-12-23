@@ -6,7 +6,7 @@
                        [--repo DIR]...
     plan-flip-audit.py <plan.md> --snapshot [--repo DIR]...
 
-Reports eleven patterns, each a way an executor can ship a green gate over work
+Reports seventeen patterns, each a way an executor can ship a green gate over work
 that had not happened, or burn turns on one (10):
 
   1. more than N (default 6) boxes becoming `[x]` in one commit, with fewer than
@@ -36,8 +36,10 @@ that had not happened, or burn turns on one (10):
      plan — `advisory` (it may be a true historical statement; say which)
   8. a ticked task the plan marks `- **Proof:** required` whose FIRST Test claim,
      or any claim that names its break "(red if …)", has no valid prove-claim.py
-     record (proof/<plan>/<task>/claim-K.json, bound to the commit that last wrote
-     it) — `blocking`; a claim recorded as a claim deviation, or only
+     record (proof/<plan>/<task>/claim-K.json, bound to the commits naming its task
+     or the one that last wrote it; matching only the last, it was made on later code:
+     `advisory` once the task's stage closed or another began, a `note:` line before) —
+     `blocking`; a claim recorded as a claim deviation, or only
      self-reported `mutation:` lines — `advisory`. A task without the field owes
      no record. A record that exists is validated whether or not it is owed, and
      an invalid one is `blocking`. Needs --repo; without it, reported NOT RUN.
@@ -62,6 +64,47 @@ that had not happened, or burn turns on one (10):
      the plan on disk does not — one `advisory` finding per item, matched by
      identity, never by count. Baseline mode only (a plan with no git history; see
      THE BASELINE): in history mode it is neither run nor reported not run.
+ 12. a `Stage N green` commit with no gate review of stage N dispatched before it, by the
+     dispatch log and the commit's earlier date — `advisory`. Judged at `standard` and
+     `high`, unless the stage's report says why no review was owed or its commits change no
+     code. A log that cannot answer is a `note:` line, `finding 12 NOT CHECKED: <why>`,
+     which never sets the exit code. Needs --repo.
+ 13. a commit whose date was moved, among the plan's own commits. `blocking`: one committed
+     before its parent was — measured 2026-12-22 over 17,032 commits of 99 repos (one
+     owner's): 3 hits, 3 true. A wrong clock does it too, so a plan line naming the commit
+     and quoting the owner makes it `advisory`. `advisory`: a `Stage N green` commit written at one time and
+     committed at another — measured the same day over the 1,370 green commits there: 27
+     hits, 3 true; the other 24 were amended or rebased. Needs --repo.
+ 14. a commit that changes code after a `Stage N green`, before the next stage's first task
+     or after the last green, whatever it calls itself, one more `Stage N green` or a
+     sub-plan's own closing `Sub-plan K green` too, or inside a green — `advisory`. A subject that opens as a
+     task of the next stage (`Stage 2 Task 2.1: …`) ends that stretch, so a late fix committed
+     as one is not seen. Two looser ends: a stage that went green with no task commit begins at
+     the first commit naming it, and in a plan that lists no task any task named ends it. Measured 2026-12-23 over 66 runs, 161 greens (one
+     owner's), each hit read: 58 hits, 22 true. 32 of the 36 false ones are two runs whose
+     task commits do not begin with their task. A commit that changes nothing but the
+     version, its mirrors and release notes is not one. Needs --repo.
+ 15. a `Stage N green` whose `evidence:` line names no commit, or only commits whose code
+     differs from the green's parent's — `advisory`. Measured the same day over 30 reports
+     that have the line: 2 on other code, both true; 23 name no commit. A commit this
+     repository does not have is a `note:` line, `finding 15 NOT CHECKED`. Needs --repo.
+ 16. a task commit whose trailer says `dispatched` and whose body has no `RED: <command>
+     failed at <UTC time> — …` line — one `advisory` for the plan, listing them. Needs --repo.
+     Measured when it was added, before any brief asked for the line: 56 of 717 task commits,
+     in 19 of 66 runs, so every one of them. Not yet measured on runs that were asked.
+ 17. a stage whose sheet (`proof/<plan>/stage-N/checks.md`, `stage-brief.py checks`) does not
+     say what the rule gives in every case and which test runs it; and, once it may close, one
+     that builds a check no other agent has tried to break, or that has a break open
+     (`attack.md` beside it, `stage-brief.py attack`). `blocking` for a stage this
+     repo's run on the plan has begun (its state names a task or the gate of it, a commit names
+     one of its tasks, or one is ticked) and not greened; while its tasks are still being built,
+     only what the stage needed to start is asked. `advisory` for a stage that is green, has no
+     later commit naming a task of it and is not the one an unfinished run is in: it
+     may predate the sheet or the attack, and a skipped one looks the same. With no run on the plan here it
+     is a `note:` line, `finding 17 NOT CHECKED`; so are, while this repo's run is on the stage's
+     work, an attack whose dispatch the log cannot show and a check changed since it was
+     attacked. It cannot tell a sheet written after the code, a wrong expected result, a test that
+     does not cover its case, or whether an attack was any good. Needs --repo.
 
 Exit 0 = no findings, 1 = a blocking finding, 4 = advisory findings only, 2 =
 usage/IO error (never clean), 3 = no findings but some checks could not run (only
@@ -127,6 +170,33 @@ import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
+
+
+def _run_record():
+    """run_record.py: the one reading of a run's commits and dispatch log, shared with
+    review-ledger-check.py. Loaded by path, since this file is itself loaded by path."""
+    spec = importlib.util.spec_from_file_location(
+        "run_record", Path(__file__).resolve().parent / "run_record.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+
+def _parser():
+    """lib/plan_parser.py: the one reading of which lines are live."""
+    spec = importlib.util.spec_from_file_location(
+        "staged_planning_plan_parser", Path(__file__).resolve().parents[3] / "lib" / "plan_parser.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+rr = _run_record()
+pp = _parser()
+# hooks/commit_check.py reads STAGE_GREEN and subject_tasks from this module.
+STAGE_GREEN, own_sub_plan, green_stage = rr.STAGE_GREEN, rr.own_sub_plan, rr.green_stage
+subject_tasks = rr.subject_tasks
 
 # The two shapes a done-marker takes in a plan's PROSE. The bare bullet box is
 # the common one; `- **Status:** [x]` is the per-task marker every plan this repo
@@ -249,34 +319,6 @@ REVIEW_PATH = re.compile(
 
 COMPLETED = re.compile(r"^\s*\*\*Completed:\*\*", re.I)
 JUDGMENT = re.compile(r"\(judgment\)", re.I)
-# A master plan's sub-plans name the same commit `Sub-plan N Stage M green`; any other
-# prefix is not a green commit.
-STAGE_GREEN = re.compile(r"^(?:Sub-plan\s+(\d+)\s+)?Stage\s+(\d+)\s+green\b", re.I)
-# A sub-plan's own number, from the master format's file name `<date>-<topic>-sub-NN-<slug>-plan.md`.
-SUB_PLAN_FILE = re.compile(r"-sub-0*(\d+)(?:-|$)")
-
-
-def own_sub_plan(plan):
-    """The plan's own sub-plan number, read from its file name, or None for a plan that is
-    not a sub-plan (or whose number cannot be read)."""
-    # The last match: the number follows the topic, which may itself hold a `-sub-N-`.
-    found = SUB_PLAN_FILE.findall(Path(str(plan)).stem)
-    return int(found[-1]) if found else None
-
-
-def green_stage(subject, sub_plan=None):
-    """The stage a `Stage N green` subject closes for this plan, or None.
-
-    A bare `Stage N green` counts as before. A master's `Sub-plan K Stage N green` counts
-    only for the plan that is sub-plan K: on a branch several sub-plans share, sub-plan 3's
-    `Sub-plan 3 Stage 1 green` must not back sub-plan 4's Stage 1 boxes. A plan whose own
-    number cannot be read takes the bare form only."""
-    m = STAGE_GREEN.match(subject.strip())
-    if not m:
-        return None
-    if m.group(1) is None:
-        return m.group(2)
-    return m.group(2) if sub_plan is not None and int(m.group(1)) == sub_plan else None
 # A stage's gate checklist as planning-projects writes it: `### Stage N Gate`, with at
 # most one word between (`Stage 7-light gate`, `Stage 3 addendum gate`). Not "gate"
 # anywhere on the line: measured over 1111 plans from one owner's records homes
@@ -351,35 +393,6 @@ STATUS_TICKED = re.compile(r"^\s*[-*+]\s*\*\*Status:\*\*\s*\[[xX]\]")
 # `Review: required`.
 PROOF_REQUIRED = re.compile(r"^\s*[-*+]\s*\*\*Proof:\*\*\s*required\b", re.I)
 TEST_FIELD = re.compile(r"^\s*[-*+]\s*\*\*Test:\*\*\s*(.*)$")
-# The tasks a commit SUBJECT names. One reader for the audit and the git ref hook
-# (hooks/commit_check.py), so they cannot disagree about which commit is whose:
-# case-insensitive, "Task 2.1", "task-2.1", "Task #2.1", "Tasks 2.1 and 2.2",
-# "Task 1.1 + Task 1.2", and ranges within a stage, "Tasks 2.4-2.7".
-TASK_LIST = re.compile(
-    r"\btasks?\b\s*[:#-]?\s*(\d+\.\d+(?:\s*(?:,|&|\+|/|\band\b|\bto\b|-|\u2013|\u2014)\s*"
-    r"(?:tasks?\b\s*[:#-]?\s*)?\d+\.\d+)*)", re.I)
-TASK_RANGE_SEP = re.compile(r"^\s*(?:-|\u2013|\u2014|\bto\b)\s*$", re.I)
-
-
-def subject_tasks(subject):
-    """{'2.1', ...}: every task id the subject line names, ranges expanded."""
-    out = set()
-    for m in TASK_LIST.finditer(subject or ""):
-        span = m.group(1)
-        ids = list(re.finditer(r"\d+\.\d+", span))
-        for i, cur in enumerate(ids):
-            out.add(cur.group(0))
-            if i == 0:
-                continue
-            prev = ids[i - 1]
-            sep = re.sub(r"(?i)tasks?\b\s*[:#-]?", "", span[prev.end():cur.start()])
-            (a_major, a_minor), (b_major, b_minor) = (
-                map(int, prev.group(0).split(".")), map(int, cur.group(0).split(".")))
-            if TASK_RANGE_SEP.match(sep) and a_major == b_major and a_minor < b_minor <= a_minor + 50:
-                out.update(f"{a_major}.{n}" for n in range(a_minor + 1, b_minor))
-    return out
-
-
 # ---- The stage's own fields, and the two gate reports bound to them -------------
 # Shared by stage-brief.py (which writes the report skeletons and the evaluator's
 # brief) and the git hook (which reads the reports in the `Stage N green` commit),
@@ -956,6 +969,15 @@ def boxes(text):
     return out
 
 
+# Finding 12's severity, by gate-authoring.md § A gate heuristic ships with a severity axis.
+# measured 2026-12-22 over one owner's dispatch logs (20 repos, each log paired with every plan
+# it could belong to, 288 greens) and a replay of the one run known to have been reviewed late:
+# 19 hits, 4 true. Of the others, 2 stages were reviewed from another checkout, whose log this
+# one is not, and 13 came from pairing a log with another plan. Paired with their own plans
+# alone, 66 runs and 160 greens, those logs give 0 hits.
+LATE_REVIEW_SEVERITY = "advisory"
+
+
 def compile_vocab(vocab_file, replace=False):
     """(strong, strong_cased, weak) matchers; --vocab-file EXTENDS the weak tier.
 
@@ -1353,10 +1375,19 @@ def proof_kept_local(repo, stem):
 def proof_records(repo, plan):
     """{task: {(kind, k): problems}} for the plan's proof records, or None.
 
-    Committed records (the default) are read from the COMMITTED tree and validated against
-    the fingerprint of the commit that last wrote each record: proof is bound to the code
-    committed with it, so a record that does not match its own commit was proven on some
-    other tree. A project may instead keep proof/ out of git, because a record copies the
+    Committed records (the default) are read from the COMMITTED tree and judged against the
+    commits whose subject names their task, and the commit that last wrote them: one matching
+    none of these was proven on some other tree. The task's own commits are those of this
+    plan's part whose subject is for the task and that change a file the record binds. For a
+    record none of them matches, `("late", kind, k)` maps to (record path, the sha that wrote
+    it, the task's commit before it or None, whether it is past its stage): made on later
+    code. Past its stage, the stage was closed or another stage's work had begun, and finding
+    8 reports it; a re-proof inside the stage, which a gate asks for, is named in a note.
+    None: the task has no commit of its own. When the commit that wrote the record is outside
+    the part of the history taken for the plan's, and not after this sub-plan's own closing
+    green, that part may be another plan's: `("late", kind, k)` is then (record path, sha,
+    None, None), and a note says the record's age was NOT CHECKED.
+    A project may instead keep proof/ out of git, because a record copies the
     plan's path and wording and the plans live outside the repo. Then the records are read
     from disk and bound to the commits whose subject names their task: a record matching
     none of them was proven on a tree that was never committed. `problems` is [] for a
@@ -1417,6 +1448,77 @@ def proof_records(repo, plan):
                    for tr in map(tree, greens.get(task.split(".")[0], [])))
 
     local = proof_kept_local(repo, stem)
+    task_shas, history = {}, []     # newest first, both
+    for line in (gout(repo, "log", "--format=%H%x00%s", "HEAD") or "").splitlines():
+        sha, _, subj = line.partition("\x00")
+        history.append((sha, subj))
+        for tid in subject_tasks(subj):
+            task_shas.setdefault(tid, []).append(sha)
+    position = {sha: i for i, (sha, _subj) in enumerate(history)}
+    mine, since = None, set()       # the shas of this plan's part and of what follows its close
+
+    def in_part():
+        """The shas of the plan's part; `since` gets its `Sub-plan K green` and every later
+        commit, when that close is this plan's: a record filed there is late, not another
+        plan's. Another master's sub-plan K can close the same week, so the close is this
+        plan's only when it or its part wrote records of this plan or is named on its
+        `**Completed:**` line, or no run began after."""
+        nonlocal mine
+        if mine is None:
+            try:
+                mine = {c["sha"] for c in rr.plan_commits(repo, plan)}
+            except rr.RecordError:
+                mine = set(position)
+            own, newest = own_sub_plan(plan), min((position[s] for s in mine if s in position), default=0)
+            closed = max((i for i, (_sha, subj) in enumerate(history[:newest])
+                          if (g := rr.SUB_PLAN_GREEN.match(subj)) and int(g.group(1)) == own), default=None)
+            if closed is not None:
+                wrote = set((gout(repo, "--literal-pathspecs", "log", "--format=%H", "HEAD", "--",
+                                  f"{pc.PROOF_DIR}/{stem}/") or "").split())
+                part = mine | {history[closed][0]}
+                named = rr.completed_shas(plan)
+                if wrote & part or any(s.startswith(named) for s in part) or not any(
+                        green_stage(subj, own) or rr.FIRST_TASK.match(subj) and
+                        any(map(is_code, rr.files_of(repo, sha))) for sha, subj in history[:closed]):
+                    since.update(sha for sha, _subj in history[:closed + 1])
+        return mine
+
+    def own_commits(rec, task):
+        """The task's own commits, newest first: this plan's, for the task by their subject,
+        and changing a file the record binds. When none does (the break is in code the task
+        only tests), those changing code, else any for the task. A commit that files the
+        record beside a note, a log or other code is not one."""
+        bound = {p for key_ in pc.BLOB_MAPS for p in (rec.get(key_) or {})} if (
+            isinstance(rec, dict) and pc.binds_by_blobs(rec)) else set()
+        ranked = []
+        for sha in in_part():
+            if sha in position and task in rr.own_tasks(history[position[sha]][1]):
+                files = rr.files_of(repo, sha)
+                ranked.append((sha, 2 if bound & set(files) else 1 if any(map(is_code, files)) else 0))
+        best = max((rank for _sha, rank in ranked), default=0)
+        return sorted((s for s, rank in ranked if rank == best), key=position.get)
+
+    def made_late(rel, wrote, task, named):
+        """The `late` entry of a record only the commit that wrote it matches, or None."""
+        if not named:
+            return rel, wrote, None, True
+        end = position.get(wrote, 0)
+        before = next((s for s in named if position[s] > end), None)
+        if before is None:
+            return None
+        stage = task.split(".")[0]
+        own = own_sub_plan(plan)
+        past = any(green_stage(subj, own) == stage or
+                   (g := rr.SUB_PLAN_GREEN.match(subj)) and int(g.group(1)) == own
+                   for _sha, subj in history[end + 1:position[before]]) or any(
+            t.split(".")[0] != stage for _sha, subj in history[end:position[before]]
+            for t in rr.own_tasks(subj))
+        return rel, wrote, before, past
+
+    def matched(problems, notes, k):
+        # A valid claim deviation matches too: it carries a marker problem, not a fault.
+        return not problems or ("claim-deviation", k) in notes
+
     if local:
         base = Path(repo) / pc.PROOF_DIR / stem
         entries = []
@@ -1427,12 +1529,6 @@ def proof_records(repo, plan):
             except OSError:
                 raw = None
             entries.append((rel, raw))
-        log = gout(repo, "log", "--format=%H%x00%s", "HEAD") or ""
-        task_shas = {}
-        for line in log.splitlines():
-            sha, _, subj = line.partition("\x00")
-            for tid in subject_tasks(subj):
-                task_shas.setdefault(tid, []).append(sha)
     else:
         # -z: a path with a space (a plan stem, a record) is one entry, never two.
         listing = gout(repo, "--literal-pathspecs", "ls-tree", "-r", "-z", "--name-only", "HEAD", "--",
@@ -1506,36 +1602,45 @@ def proof_records(repo, plan):
            and clause_key(rec.get("text")) == clause_key(text)}
     out = {}
     for rel, rec, kind, task, k, text, at in sorted(items, key=lambda it: it[6] != it[4]):
+        shas, late = task_shas.get(task, []), None
         if local:
-            shas = task_shas.get(task, [])
             if not shas:
                 problems, notes = [f"no commit names Task {task}, so the record is bound to "
                                    "no committed tree"], {}
             else:
                 # The newest commit naming the task decides, unless an earlier one matches.
-                # A valid claim deviation matches too: it carries a marker problem, not a fault.
-                def matched(p, n, k=k):
-                    return not p or ("claim-deviation", k) in n
                 problems, notes = judge(rec, tree(shas[0]), kind, task, k, text, rel)
                 for sha in shas[1:]:
-                    if matched(problems, notes):
+                    if matched(problems, notes, k):
                         break
                     p2, n2 = judge(rec, tree(sha), kind, task, k, text, rel)
-                    if matched(p2, n2):
+                    if matched(p2, n2, k):
                         problems, notes = p2, n2
         else:
             sha = (gout(repo, "--literal-pathspecs", "log", "-1", "--format=%H", "--", rel) or "").strip()
             problems, notes = judge(rec, tree(sha), kind, task, k, text, rel)
+            named = own_commits(rec, task)
+            for task_sha in named:
+                p2, n2 = judge(rec, tree(task_sha), kind, task, k, text, rel)
+                if matched(p2, n2, k):
+                    problems, notes = p2, n2
+                    break
+            else:
+                if not problems and sha in position and sha not in named:
+                    late = (made_late(rel, sha, task, named) if sha in in_part() | since
+                            else (rel, sha, None, None))
         if at != k and (task, kind, at) in own:
             continue  # clause `at` has its own record, under its own number
         if at != k:
             # Replacing a stale own-number record of this kind: its notes go with it.
-            stale = [("drift", kind, at)] + ([("cites", at), ("legacy", at)] if kind == "req" else [])
+            stale = [("drift", kind, at), ("late", kind, at)] + ([("cites", at), ("legacy", at)] if kind == "req" else [])
             for key_ in stale:
                 out.get(task, {}).pop(key_, None)
         for key_, val in notes.items():
             out.setdefault(task, {})[(key_[0], at) if key_[1:] == (k,) else key_] = val
         out.setdefault(task, {})[(kind, at)] = problems
+        if late:
+            out[task][("late", kind, at)] = late
         head = tree("HEAD") if not problems else None
         moved = pc.blob_drift(rec, head[1]) if head else []
         if moved:
@@ -1695,6 +1800,28 @@ def scan_task_mutations(path, text, repo):
                      else "the record no longer describes the file as HEAD holds it")
             out.append({**base, "severity": "advisory",
                         "rule": f"{drift} — {where}; reported, not blocking"})
+        for key_ in sorted(k_ for k_ in got if k_[0] == "late"):
+            rel, wrote, own_sha, past = got[key_]
+            cites = got.get(("cites", key_[2])) if key_[1] == "req" else None
+            if cites is not None and ("late", "claim", cites) in got:
+                continue  # a covered req binds its claim's maps: that claim's line reports it
+            if own_sha is None and key_ != min(k_ for k_ in got if k_[0] == "late"):
+                continue  # one missing commit is said once, not for each record of the task
+            if past is None:
+                if key_ == min(k_ for k_ in got if k_[0] == "late"):
+                    out.append({"note": f"finding 8 NOT CHECKED for the age of Task {tid}'s records: "
+                                        f"{wrote[:8]}, which wrote {rel}, is outside the commits "
+                                        "taken for this plan's"})
+                continue
+            why = (f"it matches the code of {wrote[:8]}, which wrote it, and not of {own_sha[:8]}, "
+                   "the task's commit: the proof was made on later code" if own_sha else
+                   f"task commit not found: no commit in this plan's part is Task {tid}'s, so "
+                   "nothing ties the record to the task's code")
+            if not past:
+                out.append({"note": f"Task {tid}: {rel} — {why}, inside the task's own stage"})
+                continue
+            out.append({**base, "severity": "advisory",
+                        "rule": f"Task {tid}: {rel} — {why}; reported, not blocking"})
         if devs:
             out.append({**base, "severity": "advisory",
                         "rule": f"Task {tid}: claim(s) {devs} recorded as deviations, not proven — "
@@ -1822,6 +1949,418 @@ def scan_live_remediations(path, text, repo):
             "file": str(path), "line": None, "commit": sha[:8], "text": subj.strip(),
         })
     return out
+
+
+def _ledger():
+    """review-ledger-check.py, whose rules say which review a stage owed."""
+    spec = importlib.util.spec_from_file_location(
+        "review_ledger_check", Path(__file__).resolve().parent / "review-ledger-check.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def is_code(path):
+    """False for prose and records (test-scope-tiers.md § A stage that changes no code). A
+    path in doubt is code."""
+    p = Path(path)
+    return not (p.parts[0] in ("proof", "evidence") or p.name in ("LICENSE", "NOTICE")
+                or p.suffix.lower() in (".md", ".markdown", ".rst", ".adoc"))
+
+
+def scan_late_reviews(path, text, repo):
+    """Finding 12 — a green stage with no gate review dispatched before it.
+
+    (findings, notes, ran). The review is a `dispatch` row run_record.gate_rows() counts for
+    the stage, logged in this plan's part of the history and no later than the stage's first
+    green, by that commit's earlier date. A review naming neither stage nor task counts for
+    the stage it falls in. The stage under test has no green yet, so its own gate never reads
+    as late; close-out's audit reads the last one. A log that cannot answer is said to be NOT
+    CHECKED: one with no `dispatch` row in the plan's part (Codex logs none), one opened
+    after the green, or a stage whose agents came from a session that logs no dispatch.
+    """
+    try:
+        rows, why = rr.dispatch_rows(repo)
+        if why:
+            return [], [f"finding 12 NOT CHECKED: {why}"], False
+        greens = rr.green_commits(repo, path)
+        if not greens:
+            return [], [], True
+        history, mine = rr.commits(repo), rr.own_commits(repo, path)
+        at = {c["sha"]: i for i, c in enumerate(history)}
+        first, last = at[mine[0]["sha"]], at[mine[-1]["sha"]]
+        # A rebase can leave a newer commit in front of the plan's first: not where it began.
+        start = mine[0]["compare"]
+        begun = next((c["compare"] for c in reversed(history[:first])
+                      if c["compare"] and start and c["compare"] <= start), None)
+        ended = history[last + 1]["compare"] if last + 1 < len(history) else None
+        rows = [(rr.ts(r["ts"]), r) for r in rows]
+        rows = [(t, r) for t, r in rows if (begun is None or t > begun)
+                and (ended is None or t < ended)]
+        if not rows:
+            return [], ["finding 12 NOT CHECKED: no dispatch rows in this plan's part of the "
+                        "dispatch log"], False
+        opened, ledger, untold = rr.log_opened(repo, path), _ledger(), rr.undescribed(repo)
+        # The first stage's code can come under a subject that names no task. Right after
+        # another plan's green, such commits are that plan's close-out (its version bump).
+        since = at[rr.plan_commits(repo, path)[0]["sha"]]
+        if since and STAGE_GREEN.match(history[since - 1]["subject"]):
+            since = first
+        out, notes, seen, before = [], [], set(), begun
+        for green in greens:
+            stage, i, when = int(green["stage"]), at[green["sha"]], green["compare"]
+            stage_commits, since = history[since:i + 1], i + 1
+            after, before = before, when or before
+            if stage in seen:
+                continue
+            seen.add(stage)
+            try:
+                section = ledger.stage_section(text, stage)
+            except ledger.Usage:
+                continue    # a stage this plan does not have: another plan's green
+            report = section + "\n" + (gout(repo, "log", "-1", "--format=%b", green["sha"]) or "")
+            if not ledger.review_mandated(text, report) or not any(
+                    is_code(f) for c in stage_commits for f in rr.files_of(repo, c["sha"])):
+                continue
+            named = sorted(t for t, r in rows if rr.gate_rows([r], stage, "review", own=own_sub_plan(path)))
+            # A review that is there is read whenever the log opened: only absence needs that.
+            if when and (any(t <= when for t in named) or any(
+                    t <= when and (after is None or t > after) and rr.unnamed_review(r)
+                    for t, r in rows)):
+                continue
+            if when is None or opened > when:
+                notes.append(f"finding 12 NOT CHECKED for Stage {stage}: " + (
+                    f"git gives no readable date for {green['sha'][:8]}" if when is None else
+                    f"the dispatch log opened after {green['sha'][:8]}, its green commit" + (
+                        f"; the first gate review in it was dispatched at {named[0].isoformat()}"
+                        if named else "")))
+                continue
+            if not named and any(t <= when and (after is None or t > after) for t, _ in untold):
+                notes.append(f"finding 12 NOT CHECKED for Stage {stage}: agents ran before "
+                             f"{green['sha'][:8]} in a session whose log names no dispatch")
+                continue
+            said = (f"its first gate review was dispatched at {named[0].isoformat()}" if named
+                    else "no gate review of it is in the dispatch log")
+            out.append({
+                "finding": 12, "severity": LATE_REVIEW_SEVERITY,
+                "rule": f"Stage {stage} went green with no gate review dispatched before it — "
+                        "record it as late in the gate report; never move the commit's date",
+                "file": str(path), "line": None, "commit": green["sha"][:8],
+                "text": f"green at {when.isoformat()}; {said}",
+            })
+        return out, notes, True
+    except rr.RecordError as e:
+        return [], [f"finding 12 NOT CHECKED: {e}"], False
+
+
+def date_settled(text, sha):
+    """Whether a line of the plan names the commit and quotes the owner about it."""
+    return any(ATTESTED.search(line) and any(
+        sha.startswith(m) for m in re.findall(r"\b[0-9a-f]{7,40}\b", line))
+        for line in text.splitlines())
+
+
+def scan_moved_dates(path, text, repo):
+    """Finding 13 — a commit whose date was moved, among the plan's own commits.
+
+    Blocking: a commit committed before its parent was. A hand-set date does that, and so does
+    a wrong clock; the owner tells them apart, and a plan line naming the commit and quoting
+    the owner makes it advisory. Advisory: a green commit written at one time and committed at
+    another, which an amend or a rebase does too."""
+    out = []
+    for c in rr.own_commits(repo, path):
+        kind, said = rr.moved_date(c)
+        if kind == "backdated":
+            settled = date_settled(text, c["sha"])
+            severity, rule = ("advisory", "this commit is dated before its parent, and the plan "
+                              "quotes the owner about it — name it in the gate report") if settled else (
+                "blocking", "this commit is dated before its parent: its date was set by hand, or "
+                "a clock was wrong. Leave its date alone and tell the owner which it was; a plan "
+                "line `<commit> … owner, <date>: \"<their words>\"` settles it")
+        elif kind and STAGE_GREEN.match(c["subject"]):
+            severity, rule = "advisory", (
+                "this green commit has two dates: an amend or a rebase does that, and so does "
+                "moving the green past a late review — say in the gate report which it was")
+        else:
+            continue
+        out.append({"finding": 13, "severity": severity, "rule": rule, "file": str(path),
+                    "line": None, "commit": c["sha"][:8], "text": f"{c['subject']} — {said}"})
+    return out
+
+
+COMPLETED_ON = re.compile(r"^\*\*Completed:\*\*\s*(\d{4}-\d{2}-\d{2})", re.M)
+RELEASE_NOTES = re.compile(
+    r"(?:^|/)(?:change-?logs?|release-?notes?)(?:[-_.][\w.-]*)?\.txt$|(?:^|/)change-?logs?/[^/]+\.txt$|"
+    r"(?:^|/)changelog$|\.(?:metainfo|appdata)\.xml$", re.I)
+# A line that is nothing but the declaration of a version: `"version": "1.2.0",`,
+# `Version: 1.2.0`, `<version>1.2.0</version>`, `__version__ = "1.2.0"`, `VERSION ?= 1.2.0`,
+# `export const VERSION = "1.2.0";`, `versionName "1.2.0"`, `versionCode = 7`.
+VERSION_NUMBER = r"\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.]+)?"
+VERSION_LINE = re.compile(
+    r"""^(\W*(?:(?:export|default|pub|public|private|internal|static|final|const|let|var|val|String)\s+)*"""
+    r"""(?:__version__|version(?:Name)?)["']?(?:\s*:\s*&?(?:'static\s+)?str(?:ing)?\b)?"""
+    r"""(?:>|\s*(?:[:?+]?=|:)|\s)(?:\*\*)?\s*["']?v?)(""" + VERSION_NUMBER +
+    r""")(["',;)]*\s*(?:</version>)?\s*)$|^(\W*versionCode\s*[:=]?\s*)(\d+)(\s*)$""", re.I)
+VERSION_FILE = re.compile(r"""^\+\+\+ "?b/(?:.*/)?\.?version(?:\.txt)?"?\s*$""", re.I | re.M)
+BARE_VERSION = re.compile(rf"^(v?)({VERSION_NUMBER})(\s*)$")
+# What stands before a number that is a limit (`>= 1.2.0`, `lib<2.0`), not a copy of the
+# version; the `>` that ends a tag or an arrow is not one.
+LIMIT = re.compile(r"""(?:[<>]=|<|(?<![=-])>)\s*["']?v?$""")
+TAG_END = re.compile(r"<[\w:.-]+(?:\s[^<>]*)?>\s*v?$")
+DEPENDENCY = re.compile(r"<(/?)(?:dependency|plugin|parent|extension)\b[^>]*>")
+TABLE = re.compile(r"^\s*\[+([^\[\]]+)\]+\s*(?:#.*)?$", re.M)
+
+
+def names_dependency(above):
+    """Whether a version declared below this text is a dependency's, not the project's: it
+    stands inside a `<dependency>` element or under a `[…dependencies…]` table."""
+    tag, table = list(DEPENDENCY.finditer(above))[-1:], TABLE.findall(above)[-1:]
+    return bool(tag) and not tag[0].group(1) or bool(table) and "dependencies" in table[0]
+
+
+def only_version(repo, sha, files):
+    """Whether all a commit does to these files is raise a declared version: every file has
+    changed lines, and each goes out and comes in again with nothing changed but the number
+    of a declaration (VERSION_LINE, or a bare number in a VERSION file) or of a mirror: the
+    number a declaration in this commit had, become the number it has now. A mode, a binary,
+    a new file, a limit, a dependency's version or any other number is more than that. A
+    dependency pinned as `val version = "4.12.0"` reads as the project's own."""
+    out = gout(repo, "show", "--format=", "--unified=0", "--no-renames", "--no-ext-diff",
+               "--src-prefix=a/", "--dst-prefix=b/", sha, "--",
+               *(f":(top,literal){f}" for f in files)) or ""
+    parts = re.split(r"^diff --.*$", out, flags=re.M)[1:]
+    if len(parts) != len(files):
+        return False
+    raised, copies = set(), []
+    for path, part in zip(files, parts):
+        head, *hunks = re.split(r"^@@ -\S+ \+(\d+)\S* @@.*$", part, flags=re.M)
+        lines = None
+        if not hunks or re.search(r"^(?:old mode|new file|deleted file)", head, re.M):
+            return False
+        for at, hunk in zip(hunks[::2], hunks[1::2]):
+            gone, came = ([ln[1:] for ln in hunk.splitlines() if ln[:1] == sign] for sign in "-+")
+            if len(gone) != len(came):
+                return False
+            for n, (old, new) in enumerate(zip(gone, came), int(at) - 1):
+                a, b = (VERSION_LINE.match(ln) or VERSION_FILE.search(head) and BARE_VERSION.match(ln)
+                        for ln in (old, new))
+                if a and b:
+                    a, b = ([g for g in m.groups() if g is not None] for m in (a, b))
+                if a and b and lines is None:
+                    lines = (gout(repo, "show", f"{sha}:{path}") or "").splitlines()
+                if a and b and (a[0], a[2]) == (b[0], b[2]) and not names_dependency("\n".join(lines[:n])):
+                    raised.add((a[1], b[1]))
+                else:
+                    copies.append((old, new))
+
+    def mirrors(old, new, was, now):
+        at = [m.start() for m in re.finditer(rf"(?<![\d.]){re.escape(was)}(?!\.?\d)", old)]
+        for i in reversed(at):
+            if LIMIT.search(old[:i]) and not TAG_END.search(old[:i]):
+                return False
+            old = old[:i] + now + old[i + len(was):]
+        return bool(at) and old == new
+
+    return bool(raised) and all(
+        any("." in was and mirrors(old, new, was, now) for was, now in raised) for old, new in copies)
+
+
+def scan_code_after_green(path, text, repo):
+    """Finding 14 — code changed after a green, in a commit no gate read.
+
+    The green commits themselves, and the commits between `Stage N green` and the next
+    stage's first task, or after the last green, read by their files, whatever they call
+    themselves. The close-out's version bump,
+    with its mirrors, and its release notes are not one. A completed plan's part ends with
+    the day it names: what follows is later work."""
+    done = COMPLETED_ON.search(text)
+    out = []
+    for c in rr.green_holds(repo, path) + rr.after_green(repo, path):
+        code = [f for f in c["files"] if is_code(f) and not RELEASE_NOTES.search(f)]
+        # The earlier of its two dates: a rebase after completion moves only the later one.
+        if not code or done and c["compare"] and c["compare"].date().isoformat() > done.group(1):
+            continue
+        if only_version(repo, c["sha"], code):
+            continue
+        shown = ", ".join(code[:3]) + (f" and {len(code) - 3} more" if len(code) > 3 else "")
+        after = c.get("green")
+        out.append({
+            "finding": 14, "severity": "advisory",
+            "rule": (f"code changed after `Stage {c['stage']} green`, so that green did not cover it"
+                     if after else f"`Stage {c['stage']} green` itself holds code, which no gate check or "
+                                   "review had read: commit the code first, then the green")
+                    + " — say in the gate report what ran on it since, and which review read it",
+            "file": str(path), "line": None, "commit": c["sha"][:8],
+            "text": f"{c['subject']} — " + (f"after {after[:8]}: " if after else "") + shown})
+    return out
+
+
+EVIDENCE_LINE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?evidence(?:\*\*)?\s*:", re.I)
+REPORT_LINE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?[A-Za-z][\w-]*(?: [\w-]+)?(?:\*\*)?\s*:(?:\*\*)?(?:\s|$)")
+AT_COMMIT = re.compile(r"\bat\s+`?[0-9a-f]{7,40}\b", re.I)
+
+
+def evidence_of(report):
+    """The report's evidence lines, each joined with the lines it wraps onto: up to a blank
+    line, or the next `name:` line indented no deeper than it."""
+    out, inside, depth = [], False, 0
+    for line in report.splitlines():
+        indent = len(line) - len(line.lstrip())
+        if EVIDENCE_LINE.match(line):
+            out.append(line)
+            inside, depth = True, indent
+        elif not line.strip() or indent <= depth and REPORT_LINE.match(line):
+            inside = False
+        elif inside:
+            out[-1] += " " + line.strip()
+    return " ".join(out)
+
+
+def scan_evidence_commit(path, repo):
+    """Finding 15 — a green whose evidence was taken on other code, or names no commit.
+
+    Reads the `evidence:` lines of each `Stage N green` report. A gate can name several
+    commits (the stage's run, then a fix's), and one whose code is the green's parent's is
+    enough. A report with no evidence line says nothing here."""
+    out = []
+    for green in rr.green_commits(repo, path):
+        said = evidence_of(gout(repo, "log", "-1", "--format=%b", green["sha"]) or "")
+        if not said:
+            continue
+        found = {"finding": 15, "severity": "advisory", "file": str(path), "line": None,
+                 "commit": green["sha"][:8]}
+        if not AT_COMMIT.search(said):
+            out.append({**found, "text": said[:160],
+                        "rule": f"Stage {green['stage']}: evidence names no commit — end the line "
+                                "with `at <short sha>`, the commit it was taken on"})
+            continue
+        named = re.findall(r"\b[0-9a-f]{7,40}\b", said)
+        parent = f"{green['sha']}^"
+        moved = {}
+        for sha in named:
+            if gout(repo, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"):
+                names = gout(repo, "diff", "--name-only", "--no-renames", "-z", sha, parent)
+                if names is not None:
+                    moved[sha] = [f for f in names.split("\0")
+                                  if f and is_code(f) and not RELEASE_NOTES.search(f)]
+        if not moved:
+            out.append({"note": f"finding 15 NOT CHECKED for Stage {green['stage']}: this "
+                                f"repository has no commit {', '.join(named)}"})
+        elif all(moved.values()):
+            sha, files = list(moved.items())[-1]
+            out.append({**found,
+                        "rule": f"Stage {green['stage']}: the evidence was taken at {sha[:8]}, and code "
+                                "changed between it and the green — run the check on the code the "
+                                "green holds, or say in the report why the change cannot matter",
+                        "text": ", ".join(files[:3]) + (f" and {len(files) - 3} more" if len(files) > 3 else "")})
+    return out
+
+
+def scan_unseen_reds(path, repo):
+    """Finding 16 — the plan's dispatched task commits whose body has no `RED:` line, in one
+    finding: nobody but the agent that wrote the code saw its test fail first."""
+    unseen = [c for c in rr.own_commits(repo, path) if rr.unseen_red(repo, c["sha"])]
+    if not unseen:
+        return []
+    return [{"finding": 16, "severity": "advisory", "file": str(path), "line": None,
+             "rule": f"{len(unseen)} dispatched task commit(s) with no `RED:` line — nothing shows "
+                     "the test failed before the code. Say so in the gate report; the next brief "
+                     "asks for `RED: <command> failed at <UTC time> — <first failing line>`",
+             "text": ", ".join(f"{c['sha'][:8]} {c['subject'][:60]}" for c in unseen)}]
+
+
+def _sheets():
+    """check_sheet.py: what a task states about its check, and its stage's sheet."""
+    spec = importlib.util.spec_from_file_location(
+        "check_sheet", Path(__file__).resolve().with_name("check_sheet.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def sheet_owed(text, sheet, stage, closing=True):
+    """What Stage N's sheet lacks, a phrase each: `sheet` is its text, None for no file."""
+    return [f"Task {t}: {what}" for t, what in _sheets().sheet_problems(text, sheet, int(stage), closing)]
+
+
+def shorter(owed, most=5):
+    return "; ".join(owed[:most]) + (f"; and {len(owed) - most} more" if len(owed) > most else "")
+
+
+def run_on(repo, path):
+    """The state of this repo's run on the plan, in any of its worktrees, or None."""
+    listed = gout(repo, "worktree", "list", "--porcelain") or ""
+    trees = [Path(repo)] + [Path(line[len("worktree "):]) for line in listed.splitlines()
+                            if line.startswith("worktree ")]
+    for tree in trees:
+        try:
+            state = json.loads((tree / ".claude" / "plan-progress.json").read_text(encoding="utf-8"))
+            if (tree / state["plan"]).resolve() == Path(path).resolve():
+                return state
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+    return None
+
+
+def scan_sheets(path, text, repo):
+    """Finding 17 — (findings, notes): a stage with no sheet ready to close, or whose checks no
+    other agent has tried, or that has a break open."""
+    sheets, tasks = _sheets(), _sheets().task_lines(text)
+    done = {t["task"]: t["done"] for t in tasks}
+    greens, worked, excused = rr.stages_done(repo, path, text)
+    closed = sheets.closed_stages(text)
+    state = run_on(repo, path)
+    stages = {}
+    for t in tasks:
+        if t["stage"] is not None:
+            stages.setdefault(t["stage"], []).append(t["task"])
+    findings, old, unjudged, notes = [], [], [], []
+    for stage, tasks in sorted(stages.items()):
+        here = state is not None and state.get("stage") == stage
+        at_gate = here and state.get("phase") in ("gate", "closeout")
+        going = state is not None and state.get("disposition") != "complete"
+        left = going and isinstance(state.get("stage"), int) and state["stage"] > stage
+        if stage not in greens and not at_gate and not (here and state.get("task")) \
+                and stage not in closed and not any(done.get(t) or t in worked for t in tasks):
+            continue    # not begun
+        closing = bool(stage in greens | closed or at_gate or left or all(done.get(t) for t in tasks))
+        file, kind, untold = sheets.sheet_path(repo, path, stage), "checks", None
+        try:
+            if not sheet_owed(text, None, stage) and not (closing and sheets.attack_path(repo, path, stage).exists()):
+                continue    # it builds no check, and no attack ever found a break in one
+            sheet = sheets.read_sheet(file)
+            owed = sheet_owed(text, sheet, stage, closing)
+            if not owed and closing:
+                file, kind = sheets.attack_path(repo, path, stage), "attack"
+                owed, untold = rr.attack_owed(repo, path, text, stage, sheet, sheets.read_sheet(file, report=True))
+        except (OSError, ValueError) as e:
+            owed = [f"{file} cannot be read: {e}"]
+        if untold and state is not None and stage not in excused:
+            notes.append(f"finding 17: {untold}")
+        if not owed:
+            continue
+        if state is None:
+            unjudged.append(f"Stage {stage}")
+        elif stage in excused and not (here and going):
+            old.append(f"Stage {stage} — {shorter(owed, 1)}")
+        else:
+            findings.append({
+                "finding": 17, "severity": "blocking", "file": str(file), "line": None,
+                "rule": (f"Stage {stage}'s sheet is not ready to {'close' if closing else 'start'}: every case needs "
+                         "what the rule gives" + (" and the test that runs it" if closing else "")
+                         + " (whether it was written before the code cannot be told from here)") if kind == "checks" else
+                        f"Stage {stage} builds a check, and nothing may be built on it until an agent that did not "
+                        "build it has tried to break it, with no break left open",
+                "text": shorter(owed),
+                "evidence": shlex.join(["python3", str(Path(__file__).resolve().with_name("stage-brief.py")), kind,
+                                        "--plan", str(path), "--repo", str(repo), "--stage", str(stage)])})
+    if old:
+        findings.append({
+            "finding": 17, "severity": "advisory", "file": str(path), "line": None,
+            "rule": "a stage already green has no sheet ready to close, or no attack on its checks: its run may predate "
+                    "them, or skipped them, and the two look the same", "text": "; ".join(old)})
+    return findings, notes + ([] if not unjudged else [
+        f"finding 17 NOT CHECKED: no run in this repo is on this plan; no sheet ready to close, or no attack, for {', '.join(unjudged)}"])
 
 
 def linked_plans(path, text):
@@ -2387,15 +2926,10 @@ def baseline_findings(root, path, text, base, threshold, others=()):
 def plan_structure(text):
     """Counter of the plan's structural items by identity: (kind, id) for each
     `## Stage N` heading, `### Task N.M` heading, `### Stage N Gate` heading and
-    task `- **Status:**` line, in the order the plan holds them. A fenced block is an
-    example, not structure: nothing inside one is counted or ends a task."""
-    out, task, fence = Counter(), None, False
-    for line in text.splitlines():
-        if re.match(r"^\s*(```|~~~)", line):
-            fence = not fence
-            continue
-        if fence:
-            continue
+    task `- **Status:**` line, in the order the plan holds them. A fenced block or an HTML
+    comment is not structure: nothing inside one is counted or ends a task."""
+    out, task = Counter(), None
+    for line in pp.live_lines(text):
         # The gate first: `## Stage 2 Gate` would read as a stage heading too.
         g, t, s = GATE_HEAD.match(line), TASK_HEAD.match(line), STAGE_SECTION.match(line)
         if g:
@@ -2587,7 +3121,26 @@ def build(args):
         f8 = scan_task_mutations(path, text, Path(top8.strip())) if has_head else None
         f9 = scan_task_requirements(path, text, Path(top8.strip())) if has_head else None
         f10 = scan_live_remediations(path, text, Path(top8.strip())) if has_head else None
-        for n, fs in ((8, f8), (9, f9), (10, f10)):
+        f13 = f14 = f15 = f16 = f17 = None
+        if has_head:
+            f12, said, ran = scan_late_reviews(path, text, Path(top8.strip()))
+            findings.extend(f12)
+            notes.extend(said)
+            if ran:
+                checks_run = sorted(set(checks_run) | {12})
+            try:
+                f13 = scan_moved_dates(path, text, Path(top8.strip()))
+                f14 = scan_code_after_green(path, text, Path(top8.strip()))
+                f15 = scan_evidence_commit(path, Path(top8.strip()))
+                f16 = scan_unseen_reds(path, Path(top8.strip()))
+                f17, said = scan_sheets(path, text, Path(top8.strip()))
+                notes.extend(said)
+            except rr.RecordError as e:
+                die(str(e))
+        else:
+            not_run.append({"finding": 12, "reason": f"{root} is not a git repository with "
+                            "commits — finding 12 reads the green commits there"})
+        for n, fs in ((8, f8), (9, f9), (10, f10), (13, f13), (14, f14), (15, f15), (16, f16), (17, f17)):
             if fs is None:
                 not_run.append({"finding": n, "reason": f"{root} is not a git repository "
                                 f"with commits — finding {n} reads the task commits there"})
@@ -2596,7 +3149,7 @@ def build(args):
                 notes.extend(f["note"] for f in fs if "note" in f)
                 checks_run = sorted(set(checks_run) | {n})
     else:
-        for n in (8, 9, 10):
+        for n in (8, 9, 10, 12, 13, 14, 15, 16, 17):
             not_run.append({"finding": n, "reason": f"no --repo: finding {n} reads the task "
                             "commits in the project repo; pass --repo <project root>"})
 
@@ -2697,7 +3250,8 @@ def main():
                     help="use --vocab-file INSTEAD of the built-in vocabulary "
                          "(disables all built-in patterns)")
     ap.add_argument("--require-all-checks", action="store_true",
-                    help="exit 3 when any check could not run, even with no findings")
+                    help="exit 3 when a check could not run at all and nothing was found; a check that "
+                         "ran and could not judge one stage says so in a `note:` line, which sets no exit code")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--snapshot", action="store_true",
                     help="record the plan as loaded into <repo>/.claude/plan-baseline/ "

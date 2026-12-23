@@ -56,7 +56,38 @@ makes: that the test can fail. Any other task goes from green to its commit, and
 audit and the commit check ask nothing of it. The field takes one value; `Proof: skip` is not
 a thing, because an absent field already means no proof is owed.
 
+### `Decides:` and `Cases:` — the rule before the test
+
+Every task carries both lines, in one of these forms:
+
+```
+- **Decides:** <the rule, for every case> — from <the evidence> — cannot tell: <when> → <what it says then>
+- **Cases:** <name>: <a> | <b>; <name>: <c> | <d>
+```
+
+- **`Decides:`** is the rule the task's check holds, not an example of it. The evidence is what the
+  check reads. `cannot tell:` names the state of that evidence in which the rule cannot be
+  decided, and what the check says then. `cannot tell: never — <why>` is allowed.
+- **A blind spot binds the Outcome.** Where an Outcome promises an answer in a case the
+  `cannot tell:` part gives up on, the Outcome is reworded or the evidence is changed, while
+  the plan is written.
+- **`Cases:`** names what varies and the values each takes, separated by `|`; `;` starts the next
+  name. The cases are the product of the names. A reported failure is one of them, never the list.
+- **A task that builds no check** writes `- **Decides:** nothing — <what the task makes>`. One with a
+  single case writes `- **Cases:** one — <why>`. Leaving a line out is an error, so nobody
+  has to guess which tasks build a check.
+- A value holding `|`, `;` or `:` goes in backticks, and so does one that looks like a placeholder
+  (`[two words]`, `<name>`).
+- Each line is one bullet. Lines in a fenced block or an HTML comment are not the task's own.
+
+`../scripts/validate-gate-checks.py --authoring <plan>` reports a task with a missing part as
+CHECK-UNSTATED and exits 1. It sees that the parts are written, not that they are right.
+
 ### `Test:` — the outcome, and a way to go red
+
+**It covers the cases, it does not list examples.** A `Test:` runs every combination the task's
+`Cases:` line gives, each against what the rule says, and names a combination that cannot
+occur as impossible. An expected result comes from the rule, never from what the code returned.
 
 A `Test:` is only evidence if it would fail when its claim is false. Two ways a test that
 runs and passes still proves nothing:

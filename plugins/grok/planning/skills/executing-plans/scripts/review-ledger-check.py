@@ -64,9 +64,10 @@ fails. Text may follow the range ("over a..b
 line. A stage with no ledger line at all is NOT CHECKED (exit 3): a gate report
 states every review, run or not.
 
-Each claim needs its own `dispatch` line of that subagent_type whose description names
-`Stage N` and the claim's role (the word review or pass, or evaluator) and names no `Task N.M`,
-logged at or after the newest `Stage N-1 green` commit (for Stage 1, the log's start).
+Each claim needs its own `dispatch` line of that subagent_type whose description says it
+reviewed (or evaluated) Stage N, as `Stage N Tier-2 review` or `Tier-2 review of Stages 1-2`,
+and names no `Task N.M` and no other sub-plan; a stage that is only mentioned (`… before Stage
+N starts`) does not count (run_record.py stages_of). It is logged at or after the newest `Stage N-1 green` commit (for Stage 1, the log's start).
 So the executor writes the dispatch description as `Stage N Tier-2 review` or
 `Stage N gate evaluator`. Two claimed passes need two dispatches. A claim whose head names
 `Task N.M` (a Tier-1 line, "review: Tier-1 <type> over the Task 2.1 diff — …") is that
@@ -81,9 +82,9 @@ are true per-task Tier-1 lines, so the Tier-1 reading stays on the blocking path
 WHAT THIS DOES NOT DO. It cannot tell whether the agent was briefed on the right diff,
 or whether the verdict quoted is the one it returned — only that a dispatch of the
 claimed type and role happened in the stage's window. The window rests on the newest
-commit with the exact subject `Stage N-1 green`: a missing or reworded commit from this
-plan lets an older plan's commit open it, and a log left behind by a plan whose
-close-out never ran satisfies Stage 1 claims.
+commit whose subject run_record.py's green_stage() reads as `Stage N-1 green`, suffix or not:
+a missing or reworded commit from this plan lets an older plan's commit open it, and a log
+left behind by a plan whose close-out never ran satisfies Stage 1 claims.
 
 UNSTOPPED MODE (--unstopped). Lists every agent with a `start` line and no `stop`
 line — an agent still running, which close-out and a handoff stop before they end.
@@ -101,15 +102,12 @@ EXIT CODES:
      reason (ADVISORY, each named); --unstopped uses only 0, 1 and 3
 """
 import argparse
-import datetime
 import importlib.util
-import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-LOG = Path(".claude") / "dispatch-log.jsonl"
 _STALE = Path(__file__).resolve().parents[3] / "lib" / "staleness.py"
 # A line naming no agent is a scope statement only when it says why no review ran: the tier
 # did not mandate it, an evidenced opt-out, or a trivial diff (stage-gate.md § The gate
@@ -146,6 +144,8 @@ GATE_HEAD = re.compile(r"^\s*(?P<hashes>#{1,5})\s+Stage\s+(\d+)(?:[-\s][A-Za-z]+
                        re.I)
 HEADING = re.compile(r"^\s*(#{1,6})\s")
 BOX = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s*(?:\*\*[^*]+\*\*:?\s*)?\[(?P<mark>[ xX~])\]\s*(?P<text>.*)$")
+NO_CODE_REASON = re.compile(r"(?<!non-)(?<!non )\btrivial\b|\bnon-code\b|\b(?:docs|config|comment)[- ]only\b|"
+                            r"\bversion[- ]bump\b|\bchanges? no code\b", re.I)
 DECLARED_TIER = re.compile(r"review-scope:\s*`?\s*(none|light|standard|high)\b", re.I)
 ATTESTED = re.compile(r"\b(owner|user)\b[^\"“”\n]{0,30}:\s*[\"“][^\"”\n]{2,}[\"”]", re.I)
 OUTCOMES_FIELD = re.compile(r"^\s*\*\*Outcomes:\*\*", re.M)
@@ -168,12 +168,21 @@ LEDGER_PREFIX = re.compile(r"^(?:(review)\s*:|(?:(?:gate|goal)[- ]+)?(evaluator)
 # never a ledger line.
 TASK_FIELD = re.compile(r"^review:\s*(required|skip)\b", re.I)
 LIST_MARKER = re.compile(r"^(?:[-*+>]|\d+[.)])\s+")
-# A dispatch counts toward a stage's claim only when its description names that stage and
-# the claim's role; one naming a task (`Task 2.1`) is per-task work, never the stage's pass.
-ROLE = {"review": re.compile(r"\breview|\bpass\b", re.I),
-        "evaluator": re.compile(r"evaluat", re.I)}
-TASK_REF = re.compile(r"\bTask\s+\d+\.\d+\b", re.I)
-TASK_ID = re.compile(r"\bTask\s+(\d+)\.(\d+)\b", re.I)
+
+
+def _run_record():
+    """run_record.py: the one reading of a run's commits and dispatch log, shared with the
+    record audit, so the two never disagree on which commit closed a stage."""
+    spec = importlib.util.spec_from_file_location(
+        "run_record", Path(__file__).resolve().parent / "run_record.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+rr = _run_record()
+LOG, TASK_ID, ts, read_log = rr.LOG, rr.TASK_ID, rr.ts, rr.read_log
+counts_for = rr.counts_for
 
 
 def _warn_if_stale():
@@ -188,27 +197,6 @@ def _warn_if_stale():
 
 class Usage(Exception):
     pass
-
-
-def ts(s):
-    t = datetime.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
-    return t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)
-
-
-def read_log(repo):
-    """The log's rows, or None when there is no log. A row that is not JSON is skipped."""
-    path = Path(repo) / LOG
-    if not path.is_file():
-        return None
-    rows = []
-    for line in path.read_text(errors="replace").splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict) and row.get("event"):
-            rows.append(row)
-    return rows
 
 
 def stage_section(plan_text, stage):
@@ -251,38 +239,36 @@ def classify(line):
     return ("scope" if reason and not VERDICT.search(line) else "unnamed"), role, None
 
 
-def counts_for(row, stage, role, task=None):
-    """A stage claim takes a dispatch naming `Stage N` and the role and no task. A per-task
-    (Tier-1) claim, `task` = (N, M), takes one naming that `Task N.M` and the role: the
-    task's own number carries its stage, so N must be this gate's."""
-    d = row.get("description") or ""
-    if ROLE[role].search(d) is None:
-        return False
-    if task is not None:
-        named = [(int(a), int(b)) for a, b in TASK_ID.findall(d)]
-        return task[0] == stage and named == [task]
-    return (re.search(rf"\bStage\s+{stage}\b", d, re.I) is not None
-            and not TASK_REF.search(d))
+def green_commit(repo, stage, plan):
+    """The newest commit on HEAD whose subject closes `stage` for this plan, suffix or not
+    (`Stage 1 green — bar wired`), as run_record.commits() gives it, or None."""
+    own = rr.own_sub_plan(plan)
+    try:
+        rows = rr.commits(repo)
+    except rr.RecordError as e:
+        raise Usage(str(e))
+    for c in reversed(rows):
+        green = rr.green_stage(c["subject"], own)
+        if green is not None and int(green) == int(stage):
+            return c
+    return None
 
 
-def previous_green(repo, stage):
-    """Committer time of the newest `Stage <stage-1> green` commit, or None for Stage 1."""
+def previous_green(repo, stage, plan):
+    """When the newest `Stage <stage-1> green` commit was made, or None for Stage 1: the
+    earlier of its two times, so an amend or a rebase of the green does not move the window
+    past the reviews of the stage after it."""
     if stage <= 1:
         return None
-    subject = f"Stage {stage - 1} green"
-    try:
-        r = subprocess.run(["git", "-C", str(repo), "log", "--format=%cI%x09%s", "HEAD"],
-                           capture_output=True, text=True)
-    except OSError as e:
-        raise Usage(f"cannot run git: {e}")
-    if r.returncode != 0:
-        raise Usage(f"git log failed in {repo}: {r.stderr.strip()}")
-    for row in r.stdout.splitlines():
-        when, _, subj = row.partition("\t")
-        if subj.strip() == subject:
-            return ts(when)
-    raise Usage(f"no `{subject}` commit on HEAD in {repo} — the window for Stage {stage}'s "
-                "dispatches starts there, so nothing can be matched without it")
+    found = green_commit(repo, stage - 1, plan)
+    if found is None:
+        raise Usage(f"no `Stage {stage - 1} green` commit on HEAD in {repo} — the window for "
+                    f"Stage {stage}'s dispatches starts there, so nothing can be matched "
+                    "without it")
+    if found["compare"] is None:
+        raise Usage(f"git gives no readable date for the `Stage {stage - 1} green` commit "
+                    f"{found['sha'][:8]} — the window for Stage {stage}'s dispatches starts there")
+    return found["compare"]
 
 
 def gate_region(plan_text, stage):
@@ -344,15 +330,35 @@ def evaluator_mandated(plan_text, stage):
     return tier == "high" or OUTCOMES_FIELD.search(plan_text) is not None
 
 
+def review_mandated(plan_text, report):
+    """Whether a stage owed its own gate review, for plan-flip-audit.py finding 12: at
+    `standard` and `high`, unless <report> (the stage's section and its green commit's body)
+    says it was SUBSTITUTED, or that it did not run, with the owner's words or a trivial or
+    non-code diff as the reason. A line about Tier-1 or a task speaks of another review.
+    `none` buys no review and `light` one over the whole diff: neither owes one per stage."""
+    if declared_tier(plan_text) in ("none", "light"):
+        return False
+    for line in ledger_lines(report):
+        kind, role, _ = classify(line)
+        head = VERDICT_SEP.split(line, maxsplit=1)[0]
+        if role != "review" or re.search(r"\bTier[- ]?1\b", head, re.I) or (
+                TASK_ID.search(head) and not re.search(r"\bTier[- ]?2\b", head, re.I)):
+            continue
+        unrun = kind == "scope" or (kind == "unnamed" and SKIPPED.search(head)
+                                    and not VERDICT.search(line))
+        if kind == "substituted" or unrun and (ATTESTED.search(line) or NO_CODE_REASON.search(line)):
+            return False
+    return True
+
+
 def files_moved_since(sha, stage, repo, plan):
     """The files the commit the stage ends on (its `Stage N green`, else HEAD) holds
     differently from <sha>: a command green there says nothing about those. proof/ and
     the plan are the gate's own record, written after the command ran. A `Stage N green`
     that <sha> does not precede closed another plan's stage (an earlier sub-plan on the
     same branch), so the stage ends on HEAD."""
-    green = subprocess.run(["git", "-C", str(repo), "log", "-1", "--format=%H", "-E",
-                            f"--grep=^Stage {stage} green$", "HEAD"],
-                           capture_output=True, text=True).stdout.strip()
+    found = green_commit(repo, stage, plan)
+    green = found["sha"] if found else ""
     if green and subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", sha,
                                  green], capture_output=True).returncode != 0:
         green = ""
@@ -412,12 +418,12 @@ def gate(args):
     else:
         text = stage_section(plan_text, args.stage)
     lines = ledger_lines(text)
-    since = previous_green(args.repo, args.stage)
+    since = previous_green(args.repo, args.stage, args.plan)
     try:
         rows = read_log(args.repo)
     except OSError as e:
         raise Usage(f"cannot read the dispatch log: {e}")
-    no_log = (f"NOT RUN — no dispatch log at {Path(args.repo) / LOG}; no claimed review was "
+    no_log = (f"NOT RUN — no dispatch log at {Path(args.repo) / LOG}, or no agent in it; no claimed review was "
               "checked. The hook (hooks/dispatch-log.sh) writes it only while "
               ".claude/plan-progress.json exists.")
     if rows is None and not lines:
@@ -470,7 +476,7 @@ def gate(args):
             t = TASK_ID.search(VERDICT_SEP.split(line, maxsplit=1)[0])
             task = (int(t.group(1)), int(t.group(2))) if t else None
             hit = next((r for r in pool if r.get("subagent_type") == stype
-                        and counts_for(r, args.stage, role, task)), None)
+                        and counts_for(r, args.stage, role, task, rr.own_sub_plan(args.plan))), None)
             if hit is not None:
                 pool.remove(hit)
                 print(f"  matched      {stype} ({hit.get('description')}): {line[:90]}")
@@ -506,7 +512,7 @@ def unstopped(args):
     except OSError as e:
         raise Usage(f"cannot read the dispatch log: {e}")
     if rows is None:
-        print(f"NOT RUN — no dispatch log at {Path(args.repo) / LOG}")
+        print(f"NOT RUN — no dispatch log at {Path(args.repo) / LOG}, or no agent in it")
         return 3
     started, stopped = {}, set()
     for r in rows:

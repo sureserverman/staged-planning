@@ -23,7 +23,7 @@ GATE='{"id": "stage-1", "repair_revision": "<commit>", "checks": ["<check>"]}'
 CITE='{"evidence": 0, "at": "<where in that file>"}'
 PAYLOADS={'init':('{"plan": "<plan>", "source": "<the owner request, quoted>", "scope": "plan"}',0),
     'transition':('{"phase": "task", "stage": 1, "task": "1.1", "task_desc": "<title>"}',2),
-    'begin-round':('{"gate_id": "stage-1"}',5),
+    'begin-round':('{"gate_id": "stage-1", "failed": ["<what this round is to fix, in words you would use again>"]}',5),
     'record-verification':('{"gate_id": "stage-1", "repair_revision": "<commit>", '
         '"evidence": "<what ran, and its result>", "checks": {"<check>": "passed"}}',6),
     'complete-round':('{"gate_id": "stage-1"}',7),
@@ -48,6 +48,15 @@ PAYLOADS={'init':('{"plan": "<plan>", "source": "<the owner request, quoted>", "
         '"<its sha256>"}], "budget_source": '+CITE+', "gate_accounts": {}}',0),
     'resolve-recovery':('{"source": "<the owner review, quoted>", "scope": "plan", '
         '"evidence": "<what the owner reviewed>"}',2)}
+# What a field means where its name does not say it.
+NOTES={'begin-round':('failed: a list, what this round is to fix, each in the words you would use again if it came back',
+        'refused with strategy_review_due (exit 5) when a failure comes back (an earlier round named it, the last '
+        'one was to fix it, or it went and returned inside it) or two rounds are complete, until a rethink is recorded; the refusal prints the call'),
+    'record-verification':('failed: a list, what failed, in the same words; needed when a check failed. Go on naming one '
+        'this check could not reach',),
+    'strategy-review':('shared_assumption and new_method, both: a rethink. What every fix so far took for granted, '
+        'and what you do differently now. It opens one round',
+        'an empty payload {} re-reads the saved assessment for the gate in hand')}
 SCRIPT_PATH='<planning-plugin>/skills/executing-plans/scripts/plan-state.py'
 
 
@@ -70,8 +79,9 @@ def operation_help(op):
                'receipt\'s revision> --operation-id <a new id>  (the JSON payload on stdin)',
                'required fields: '+', '.join(required),
                'optional fields: '+(', '.join(optional) or '(none)')]
-        if op=='strategy-review':
-            lines.append('an empty payload {} re-reads the saved assessment for the gate in hand')
+        lines+=NOTES.get(op,())
+    if op not in NO_DOCUMENT:
+        lines.append('an apostrophe in your text ends the shell quotes of the example: write it \\u0027')
     return '\n'.join(lines+['example: '+example_for(op)])
 
 
@@ -161,7 +171,7 @@ def main():
         output={'status':'state_error','message':args.operation+': stdin cannot be read'}
     except (ValueError,UnicodeError,RecursionError):
         # RecursionError: a deeply nested payload is invalid input, not a crash.
-        output={'status':'state_error','message':'invalid JSON payload'}
+        output={'status':'state_error','message':'invalid JSON payload; in your text write a double quote as \\" and a backslash as \\\\, and in an echo \'...\' call an apostrophe as \\u0027'}
     print(json.dumps(output,sort_keys=True))
     return EXITS[output['status']]
 

@@ -733,6 +733,67 @@ with tempfile.TemporaryDirectory() as t:
     rc, out = run("--plan", plan, "--stage", 2, "--repo", repo3)
     check("the window opens at the NEWEST `Stage N-1 green` commit", rc == 1, f"rc={rc} {out}")
 
+    # Catches: a green subject with a suffix read as no green at all (31% of one owner's 1,399
+    # green commits carry one, 2026-12-22). The audit's green_stage() rule decides, so the two
+    # scripts agree on what a green commit is.
+    def green_repo(name, *subjects):
+        r = Path(t) / name
+        r.mkdir()
+        git(r, "init", "-q", "-b", "work")
+        (r / ".claude").mkdir()
+        (r / "f").write_text("0\n")
+        git(r, "add", "f")
+        git(r, "commit", "-q", "-m", "base", date="2026-10-06T08:00:00+00:00")
+        for i, subj in enumerate(subjects):
+            commit(r, subj, f"2026-10-06T{10 + i}:00:00+00:00")
+        return r
+
+    for i, subj in enumerate(("Stage 1 green — bar wired", "Stage 1 green: notes",
+                              "Stage 1 green (amended)")):
+        r = green_repo(f"r-suffix-{i}", subj)
+        write_log(r, [dispatch("2026-10-06T10:05:00+00:00", "planning:code-reviewer")])
+        rc, out = run("--plan", plan, "--stage", 2, "--repo", r)
+        check(f"`{subj}` opens Stage 2's window", rc == 0, f"rc={rc} {out}")
+        write_log(r, [dispatch("2026-10-06T09:55:00+00:00", "planning:code-reviewer")])
+        rc, out = run("--plan", plan, "--stage", 2, "--repo", r)
+        check("...and a dispatch before it does not count", rc == 1, f"rc={rc} {out}")
+    # Catches: an amended or rebased green moving the window past the next stage's reviews.
+    r = green_repo("r-restamp")
+    (r / "f").write_text("1\n")
+    subprocess.run(["git", "-C", str(r), "commit", "-q", "-am", "Stage 1 green"], check=True,
+                   env={**GIT_ENV, "GIT_AUTHOR_DATE": "2026-10-06T10:00:00+00:00",
+                        "GIT_COMMITTER_DATE": "2026-10-06T16:57:00+00:00"})
+    write_log(r, [dispatch("2026-10-06T10:05:00+00:00", "planning:code-reviewer")])
+    rc, out = run("--plan", plan, "--stage", 2, "--repo", r)
+    check("a green re-stamped later keeps the window at its earlier time", rc == 0,
+          f"rc={rc} {out}")
+    r = green_repo("r-ten", "Stage 10 green")
+    write_log(r, [dispatch("2026-10-06T10:05:00+00:00", "planning:code-reviewer")])
+    rc, out = run("--plan", plan, "--stage", 2, "--repo", r)
+    check("`Stage 10 green` does not open Stage 2's window", rc == 2, f"rc={rc} {out}")
+
+    # A master's sub-plans name their greens `Sub-plan K Stage N green`: only sub-plan K's own
+    # opens its window.
+    r = green_repo("r-sub", "Sub-plan 3 Stage 1 green", "Sub-plan 2 Stage 1 green — other")
+    write_log(r, [dispatch("2026-10-06T10:30:00+00:00", "planning:code-reviewer")])
+    sub3 = Path(t) / "2026-10-06-fixture-sub-03-x-plan.md"
+    sub3.write_text(plan.read_text())
+    rc, out = run("--plan", sub3, "--stage", 2, "--repo", r)
+    check("a sub-plan's own prefixed green opens its window, a sibling's later one does not",
+          rc == 0, f"rc={rc} {out}")
+
+    # The stage's end is read by the same rule: a file changed after `Stage 2 green — x` does
+    # not void the skip's commit.
+    r = green_repo("r-end", "Stage 1 green")
+    at = git(r, "rev-parse", "HEAD").stdout.strip()
+    git(r, "commit", "-q", "--allow-empty", "-m", "Stage 2 green — done",
+        date="2026-10-06T11:00:00+00:00")
+    commit(r, "Stage 3 Task 3.1: later work", "2026-10-06T12:00:00+00:00")
+    write_log(r, [])
+    rc, out = run("--plan", skip_plan(goal), "--stage", 2, "--repo", r, "--report", "-",
+                  stdin=skip_line(sha=at) + "\n")
+    check("a stage ends on its green commit, suffix or not", rc == 0, f"rc={rc} {out}")
+
     # Catches: unreadable input escaping the documented usage exit.
     bad = Path(t) / "bad.txt"
     bad.write_bytes(b"\xff\xfe review: \x80\n")

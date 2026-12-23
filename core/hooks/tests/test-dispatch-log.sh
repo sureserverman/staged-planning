@@ -48,9 +48,11 @@ hook() {  # $1 = repo; stdin payload. stdout -> $T/out, rc -> $T/rc (read it wit
     CLAUDE_PROJECT_DIR="$1" bash "$HOOK" >"$T/out" 2>"$T/err"; echo $? > "$T/rc"
 }
 rc_of() { cat "$T/rc"; }
-lines() { [ -f "$1/.claude/dispatch-log.jsonl" ] && wc -l < "$1/.claude/dispatch-log.jsonl" || echo 0; }
+# The rows the hook wrote: `plan-state.py init` writes the log's opening row, which is none.
+rows() { [ -f "$1/.claude/dispatch-log.jsonl" ] && grep -v '"event": "open"' "$1/.claude/dispatch-log.jsonl"; true; }
+lines() { rows "$1" | wc -l; }
 field() {  # $1 = repo $2 = line no (1-based) $3 = key
-    sed -n "${2}p" "$1/.claude/dispatch-log.jsonl" | python3 -c 'import json,sys; v=json.loads(sys.stdin.read()).get(sys.argv[1]); print("" if v is None else v)' "$3"
+    rows "$1" | sed -n "${2}p" | python3 -c 'import json,sys; v=json.loads(sys.stdin.read()).get(sys.argv[1]); print("" if v is None else v)' "$3"
 }
 
 echo "dispatch-log — every dispatch, start and stop of a plan run is logged; nothing else"
@@ -203,7 +205,7 @@ printf '{"plan": "%s", "scope": "fixture", "source": "owner: run the fixture"}' 
     || bad "fixture: init/finish in the main worktree failed"
 mkrepo "$WLINK" plan
 dispatch_payload general-purpose | hook "$WLINK"
-if [ "$(lines "$WLINK")" = 1 ] && [ ! -e "$WMAIN/.claude/dispatch-log.jsonl" ]; then
+if [ "$(lines "$WLINK")" = 1 ] && [ "$(lines "$WMAIN")" = 0 ]; then
     ok "the linked worktree's own run is logged in its own log, over a finished main-worktree run"
 else bad "the linked worktree's own run must keep its own log" \
     "linked=$(lines "$WLINK") main=$(lines "$WMAIN")"; fi
@@ -276,7 +278,7 @@ printf '{"plan": "%s", "scope": "fixture", "source": "owner: run the fixture"}' 
     && printf '{"evidence": "fixture finished"}' \
     | python3 "$PS" finish --repo "$F" --expected-revision 1 --operation-id op-2 >/dev/null || bad "fixture: init/finish failed"
 dispatch_payload general-purpose | at "$F" | hook "$A"
-[ "$(lines "$A")" = 4 ] && [ ! -e "$F/.claude/dispatch-log.jsonl" ] && ok "a finished run in cwd takes no line: it goes under CLAUDE_PROJECT_DIR" \
+[ "$(lines "$A")" = 4 ] && [ "$(lines "$F")" = 0 ] && ok "a finished run in cwd takes no line: it goes under CLAUDE_PROJECT_DIR" \
     || bad "a finished run in cwd takes no line: it goes under CLAUDE_PROJECT_DIR" "A=$(lines "$A") F=$(lines "$F")"
 # Catches: a state in cwd that cannot be read losing the line of the readable run: a
 # detached worktree reads that way for good.
@@ -285,7 +287,7 @@ printf '{"plan": "%s", "scope": "fixture", "source": "owner: run the fixture"}' 
     | python3 "$PS" init --repo "$WMAIN" --expected-revision 0 --operation-id op-1 >/dev/null || bad "fixture: init failed"
 printf 'not json\n' > "$WMAIN/.claude/plan-progress.json"
 dispatch_payload general-purpose | at "$WMAIN" | hook "$A"
-[ "$(lines "$A")" = 5 ] && [ ! -e "$WMAIN/.claude/dispatch-log.jsonl" ] && ok "an unreadable state in cwd: the line goes under CLAUDE_PROJECT_DIR" \
+[ "$(lines "$A")" = 5 ] && [ "$(lines "$WMAIN")" = 0 ] && ok "an unreadable state in cwd: the line goes under CLAUDE_PROJECT_DIR" \
     || bad "an unreadable state in cwd: the line goes under CLAUDE_PROJECT_DIR" "A=$(lines "$A") M=$(lines "$WMAIN")"
 # Catches: a state that names no plan (a stray or committed file) taking the line.
 wt_pair cp; printf '{}\n' > "$WMAIN/.claude/plan-progress.json"

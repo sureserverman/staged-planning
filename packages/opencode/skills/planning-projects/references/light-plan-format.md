@@ -42,7 +42,7 @@ guardrail that a one-session job cannot need.
 
 | Kept at Light (invariants) | Dropped at Light (long-horizon artifacts) |
 |----------------------------|-------------------------------------------|
-| Concrete runnable `Test:` per task | Mandated **Research Summary** section (findings go inline as a short **Context** line) |
+| Concrete runnable `Test:` per task, and the rule and cases it covers (`Decides:`, `Cases:`) | Mandated **Research Summary** section (findings go inline as a short **Context** line) |
 | `- **Status:** [ ]` per task, flipped on green | Full **Preflight** checklist (only "baseline tests pass", folded into the gate) — **except** the `**Test-scope commands**` block on an expensive-suite project, which is kept; see below |
 | Commit per green task | **Risk** / **Rollback** stage fields |
 | Red-Green cycle budget (default 3) | `Blocks:` field (derivable from `Depends on` at ≤5 tasks) |
@@ -157,11 +157,15 @@ it triggers nothing. The section holds only one-line entries (or the `none` line
 ### Task 1.1: [description]
 - **Status:** [ ]
 - **Scope:** [the set this task sweeps — omit for a single-artifact task]
-- **Test:** `[exact command or concrete pass/fail criterion]`
+- **Decides:** [the rule, for every case] — from [the evidence it reads] — cannot tell: [when] → [what it says then]
+- **Cases:** [what varies]: [a case] | [another]; [what else varies]: [a case] | [another]
+- **Test:** `[exact command]` — [every combination of the cases gives what the rule says]
 
 ### Task 1.2: [description]
 - **Status:** [ ]
 - **Depends on:** Task 1.1
+- **Decides:** nothing — [what the task makes]
+- **Cases:** one — [why one case is enough]
 - **Test:** `[exact command or concrete pass/fail criterion]`
 - **Red-Green max cycles:** 3
 
@@ -188,6 +192,7 @@ size, and a Light plan has only one gate to catch it.
 | `Format` | Mandatory header line directly under `Date:`. Records the triage decision (Phase -0.5) and the trigger that selected Light, so a reader sees *why* this is a Light plan, not just that it is. Form: `Format: Light — <trigger>`. |
 | `Status` | `[ ]` planned → flipped to `[x]` by executing-plans the moment the task's test goes green. Authoritative done-marker, identical to Standard plans. |
 | `Depends on` | Optional. Present only when a task genuinely needs a prior task's output; omit for independent tasks (they simply run in listed order). No `Blocks` counterpart at Light. |
+| `Decides`, `Cases` | Mandatory. What the task's check decides, from what evidence, when it cannot tell, and over which cases — or `nothing — <what the task makes>` and `one — <why>`. Same form as a Standard task (`task-fields.md` § `Decides:` and `Cases:`). |
 | `Test` | Mandatory. A concrete runnable check — the same bar as a Standard task. "It should work" is not a test. |
 | `Red-Green max cycles` | Optional; defaults to 3 when omitted. |
 

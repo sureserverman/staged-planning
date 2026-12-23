@@ -237,7 +237,8 @@ try:
     # Codex 0.179.0 names the child's rollout at the start and the parent's at the stop; both
     # payloads carry the parent's thread id as `session_id`. A clean child holds no receipt.
     logs = {n: os.path.join(pair[n], ".claude", "dispatch-log.jsonl") for n in ("one", "two")}
-    lines = lambda n: [json.loads(x) for x in open(logs[n])] if os.path.exists(logs[n]) else []
+    # The rows the hook wrote: `plan-state.py init` writes the log's opening row, which is none.
+    lines = lambda n: [r for r in map(json.loads, open(logs[n])) if r["event"] != "open"] if os.path.exists(logs[n]) else []
     parent, kid = "01a24cd4-5a26-7932-99d5-8df47756cc6e", "01a24ce6-5c6f-77f3-b87d-64c5b8ef483b"
     day, later = (os.path.join(tmp, "codex-home", "sessions", "2026", "12", d) for d in ("21", "22"))
     os.makedirs(day); os.makedirs(later)

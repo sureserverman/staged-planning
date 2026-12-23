@@ -58,17 +58,9 @@ def read_plan(path):
 
 def visible_lines(text):
     """Ignore fenced examples; they cannot set routing metadata or gate state."""
-    fence = None
-    for line in text.splitlines():
-        m = re.match(r'^ {0,3}(`{3,}|~{3,})', line)
-        if m:
-            marker = m.group(1)
-            if fence is None:
-                fence = marker
-            elif marker[0] == fence[0] and len(marker) >= len(fence):
-                fence = None
-            continue
-        if fence is None:
+    live = PARSER.live_lines(text, comments=False, unclosed_hides=True)
+    for line, seen in zip(text.splitlines(), live):
+        if seen or not line.strip():
             yield line
 
 

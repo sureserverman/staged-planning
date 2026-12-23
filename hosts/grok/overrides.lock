@@ -1,5 +1,5 @@
 README.md:
-  base_sha256: 29a4138c4e6f0555bc88cc2b8e4a2239645b62f736b0dfe1b51e17c465ff60c4
+  base_sha256: 12f5b763fe5d07bc438f1ccb83abfaf0d21095468b467f5c445482d8d727d441
 agents/code-reviewer.md:
   base_sha256: 53f272065e491fa4bddf92a4e857a05608d92a4fb404593f4a2e43eeacf0f981
 hooks/dispatch-log.sh:
@@ -18,12 +18,12 @@ skills/executing-plans/scripts/context-usage.py:
   base_sha256: ac59f9805a0faed544df0f5b48720011bbaf91a711ff27b720f13c422c9a2eee
   host_fact: Grok's usage.json holds billed totals and its session.sqlite content-addressed blobs; the context a session occupies was read from a status-line command row's stdin (context_window.context_tokens of .context_window_size, grok-probe.sh, grok 2.0.15; updates.jsonl was not examined), and Grok documents no session id in a shell command's environment, so the fork reads what the status row records and takes the session whose context changed last.
   depends_on:
-    skills/executing-plans/scripts/handoff-envelope.py: ef795658c4f73f19fc05dcc846094175ac53891f5b13fc889c82de7245c41e1f
-    skills/executing-plans/scripts/handoff_destination.py: 506415cd813810d6dd701aba53c709e5d3197bebc1216c2d85c640f4ae00ccfd
-    skills/executing-plans/scripts/plan-progress.py: cac6e588ac014e0227955a68d5b06c064000af867db5ddd92bdb279590808bca
+    skills/executing-plans/scripts/handoff-envelope.py: 69c426c737ef5c6f688a53c2fc1a61c1c9e3340a9dab83c4ea8aea6164f58819
+    skills/executing-plans/scripts/handoff_destination.py: f848b68f2230f25c547ce597dd02e581b5a8f863bb26b7af2dad892527eb3dda
+    skills/executing-plans/scripts/plan-progress.py: 780886f9e174a8d8e5c0ad583f464c70d17c204bfda4942c44d906069e8219bb
 skills/executing-plans/scripts/statusline-chain.sh:
   base_sha256: 930df5bf1e77fdf09366ff3723369e7bfe6aad6980feff674cff2219ad4c1fd2
   host_fact: On Grok the context a session occupies reaches a script through a status-line command row's stdin (grok-probe.sh, grok 2.0.15), and Grok kills a row's run at 10 seconds (25-status-line.md), so the row hands that stdin to context-usage.py --write-statusline first and, where timeout or gtimeout exists, bounds each step under that limit.
   depends_on:
     skills/executing-plans/scripts/context-usage.py: ac59f9805a0faed544df0f5b48720011bbaf91a711ff27b720f13c422c9a2eee
-    skills/executing-plans/scripts/plan-progress.py: cac6e588ac014e0227955a68d5b06c064000af867db5ddd92bdb279590808bca
+    skills/executing-plans/scripts/plan-progress.py: 780886f9e174a8d8e5c0ad583f464c70d17c204bfda4942c44d906069e8219bb

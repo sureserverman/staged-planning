@@ -495,6 +495,23 @@ def main():
           "completed/active accounts" in gate_fail and "begin-round" in gate_fail
           and "state_error" in gate_fail,
           "validated state, active completion or new-round admission is unnamed")
+    # The state tool refuses the round; a text that does not say so sends the agent to read a
+    # refusal it was never told of. Every host's fork is read, where the source tree has them.
+    src = next((p for p in Path(__file__).resolve().parents if (p / "hosts").is_dir() and (p / "core").is_dir()), None)
+    forks = {"this copy": (REFS / "gate-failure-procedure.md").read_text(encoding="utf-8")}
+    for host in ("codex", "opencode") if src else ():
+        forks[host] = (src / "hosts" / host / "overrides/skills/executing-plans/references/gate-failure-procedure.md"
+                       ).read_text(encoding="utf-8")
+    for host, fork in forks.items():
+        rethink = section(fork, r"(?m)^## The same failure forces a rethink", r"(?m)^## ")
+        for what, want in (("the refusal", r"strategy_review_due"), ("that a named failure is back", r"failure comes back"),
+                           ("that two rounds are complete", r"two rounds"), ("the assumption to record", r"`shared_assumption`"),
+                           ("the method to record", r"`new_method`"), ("what is named, and when", r"`failed`"),
+                           ("that it opens one round", r"opens one round"), ("the owner's limit", r"limit")):
+            check(f"the rethink, {host}: says {what}", re.search(want, rethink) is not None,
+                  "the section is absent" if not rethink else rethink[:200])
+    check("a repeat finding is sent to the rethink", re.search(r"The same failure forces a rethink",
+          (REFS / "bug-is-a-class.md").read_text(encoding="utf-8")) is not None, "bug-is-a-class.md does not name it")
     check("exhaustion routes to escalation, not to another round",
           re.search(r"escalat", gate_fail, re.I) is not None,
           "the on-exhaustion path is not named, so the natural next move is the "
@@ -1656,13 +1673,13 @@ def main():
     #     close before an earlier stage's gate. Each is an exit status, and these pins
     #     keep the prose calling it.
     co = flat(closeout_report)
-    check("close-out reports dispatch and fails only a missing trailer",
+    check("close-out reports dispatch and fails only a missing or false trailer",
           "--dispatch-check" in closeout_report
           and affirms_claim(closeout_report, r"reconciled against Preflight's roster")
           and affirms_claim(co, r"state its `dispatch:` line")
           and re.search(r"Exit 2 → it names each rostered `Dispatch: YES` task whose "
                         r"record is missing", co) is not None
-          and affirms_claim(co, r"amend the missing trailer")
+          and affirms_claim(co, r"amend the missing or false trailer")
           and not re.search(r"user authorises the inline|re-dispatched|"
                             r"inline \(user authorised\)", co),
           "close-out either lost --dispatch-check's line, or still asks an authorisation "

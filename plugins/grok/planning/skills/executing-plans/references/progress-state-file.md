@@ -25,12 +25,12 @@ returns the original receipt.
 |------|-----------|---------|
 | Preflight starts, on the run's branch (after git bootstrap's branch or worktree) | `init` | `{"plan": "<plan path>", "source": "<the owner's request, quoted>", "scope": "plan"}` (optional `budget`, the plan's remediation budget) |
 | A stage opens (Step 3.0, before its first task) | `transition` | `{"phase": "task", "stage": 2}` — no task, so `owner-decision.py match` reads the stage the run is in, not the last gate. A `task` transition naming a `stage` and no `task` empties `task` and `task_desc`, so the bar shows `S2/…` and no task from the stage before. A `gate` transition keeps them, so the status-lag marker still reads the last task at the gate |
-| A task starts | `transition` | `{"phase": "task", "stage": 2, "task": "2.3", "task_desc": "<title>"}` |
+| A task starts | `transition` | `{"phase": "task", "stage": 2, "task": "2.3", "task_desc": "<title>"}` — refused for the stage's first task until its sheet says what every case gives (Step 3.0); the refusal prints the command |
 | A stage gate runs | `transition` | `{"phase": "gate", "stage": 2}` |
-| A remediation round starts, is verified, ends | `begin-round`, `record-verification`, `complete-round` | see the contract; the gate must first be named in a `transition` `gate` field |
+| A remediation round starts, is verified, ends | `begin-round`, `record-verification`, `complete-round` | see the contract; the gate must first be named in a `transition` `gate` field. A `begin-round` refused with `strategy_review_due` prints the `strategy-review` call it waits for |
 | A Stop condition halts execution | `set-blocker` | `disposition`, `prevented_operation`, `evidence`, `dependency`, `remaining_work` (contract) |
 | A handoff at a gate | `set-blocker` | the five Stop-condition fields with disposition `handoff`, plus the measured `reason` and the minted `handoff_id` |
-| Close-out starts | `transition` | `{"phase": "closeout"}` |
+| Close-out starts | `transition` | `{"phase": "closeout"}` — like a move to a later stage, refused until every case on the sheet names its test |
 | Close-out's last step | `finish` | `{"evidence": "<the Completed line and its commit>"}` |
 
 `show` (payload `{}`) prints the state and needs neither option.

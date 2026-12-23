@@ -5,6 +5,65 @@ criterion and its remediation budget. This file carries everything that fires on
 the report's exact shapes, the two verify hooks, the evaluator's briefing, the Tier-2 pass,
 the decisions sweep, and the reasoning behind each disposition rule.
 
+## The stage's sheet
+
+`proof/<plan>/stage-<N>/checks.md`, written at Step 3.0, closes with the stage. Each case says
+what the rule gives and names the test that runs it. The report has one line for it:
+
+```
+sheet: proof/<plan>/stage-<N>/checks.md — <n> cases, each with its test
+sheet: none owed — every task of the stage says it builds no check
+```
+
+Three readers refuse a stage whose sheet lacks something, by one rule (`check_sheet.py`):
+`plan-state.py`, when the run moves to the next stage or to close-out; the commit check, at the
+`Stage N green` commit; and the record audit (finding 17), which blocks for the stage under test
+and is advisory for an earlier one that is green with no later commit on its tasks. `stage-brief.py checks` prints everything that is missing, for
+starting and for closing. Where `proof/` is kept in git the commit check reads the sheet from the
+commit, so `git add` it. A sheet that is no UTF-8 text, or a symlink, is not read. A stage
+that was already running when the plugin was updated goes on, and owes its sheet here: write it
+late and say so in the report.
+
+## The attack on the stage's checks
+
+A sheet holds the cases its author thought of. So an agent that did not build the check looks for
+the one that is missing: once per stage that builds a check, at every tier (`review-scope.md` says
+why). The run may not leave the stage without its report, nor with a break open. A `Stage N green` committed
+without it is reported by the commit check and not undone: never commit one while the attack is owed.
+
+1. With the stage's tasks committed, run
+   `python3 <planning-plugin>/skills/executing-plans/scripts/stage-brief.py attack --plan <plan> --repo <repo> --stage <N>`.
+   It writes the report's form, `proof/<plan>/stage-<N>/attack.md`, and prints the brief: the
+   rule, its evidence, its blind spot and the cases already tried, never the code or the tests.
+   When it says that no attack is owed, there is nothing to do.
+2. Send that brief as it is to a fresh agent; it needs a shell and no installed role, described as
+   `Stage <N> attack`, in one batch with the gate's reviews. Fill the report's `Agent:` line with
+   its type and id.
+3. A `broken` verdict is a gate finding: fix it with its class, add the case to the sheet with
+   its test, commit. Run the command again. It prints the message for **the same agent**, which tries
+   its own case again on the new commit: `followup_task` to that agent.
+   Only that closes a break, and only on a later commit that changes more than the plan and its
+   records.
+4. An agent that cannot be reached again is the owner's to replace: ask who tries again
+   (`ACTION NEEDED:`), and quote the answer on the retry's `Agent:` line, as
+   `owner, <date>: "<their words>"`.
+
+The gate report has one line for it:
+
+```
+attack: proof/<plan>/stage-<N>/attack.md — <agent>, <n> cases, <k> broke and hold on the retry
+attack: none owed — every task of the stage says it builds no check
+```
+
+Run the command after each answer: it says what is still owed and the one next step, and only adds
+to the report, or renews a form of its own that nobody has written in. Commit the report with the stage where git keeps `proof/`.
+
+The readers of the sheet ask for this report too, by one rule (`run_record.py`), and look for the
+dispatch in the log. On this host the log has no dispatch rows, so they say NOT CHECKED and why, and the run
+goes on: name the agent in the report line.
+They say it too of a check whose program changed after the attack. Repeat such a line in the gate
+report. None of them can see whether the attack was a good one.
+
 ## The gate report's dispatch line
 
 **The gate report states the stage's dispatched-vs-inline counts.** Read them off the
@@ -48,7 +107,7 @@ claim naming one never matches. Write the role that ran, then the goal-evaluator
 ```
 review: Tier-2 planning:code-reviewer over <base>..HEAD — APPROVE, 0 Critical
 evaluator: planning:goal-evaluator in the goal-evaluator role, briefed on the plan goal + stage goal + gate criteria — PASS, 2 Material
-evidence: pytest tests/integration — host; Playwright e2e — container (compose); device acceptance — target device (board over ssh)
+evidence: pytest tests/integration — host; Playwright e2e — container (compose); device acceptance — target device (board over ssh); at 4f1c2ab
 ```
 
 Each **evidence** line likewise names the **substrate** it ran on — host, emulator,
@@ -56,6 +115,14 @@ container, or target device — because "the tests passed" says nothing about wh
 that changes for the verdict (a deployed-behaviour claim whose evidence ran elsewhere) is
 defined once, in `../../honest-gates/SKILL.md` § Reporting; this line is the place the
 substrate gets written down so that rule has something to read.
+
+**The line ends with `at <short sha>`, the commit the evidence was taken on.** A fix committed
+after the run makes the evidence speak of other code, and nothing else in the report shows it.
+When a fix re-ran only its own checks, name both: `… at <sha>; fix-scope … at <later sha>`.
+`plan-flip-audit.py` reports a line that names no commit, and one whose commits all hold other
+code than the green's parent (finding 15). It also names a commit that changes code after a
+green, whatever it calls itself, and a green that holds code itself (finding 14). Both are advisory: say in the report what re-ran on
+the new code, or why the change cannot matter.
 
 Naming the **agent** distinguishes a dispatched review from the executor reading its own diff,
 which both tiers forbid; naming the **diff** makes its coverage checkable, since a reviewer
@@ -715,10 +782,25 @@ runs at every tier; its position is once per gate entry.
 
 **What it cannot see.** It proves an agent of the claimed role started in the stage's
 window — not which pass it was briefed for, not that the agent saw the diff the line names, nor that the verdict quoted
-is the one it returned. The window opens at the newest commit whose subject is exactly
-`Stage N-1 green`, so that commit's subject is load-bearing; and a log left by a plan whose
+is the one it returned. The window opens at the newest commit whose subject reads
+`Stage N-1 green`, a suffix or a sub-plan's own `Sub-plan K` prefix allowed, so that commit's subject is load-bearing; and a log left by a plan whose
 close-out never ran satisfies Stage 1 claims, which is why close-out archives it out of the
 window (`close-out.md`) rather than leaving it in place.
+
+### A late review is recorded as late
+
+A stage committed as green before its gate review was started stays that way in the record.
+The next gate report names it: `Stage 1 green at 14:07, its review started at 16:54 — late`.
+
+- **A green commit's dates are never rewritten.** Not with `--date`, `GIT_COMMITTER_DATE` or a
+  rebase that carries old dates over. Moving the green past the review makes the record say the
+  review came first. `plan-flip-audit.py` names a green with two dates, and blocks on a commit
+  dated before its parent until the plan quotes the owner about it (finding 13).
+- **The late review still runs, and its findings take the exit criterion** like any other's.
+- **A review the tier owed and never got fails the next gate.** The executor dispatches it
+  there, over the stage's own diff, and does not turn that gate green until it has run.
+  Codex logs no dispatch, so the audit cannot see this one (finding 12 is NOT CHECKED): compare
+  the reviewer's `start` row in `.claude/dispatch-log.jsonl` with the green commit yourself.
 
 ## A review fix does not re-earn the full pass
 
@@ -754,7 +836,7 @@ Three things follow, and the second is the one that generalises:
 
 A gate's Tier-2 pass and `high`'s second independent pass read the **committed diff**, its
 evaluator reads that diff or, at the plan's last gate, demos the **committed build**, and none
-of them consumes another's findings. Spawn them as one
+of them consumes another's findings. The attack on the stage's checks runs beside them, on the same commit. Spawn them as one
 batch — every `spawn_agent`, each with `fork_turns: "none"` (`dispatch.md` § How an agent is
 spawned on Codex: a copy of this session cannot review it), before the first `wait_agent` — triage the findings as one set,
 and land the fixes in one pass. Serialising them buys nothing and costs a full agent

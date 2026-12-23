@@ -94,7 +94,9 @@ checks and records it in the worksheet, never a second worksheet. A fixture cann
 - **Dispatch:** YES
 - **Scope:** [the set this task sweeps — omit for a single-artifact task]
 - **Proof:** required  <!-- OPTIONAL: only on a task whose diff touches a risk-listed path or whose product is a checker that produces a verdict (task-fields.md § `Proof:`); omit on every other task -->
-- **Test:** `[exact command or criterion]`
+- **Decides:** [the rule, for every case] — from [the evidence it reads] — cannot tell: [when] → [what it says then]
+- **Cases:** [what varies]: [a case] | [another]; [what else varies]: [a case] | [another]
+- **Test:** `[exact command]` — [every combination of the cases gives what the rule says]
 - **Red-Green max cycles:** 3
 
 <!-- Only for comparison experiments: name the original receipt and bound candidate,
@@ -108,6 +110,8 @@ checks and records it in the worksheet, never a second worksheet. A fixture cann
 - **Depends on:** Task 1.1
 - **Blocks:** Task 1.3, Task 2.1
 - **Dispatch:** NO (blocked by 1.1)
+- **Decides:** nothing — [what the task makes]
+- **Cases:** one — [why one case is enough]
 - **Test:** `[exact command or criterion]`
 - **Red-Green max cycles:** 3
 

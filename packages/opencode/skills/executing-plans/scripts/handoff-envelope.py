@@ -108,7 +108,7 @@ verify --handoff-id ID --plan PATH checks, in this order, and prints the first f
 A block starts at a line beginning, in column 0, with `**RESUME HERE (` — the
 template's heading, `**RESUME HERE (<date>):**`, with `handoff_id: <id>` on the next
 line; so prose that merely mentions the block, an indented copy, and a demoted
-`**Earlier RESUME HERE` are not blocks. Lines inside a ``` or ~~~ fence are never a
+`**Earlier RESUME HERE` are not blocks. Lines inside a code fence are never a
 block start: a quoted template is an example. A block runs to the next block start,
 the next markdown heading, or end of file. Within it the first `handoff_id:`, `cwd:`
 and `branch:` fields are read wherever they sit on a line (an older template put `plan:`,
@@ -224,6 +224,15 @@ MD_HEADING = re.compile(r"^\s{0,3}#{1,6}(\s|$)")
 # writes an envelope another program parses under yesterday's protocol.
 _STALE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.realpath(__file__))))), "lib", "staleness.py")
+
+
+def _parser():
+    """lib/plan_parser.py: the one reading of which lines are live."""
+    spec = importlib.util.spec_from_file_location(
+        "staged_planning_plan_parser", os.path.join(os.path.dirname(_STALE), "plan_parser.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def _warn_if_stale():
@@ -670,15 +679,17 @@ def envelope(event, handoff_id, session_id, plan, failure_code=None):
     return body
 
 
+def _fenced(lines):
+    """For each line, whether it stands in a code fence. An unclosed fence reaches the end:
+    a block after one is not trusted, and checkpoint refuses to write there."""
+    live = _parser().live_lines("\n".join(lines) + "\n", comments=False, unclosed_hides=True)
+    return [bool(line.strip()) and not seen for line, seen in zip(lines, live)]
+
+
 def last_block(text):
     """The lines of the last RESUME HERE block in `text`, or None when there is none."""
-    blocks, cur, fenced = [], None, False
-    for line in text.splitlines():
-        if FENCE.match(line):
-            fenced = not fenced
-            if cur is not None:
-                cur.append(line)
-            continue
+    blocks, cur, lines = [], None, text.splitlines()
+    for line, fenced in zip(lines, _fenced(lines)):
         if not fenced and BLOCK_START.match(line):
             cur = [line]
             blocks.append(cur)
@@ -833,11 +844,8 @@ BLOCK_FIELDS = ("handoff_id", "reason", "cwd", "branch", "plan", "next")
 
 def _block_spans(lines):
     """[(start, end)] of every block in `lines` (end exclusive), by last_block's rules."""
-    spans, start, fenced = [], None, False
-    for i, line in enumerate(lines):
-        if FENCE.match(line):
-            fenced = not fenced
-            continue
+    spans, start = [], None
+    for i, (line, fenced) in enumerate(zip(lines, _fenced(lines))):
         if not fenced and BLOCK_START.match(line):
             if start is not None:
                 spans.append((start, i))

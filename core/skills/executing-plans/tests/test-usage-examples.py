@@ -274,6 +274,8 @@ PLAN_FIXTURE = """# Project Plan: fixture
 **Depends on:** none
 ### Task 1.1: a task
 - **Status:** [ ]
+- **Decides:** nothing — a page
+- **Cases:** one — a page
 - **Dispatch:** NO
 ### Stage 1 Gate
 - [ ] a check: `true`

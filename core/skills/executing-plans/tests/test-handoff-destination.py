@@ -51,7 +51,7 @@ class Destinations(unittest.TestCase):
     def subplan(self, root=None, done=False):
         return ('# Project Plan: synthetic work\nMaster: ./journey-master-plan.md\n'
                 + (f'Execution root: `{root}`\nExecution branch: `feature`\n' if root else '')
-                + '## Stage 1: Work\n### Task 1.1: Work\n- **Status:** [' + ('x' if done else ' ') + ']\n'
+                + '## Stage 1: Work\n### Task 1.1: Work\n- **Status:** [' + ('x' if done else ' ') + ']\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n'
                 + '### Stage 1 Gate\n- [' + ('x' if done else ' ') + '] synthetic check\n'
                 + ('**Completed:** 2026-01-01 — synthetic\n' if done else ''))
 
@@ -664,9 +664,9 @@ class EnvelopeDestinations(unittest.TestCase):
         plan = self.records / 'two-stage-plan.md'
         plan.write_text(
             '# Project Plan: synthetic work\n## Stage 1: Work\n### Task 1.1: Work\n'
-            '- **Status:** [x]\n### Stage 1 Gate\n- [x] synthetic check\n'
+            '- **Status:** [x]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n### Stage 1 Gate\n- [x] synthetic check\n'
             '## Stage 2: More\n**Depends on:** Stage 1 gate passing\n### Task 2.1: More\n'
-            '- **Status:** [ ]\n### Stage 2 Gate\n- [ ] synthetic check\n'
+            '- **Status:** [ ]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n### Stage 2 Gate\n- [ ] synthetic check\n'
             f'\n**RESUME HERE (2026-01-01):**\nhandoff_id: {self.hid}\ncwd: {root}\n'
             f'branch: feature\nplan: {plan}\nnext: Task 2.1\n')
         resume = {'disposition': 'working', 'prevented_operation': 'synthetic task',

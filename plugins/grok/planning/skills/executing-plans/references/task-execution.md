@@ -20,7 +20,9 @@ with `Executor: inline` and owes no reason in the gate report. When a dispatch y
 fails, the task runs inline under `Executor: inline (dispatch failed)`, the reason in the
 commit body. A trailer written under 2.x for an authorised inline run still reads as inline.
 What `--dispatch-check` fails is a missing record: a rostered `YES` task whose commits carry
-no `Executor:` trailer, or no commit at all.
+no `Executor:` trailer, or no commit at all;
+and a false one: a `dispatched` trailer on any task, with no
+dispatch of it in the log before its commit.
 
 One more inline shape is a routing outcome. On a host whose routing table
 has no agent for a task's stack, Preflight's roster routes that task
@@ -68,6 +70,10 @@ test-first task look like a failing one. Repairs are still bounded by honesty: n
 assertion to reach green (`honest-gates`), and if the test cannot be made to fail for the named
 reason at all, the task's `Test:` is wrong and that is a plan defect, not a debugging problem.
 
+**A dispatched task shows its red run**, because this session did not watch it: its commit body
+and its report hold `RED: <command> failed at <UTC time> — <first failing line>`. The commit check
+names a dispatched task commit without it and the audit lists them (finding 16), both advisory.
+
 **The task's `Test:` selector is a naming constraint, applied when the test is written.**
 When the plan names `pytest <file> -k <expr>` — or a gate check names a selector this task's
 tests are meant to satisfy — **name the tests to match that expression as you write them**.
@@ -75,6 +81,28 @@ Sensible names written without it get run, then re-run and renamed once the sele
 out to collect only half of them, though the constraint was in the task the whole time.
 This is the same defect class the Preflight gate-selector probe catches one
 phase earlier, and reading the selector before naming the test closes it at zero cost.
+
+## The cases come from the rule
+
+A check made from the one case in front of it holds for that case. The next review then finds
+the neighbour, and the round after finds the neighbour's neighbour. So the cases are listed
+from the rule before the code exists: `Cases:` in the plan names what may vary, and the sheet
+(`stage-brief.py checks`, `../SKILL.md` Step 3.0) has a line for every combination.
+
+- **`expected:` comes first and from the rule.** Copied from what the code returned, it says
+  that the code does what it does.
+- **Above 48 combinations, group.** Values that get one answer share a group, in the sheet's
+  own `Cases:` line. Every value the plan names stands in a group. A group is a claim that its
+  values get one answer: the test runs each value, not one for the group.
+- **A case that cannot occur** is `impossible — <why>`. "Not handled" is an answer the rule has
+  to give, never an impossible case.
+- **A rule that changes** in the plan changes the sheet: copy the new `Decides:` line and set each
+  result again. The readers refuse a sheet whose `Decides:` line is not the plan's.
+- **One line for a case, indented where it wraps.** A note at the margin under it is not read.
+- **What the check cannot tell** has its own answer in the plan's `Decides:` line. It is tested
+  like any other case.
+- **What no reader of the sheet can see:** that a result is right, that a test covers its case,
+  or that the sheet came before the code. The gate's reviewers are asked those.
 
 ## Why the task's own `Test:` is the whole of its testing
 

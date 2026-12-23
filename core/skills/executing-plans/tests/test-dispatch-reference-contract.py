@@ -22,6 +22,7 @@ gates grep the whole tree for them, tests included.)
 Why: a dispatched agent reads only its brief, so a rule cut from the template is a rule
 no agent follows; and two owners for one procedure drift apart.
 """
+import importlib.util
 import os
 import re
 import sys
@@ -61,6 +62,10 @@ def trunk_ceiling():
 FORKS = [os.path.join(REPO, "hosts", h, "overrides", "skills", "executing-plans",
                       "references", "dispatch.md") for h in ("codex", "opencode")]
 MAX_FORK_BYTES = {"codex": MAX_REF_BYTES + 3100, "opencode": MAX_REF_BYTES + 1500}
+
+_spec = importlib.util.spec_from_file_location("run_record", os.path.join(SKILL_DIR, "scripts", "run_record.py"))
+rr = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(rr)
 
 FAILED = []
 
@@ -166,12 +171,17 @@ def _check_reference(path, max_bytes, fork):
         ("template: wait on background work by its own completion", r"by its own completion"),
         ("template: return only after background work finished or stopped",
          r"returns only after its own background work has finished or been stopped"),
+        ("template: the red run is reported in the body and the return", r"RED: <command> failed at <UTC time> — <first failing line>"),
         ("template: STATUS: GREEN | ESCALATE", r"STATUS: GREEN \| ESCALATE"),
     ]:
         if fork and any(w in name for w in host_worded):
             continue
         check(name, has(tpl, pat), "not in the brief template")
 
+    shown = re.search(r"RED: <command> failed at <UTC time> — <first failing line>", tpl)
+    filled = (shown.group(0) if shown else "").replace("<UTC time>", "2026-10-04T10:12Z")
+    check("the red line in the template is one the commit check and the audit take",
+          rr.RED_LINE.search(filled) is not None, f"not read: {filled!r}")
     check("main-session re-run of each green task's test",
           has(text, r"Run the task's test \*\*in the main session\*\*"),
           "the main-session re-run rule is gone")
@@ -187,6 +197,20 @@ def _check_reference(path, max_bytes, fork):
           "the concurrency rule (one message, or all issued before waiting) is gone")
     check("every dispatched agent is collected before integrating",
           has(text, r"Wait for every (dispatched|spawned) agent"), "the collect rule is gone")
+    # The dispatch log keeps a call's description, and --dispatch-check finds the task by it:
+    # the form written here must be one its reader takes. Codex's hooks see no dispatch.
+    where = " ".join(section(text, "Dispatch").split())
+    if fork == "codex":
+        check("the dispatch check cannot read this host's log, and the reference says so",
+              "NOT CHECKED: no dispatch rows" in where, "§ Dispatch does not say it")
+    else:
+        form = re.search(r"`(Stage N Task N\.M: [^`]+)`", where)
+        said = form.group(1).replace("N.M", "2.2").replace("Stage N", "Stage 2") if form else ""
+        check("the description form is given, and the log's reader takes it",
+              form is not None and rr.does_task({"description": said}, "2.2"),
+              f"no `Stage N Task N.M: …` form in § Dispatch, or it is not read ({said!r})")
+    check("a trailer is `inline` or `dispatched`, never a mix",
+          has(where, r"no \"inline via subagent\""), "§ Dispatch does not rule the third mode out")
     if fork:
         # host.yaml rewrites do not run over an override, so a fork must already speak
         # its host's terms: none of Claude Code's may come back.

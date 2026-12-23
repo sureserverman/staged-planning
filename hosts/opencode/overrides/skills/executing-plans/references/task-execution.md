@@ -85,6 +85,11 @@ write them.** The reasons behind all three: § Why test-first is a rule and not 
    whether the mechanism can decide the property at all. Why:
    `../../honest-gates/SKILL.md` § *A test does not exist until its mutant dies*.
 
+4b. **Run every case on the stage's sheet.** A task that builds a check is green when a test
+   ran each of its lines and got the `expected:` written there; name that test after `test:`.
+   A different answer means the code or the rule is wrong: say which, and never edit
+   `expected:` to match the code. A failure the sheet has no case for is a case it lacked: add
+   it, and ask what the listed cases took for granted.
 5. **Flip the task's Status to `[x]` the moment its test is green**, in the same change as the work — except for a plan the repo does not contain, where rule 7 says what happens instead. It is the authoritative done-marker; downstream tools (backlog unify) read it rather than guessing from gates or git. **The flip records that the task is done, never who did it** — an inlined task and a dispatched one write the identical `[x]`, so rule 7's trailer is the only artifact carrying that.
 6. **Quick review gate (Tier 1) — `high` tier's risk-listed tasks and `Review: required` tasks only.** Whether it runs comes from `review-scope.md`; do not re-derive it. **At `none`, `light` and `standard` there is no per-task review**: a green task goes straight to its commit, and the stage's Tier-2 pass is where its diff is read. When it does run: after the test is green and Status is flipped but **before** the commit, dispatch `code-reviewer` (read-only) as a **fresh dispatch seeing only the task diff** — never the executor self-reviewing. A **Critical is blocking** (fix inline, sweep its class, re-run at fix-scope, re-dispatch over the fix diff only — all against the same cycle budget); **Important / Suggestion are advisory**, appended to the plan as `**Review notes (Task N.M):** …` for the gate's deep review to triage. Trivial/non-code diffs skip it — but a docs change *asserting* a command, flag, exit code, default or path is not trivial. Full machinery: § Tier 1 — the quick per-task review.
 7. **Commit after each green task** (`"Stage 2 Task 2.3: parse config entries"`), including the work, any Tier-1 fixes, and — where this repo contains the plan — the flipped `Status: [x]`. The per-task commit is the unit of record and what makes a mid-plan stop recoverable. A passed gate adds its own `"Stage N green"` commit: keep **both** granularities, never collapse to one.
@@ -130,7 +135,9 @@ with `Executor: inline` and owes no reason in the gate report. When a dispatch y
 fails, the task runs inline under `Executor: inline (dispatch failed)`, the reason in the
 commit body. A trailer written under 2.x for an authorised inline run still reads as inline.
 What `--dispatch-check` fails is a missing record: a rostered `YES` task whose commits carry
-no `Executor:` trailer, or no commit at all.
+no `Executor:` trailer, or no commit at all;
+and a false one: a `dispatched` trailer on any task, with no
+dispatch of it in the log before its commit.
 
 One more inline shape is a routing outcome. On a host whose routing table
 has no agent for a task's stack, Preflight's roster routes that task
@@ -182,6 +189,10 @@ test-first task look like a failing one. Repairs are still bounded by honesty: n
 assertion to reach green (`honest-gates`), and if the test cannot be made to fail for the named
 reason at all, the task's `Test:` is wrong and that is a plan defect, not a debugging problem.
 
+**A dispatched task shows its red run**, because this session did not watch it: its commit body
+and its report hold `RED: <command> failed at <UTC time> — <first failing line>`. The commit check
+names a dispatched task commit without it and the audit lists them (finding 16), both advisory.
+
 **The task's `Test:` selector is a naming constraint, applied when the test is written.**
 When the plan names `pytest <file> -k <expr>` — or a gate check names a selector this task's
 tests are meant to satisfy — **name the tests to match that expression as you write them**.
@@ -189,6 +200,28 @@ Sensible names written without it get run, then re-run and renamed once the sele
 out to collect only half of them, though the constraint was in the task the whole time.
 This is the same defect class the Preflight gate-selector probe catches one
 phase earlier, and reading the selector before naming the test closes it at zero cost.
+
+## The cases come from the rule
+
+A check made from the one case in front of it holds for that case. The next review then finds
+the neighbour, and the round after finds the neighbour's neighbour. So the cases are listed
+from the rule before the code exists: `Cases:` in the plan names what may vary, and the sheet
+(`stage-brief.py checks`, `../SKILL.md` Step 3.0) has a line for every combination.
+
+- **`expected:` comes first and from the rule.** Copied from what the code returned, it says
+  that the code does what it does.
+- **Above 48 combinations, group.** Values that get one answer share a group, in the sheet's
+  own `Cases:` line. Every value the plan names stands in a group. A group is a claim that its
+  values get one answer: the test runs each value, not one for the group.
+- **A case that cannot occur** is `impossible — <why>`. "Not handled" is an answer the rule has
+  to give, never an impossible case.
+- **A rule that changes** in the plan changes the sheet: copy the new `Decides:` line and set each
+  result again. The readers refuse a sheet whose `Decides:` line is not the plan's.
+- **One line for a case, indented where it wraps.** A note at the margin under it is not read.
+- **What the check cannot tell** has its own answer in the plan's `Decides:` line. It is tested
+  like any other case.
+- **What no reader of the sheet can see:** that a result is right, that a test covers its case,
+  or that the sheet came before the code. The gate's reviewers are asked those.
 
 ## Why the task's own `Test:` is the whole of its testing
 

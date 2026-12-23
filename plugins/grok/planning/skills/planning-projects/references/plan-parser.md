@@ -288,7 +288,7 @@ of known-bad spellings, so a form nobody predicted is still caught:
   the plan is finished.
 - `REGISTER-DIALECT` — in a master, a bare-ordinal heading (`### 01. Foundation`)
   that `SUBPLAN_RE` does not read, so the master would count 0/0.
-- `MARKER-IN-FENCE` — a marker inside a ``` fence. No parser is fence-aware, so a
+- `MARKER-IN-FENCE` — a marker inside a code fence. No parser is fence-aware, so a
   literal example parses as real; the warning says so instead of teaching every
   regex about fences.
 

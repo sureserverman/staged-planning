@@ -95,35 +95,13 @@ def load_records_home():
     return mod
 
 
-def strip_comments(lines):
-    """Yield (line number, text) with HTML comments and fenced code blocks removed."""
-    in_comment = in_fence = False
-    for n, raw in enumerate(lines, 1):
-        line = raw
-        if not in_comment and line.lstrip().startswith("```"):
-            in_fence = not in_fence
-            continue
-        if in_fence:
-            continue
-        out = ""
-        while line:
-            if in_comment:
-                end = line.find("-->")
-                if end == -1:
-                    line = ""
-                else:
-                    line = line[end + 3:]
-                    in_comment = False
-            else:
-                start = line.find("<!--")
-                if start == -1:
-                    out += line
-                    line = ""
-                else:
-                    out += line[:start]
-                    line = line[start + 4:]
-                    in_comment = True
-        yield n, out.rstrip()
+def live(text):
+    """(line number, line) with HTML comments and fenced code blocks blanked."""
+    spec = importlib.util.spec_from_file_location(
+        "staged_planning_plan_parser", _LIB / "plan_parser.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return enumerate((line.rstrip() for line in mod.live_lines(text, unclosed_hides=True)), 1)
 
 
 def classify(text: str, today: date):
@@ -181,7 +159,7 @@ def parse(text: str, today: date):
     errors = []
     stale_detector_anywhere = False
     axis = None
-    for n, line in strip_comments(text.splitlines()):
+    for n, line in live(text):
         if STALE_DETECTOR_RE.search(line):
             stale_detector_anywhere = True
         h = HEADING_RE.match(line)

@@ -17,7 +17,7 @@ const { createRunCard } = await import(join(SRC, "run-card.ts"));
 function repoWithRun(run = true) {
   const dir = scratch("card");
   execFileSync("git", ["init", "-q", "--template=", dir]);
-  writeFileSync(join(dir, "plan.md"), "# Plan\n\n## Stage 1: s\n\n### Task 1.1: count the herons\n- **Status:** [ ]\n");
+  writeFileSync(join(dir, "plan.md"), "# Plan\n\n## Stage 1: s\n\n### Task 1.1: count the herons\n- **Status:** [ ]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n");
   const op = (verb, rev, payload) => execFileSync("python3", [STATE, verb, "--repo", dir, "--expected-revision", String(rev),
     "--operation-id", `o${rev}`], { input: JSON.stringify(payload), stdio: ["pipe", "ignore", "pipe"] });
   if (run) {

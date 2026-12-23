@@ -21,6 +21,8 @@ are the kind of thing a later "tightening" of the regex would silently reintrodu
 
 Stdlib only.
 """
+import io
+import contextlib
 import importlib.util
 import re
 import os
@@ -1108,7 +1110,8 @@ for heading in ("## Preflight (verified 2026-06-13)", "## Preflight — PASSED 2
 rc, out = run(_NO_BLOCK.replace("\n", "\r\n"), ("--authoring",))
 check(rc != 0 and "DRY-RUN-MISSING" in out, f"--authoring: a CRLF plan with no block is asked ({rc})")
 _LIGHT = ("# Light Plan: x\nDate: 2026-11-17\n\n## Stage 1: x\n\n**Goal:** g\n\n"
-          "### Task 1.1: t\n- **Status:** [ ]\n- **Test:** `python3 t.py` — works\n\n"
+          "### Task 1.1: t\n- **Status:** [ ]\n- **Test:** `python3 t.py` — works\n"
+          "- **Decides:** nothing — a page\n- **Cases:** one — a page\n\n"
           "### Stage 1 Gate\n- [ ] **(goal)** Every test passes: `python3 tests/run_all.py`\n")
 rc, out = run(_LIGHT, ("--authoring",))
 check(rc == 0 and "DRY-RUN" not in out, f"--authoring: a Light plan is not asked ({rc}: {out[-200:]})")
@@ -1118,6 +1121,106 @@ check(r.returncode == 0 and "DRY-RUN" not in r.stdout + r.stderr,
       f"--authoring: a master plan is not asked ({r.returncode}: {(r.stdout + r.stderr)[-200:]})")
 check("--authoring" in " ".join(vgc.__doc__.split()) and "--authoring" in open(SCRIPT).read().split("def main")[1].split("add_argument")[0],
       "the docstring's usage and the parser's example name --authoring")
+
+print("group — what each task's check decides, and over which cases (--authoring)")
+# Every task of a new plan states both, or says it builds no check. The reading is
+# check_sheet.py's own (test-check-sheet.py holds its cases); here it is what the validator does
+# with it: the flag, the plan, the exit code and the tasks named. The expected tasks are written out.
+_WHOLE = ("- **Decides:** whether it is late — from the date — cannot tell: a moved clock → NOT CHECKED\n"
+          "- **Cases:** log: open | closed\n")
+
+
+def _stating(lines, head="# Project Plan: x\nDate: 2026-12-23\n"):
+    """A one-stage plan with a task per entry: its two lines, or "" for a task with neither."""
+    body = "".join(f"### Task 1.{n}: t\n- **Status:** [ ]\n{said}- **Test:** `python3 t{n}.py` — works\n\n"
+                   for n, said in enumerate(lines, 1))
+    return (f"{head}\n## Stage 1: x\n\n**Goal:** g\n\n{body}### Stage 1 Gate\n"
+            "- [ ] **(goal)** Every test passes: `python3 tests/run_all.py`\n")
+
+
+_MASTER = (GOAL / "master-missing-plan.md").read_text(encoding="utf-8")
+for name, text, named in (
+        ("all stated", _stating([_WHOLE, _WHOLE]), []),
+        ("one task missing", _stating([_WHOLE, "", _WHOLE]), ["1.2"]),
+        ("every task missing", _stating(["", ""]), ["1.1", "1.2"]),
+        ("no tasks", _stating([]), []),
+        ("a master", _MASTER, []),
+        ("a master with a task heading", _MASTER + "\n### Task 1.1: a note\n- **Status:** [ ]\n", [])):
+    plain = run(text)
+    for flag in ("given", "not given"):
+        want = named if flag == "given" else []
+        rc, out = run(text, ("--authoring",)) if flag == "given" else plain
+        got = re.findall(r"CHECK-UNSTATED — Task (\S+):", out)
+        check(rc == (1 if want else 0) and got == want and ("CHECK-UNSTATED" in out) == bool(want),
+              f"--authoring {flag}, {name}: exit {1 if want else 0}, naming {want or 'nothing'} ({rc}: {out[-300:]})")
+    if name == "every task missing":
+        same = run(_stating([_WHOLE, _WHOLE]))
+        check(plain == same, f"without --authoring, a plan prints the same with or without the lines {plain} {same}")
+rc, out = run(_stating([_WHOLE.replace(" — from the date", "").replace(" | closed", "")]), ("--authoring",))
+check(rc == 1 and "the evidence" in out and "a second value for `log`" in out and "- **Decides:** <" in out
+      and "- **Cases:** <" in out, f"the missing parts are named, and both lines' form is shown ({rc}: {out[-500:]})")
+rc, out = run(_stating([""], head="# Light Plan: x\nDate: 2026-12-23\n"), ("--authoring",))
+check(rc == 1 and "Task 1.1" in out, f"a Light plan is asked too ({rc}: {out[-200:]})")
+# A reader that cannot be loaded, missing or broken: exit 2 with the reason, and every other
+# finding still printed, so a caller that reads them is not told the plan has none.
+_real = vgc.CHECK_SHEET
+with tempfile.TemporaryDirectory() as d:
+    broken = pathlib.Path(d) / "broken.py"
+    broken.write_text("def task_lines(:\n", encoding="utf-8")
+    empty = pathlib.Path(d) / "empty.py"
+    empty.write_text("", encoding="utf-8")
+    bare = pathlib.Path(d) / "x-plan.md"
+    bare.write_text(_NO_BLOCK, encoding="utf-8")
+    for kind, where in (("missing", pathlib.Path(d) / "none.py"), ("broken", broken), ("empty", empty)):
+        vgc.CHECK_SHEET, said, argv = where, io.StringIO(), sys.argv
+        sys.argv = ["validate-gate-checks.py", "--authoring", str(bare)]
+        try:
+            with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                rc = vgc.main()
+        except SystemExit as e:
+            rc = e.code
+        except Exception as e:  # noqa: BLE001 — a traceback is the failure this looks for
+            rc = repr(e)
+        finally:
+            vgc.CHECK_SHEET, sys.argv = _real, argv
+        out = said.getvalue()
+        check(rc == 2 and "cannot read what each task's check decides" in out and "DRY-RUN-MISSING" in out,
+              f"a {kind} reader: exit 2, the reason, and the other findings ({rc}: {out[-300:]})")
+# The planner writes what the format shows. Each format's own example, its placeholders filled,
+# passes; left as they are, every task is named. A format that lost a line fails here.
+_REFS = pathlib.Path(HERE).parent / "references"
+for ref in ("plan-document-template.md", "light-plan-format.md"):
+    blocks = re.findall(r"(?ms)^```markdown\n(.*?)^```\s*$", (_REFS / ref).read_text(encoding="utf-8"))
+    example = next((b for b in blocks if "\n### Task " in b), "")
+    ids = re.findall(r"(?m)^### Task (\S+?):", example)
+    n = iter(range(1, 10000))
+    filled = re.sub(r"\[(?![ xX~]\])[^\]\n]*\]", lambda _: f"filled {next(n)}", example)
+    rc, out = run(filled, ("--authoring",))
+    check(len(ids) >= 2 and "gate check(s) across" in out and "CHECK-UNSTATED" not in out,
+          f"{ref}: its own example, filled, states every task's rule and cases ({ids}: {out[-400:]})")
+    rc, out = run(example, ("--authoring",))
+    got = re.findall(r"CHECK-UNSTATED — Task (\S+):", out)
+    check(rc == 1 and got == ids, f"{ref}: left unfilled, every task is named ({got}, want {ids})")
+_TRUNK = (pathlib.Path(HERE).parent / "SKILL.md").read_text(encoding="utf-8")
+for name, text in (("SKILL.md", _TRUNK),
+                   ("authoring-checklist.md", (_REFS / "authoring-checklist.md").read_text(encoding="utf-8"))):
+    items = [l for l in text.splitlines() if l.startswith("- [ ]") and "CHECK-UNSTATED" in l]
+    check(items and all("--authoring" in l for l in items),
+          f"{name}: a checklist item asks for zero CHECK-UNSTATED and names the call ({items})")
+_LIGHT_LIST = (_REFS / "authoring-checklist.md").read_text(encoding="utf-8").split("## Checklist — Light plans")[-1]
+check("CHECK-UNSTATED" in _LIGHT_LIST, "the Light checklist asks for it too")
+
+with tempfile.TemporaryDirectory() as d:
+    alone = pathlib.Path(d) / "planning-projects" / "scripts" / "validate-gate-checks.py"
+    alone.parent.mkdir(parents=True)
+    alone.write_text(open(SCRIPT, encoding="utf-8").read(), encoding="utf-8")
+    p = pathlib.Path(d) / "x-plan.md"
+    p.write_text(_stating([_WHOLE]), encoding="utf-8")
+    r = subprocess.run([sys.executable, str(alone), "--authoring", str(p)], capture_output=True, text=True)
+    check(r.returncode == 2 and "check_sheet.py" in r.stderr and "Traceback" not in r.stderr,
+          f"with the reader missing it says so and exits 2, never a pass ({r.returncode}: {r.stderr[-200:]})")
+    r = subprocess.run([sys.executable, str(alone), str(p)], capture_output=True, text=True)
+    check(r.returncode == 0, f"...and without --authoring it does not need it ({r.returncode}: {r.stderr[-200:]})")
 
 print()
 if FAILURES:

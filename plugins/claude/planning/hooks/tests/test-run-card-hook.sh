@@ -27,7 +27,7 @@ mkrepo() {
         -c core.hooksPath=/dev/null commit -q --allow-empty -m base
 }
 start_run() {  # $1 = worktree: a run at Stage 1 Task 1.1, by plan-state.py itself
-    printf '# Project Plan: p\n## Stage 1: one\n### Task 1.1: go\n- **Status:** [ ]\n' > "$T/p-plan.md"
+    printf '# Project Plan: p\n## Stage 1: one\n### Task 1.1: go\n- **Status:** [ ]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n' > "$T/p-plan.md"
     printf '{"plan": "%s", "source": "run it", "scope": "plan"}' "$T/p-plan.md" \
         | python3 "$STATE" init --repo "$1" --expected-revision 0 --operation-id i >/dev/null \
     && printf '{"phase": "task", "stage": 1, "task": "1.1", "task_desc": "go"}' \
