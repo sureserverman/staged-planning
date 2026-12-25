@@ -15,7 +15,7 @@ prose about one member of it:
 
 The first form is not merely vaguer. **An instance-shaped check cannot fail on the siblings
 that make the class**, so it passes while the other members of the defect class survive — and
-each survivor costs another remediation round at the gate. Naming one file where the goal is a
+each survivor is a defect the gate let through. Naming one file where the goal is a
 property of many is how a single defect gets discovered three times.
 
 The second form is the trap worth naming explicitly: **being a shell command is not the
@@ -103,10 +103,8 @@ would look like in the tree:
 | an unwanted writer, caller, import, claim | a **new line** somewhere | an allow-list sweep (`! grep … \| grep -v …`) |
 | a required call, guard, publish, invalidate that is **missing** | **nothing at all** | an invariant asserted over every operation — a test, not a grep |
 
-Where they disagree, the check will be green for the entire life of the defect. This is the
-authoring-time face of the same fact `executing-plans` records for repair time
-(`../../executing-plans/references/bug-is-a-class.md` § *Two shapes*): an absence-shaped class
-has no searchable fingerprint, so it is asserted as a property and never enumerated.
+Where they disagree, the check will be green for the entire life of the defect. An absence-shaped
+class has no searchable fingerprint, so it is asserted as a property and never enumerated.
 
 **The validator cannot help here, and the reason is worth stating.** Measured over one owner's
 plans (undated): five gate checks share the allow-list shape to the character, and all five are

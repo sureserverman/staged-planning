@@ -236,7 +236,7 @@ exists — say so explicitly rather than skipping silently.
 
 ## Delegation (Codex)
 
-How: `../executing-plans/references/dispatch.md` § How an agent is spawned on Codex. Keep input
+How: the "On Codex" section of `../executing-plans/SKILL.md`. Keep input
 detection, normalization, the inventory, the fidelity map, the reconciliation report,
 and its sign-off in this session — that's where the judgment lives. Delegate:
 
@@ -258,7 +258,7 @@ and its sign-off in this session — that's where the judgment lives. Delegate:
   the fidelity verify loop as a stage-verify-style gate hook. That hook's separate
   evaluator is gated by the plan's declared **review scope** like any other dispatch, so
   mark the stage's fidelity check `(judgment)` when fidelity matters — it is what funds the
-  evaluator at `standard` and `high`. If the tier funds no evaluator, the loop does not run
+  evaluator at `standard`. If the tier funds no evaluator, the loop does not run
   and the gate report says so; it is never run with the executor grading its own
   reproduction, which is the one thing the loop exists to prevent.
 - **planning-projects** — a redesign-from-handoff plan declares behavior changes as

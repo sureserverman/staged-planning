@@ -141,9 +141,8 @@ with tempfile.TemporaryDirectory() as d:
           f"home plans keyed by name, extra plans by path ({sorted(exp['plans'])})")
     check(exp["sources"] == [live_glob], "the extra source is recorded for later runs")
     rec = exp["plans"]["2026-01-06-records-plan.md"]
-    check(set(rec) >= {"sha256", "validate-gate-checks", "validate-dispatch",
-                       "plan-flip-audit"},
-          f"each plan records all three tools ({sorted(rec)})")
+    check(set(rec) >= {"sha256", "validate-gate-checks", "validate-dispatch"},
+          f"each plan records both tools ({sorted(rec)})")
     check(rec["validate-gate-checks"]["rc"] == 1
           and rec["validate-gate-checks"]["counts"].get("instance-shaped") == 1,
           f"the gate classification is recorded, not just an exit code "
@@ -274,8 +273,7 @@ with tempfile.TemporaryDirectory() as d:
         dst.write_text(pathlib.Path(SCRIPT).read_text(encoding="utf-8"), encoding="utf-8")
         if stub is not None:
             for rel in ("core/skills/planning-projects/scripts/validate-gate-checks.py",
-                        "core/skills/planning-projects/scripts/validate-dispatch.py",
-                        "core/skills/executing-plans/scripts/plan-flip-audit.py"):
+                        "core/skills/planning-projects/scripts/validate-dispatch.py"):
                 t = base / rel
                 t.parent.mkdir(parents=True, exist_ok=True)
                 t.write_text(f"print({stub!r})\n", encoding="utf-8")
@@ -292,8 +290,7 @@ with tempfile.TemporaryDirectory() as d:
                            script_copy("stub", stub="garbage, not a result"))):
         rc, out = run_copy(script, "--corpus", home, "--write-expected")
         check(rc == 2 and "2026-01-05-widgets-plan.md" in out
-              and all(t in out for t in ("validate-gate-checks", "validate-dispatch",
-                                         "plan-flip-audit")),
+              and all(t in out for t in ("validate-gate-checks", "validate-dispatch")),
               f"{label}: --write-expected refuses with exit 2, naming the plan and every "
               f"tool (rc {rc}; {out.strip()[-200:]})")
         check((home / "expected.json").read_text(encoding="utf-8") == raw_home,
@@ -302,12 +299,11 @@ with tempfile.TemporaryDirectory() as d:
         rc, out = run_copy(script, "--corpus", home)
         check(rc == 1 and "ERROR 2026-01-05-widgets-plan.md: validate-gate-checks: " in out
               and "ERROR 2026-01-05-widgets-plan.md: validate-dispatch: " in out
-              and "ERROR 2026-01-05-widgets-plan.md: plan-flip-audit: " in out
               and "DIFF" not in out,
               f"{label}: a compare run exits 1 with ERROR per plan and tool, not DIFF "
               f"(rc {rc}; {out.strip()[-200:]})")
         last = out.strip().splitlines()[-1] if out.strip() else ""
-        check(re.search(r"0 difference\(s\), 0 note\(s\), 12 error\(s\)$", last) is not None,
+        check(re.search(r"0 difference\(s\), 0 note\(s\), 8 error\(s\)$", last) is not None,
               f"{label}: the summary counts the errors on their own ({last[-90:]})")
 
     # A plan with no gate check at all is a real outcome (validate-gate-checks exits 2 and

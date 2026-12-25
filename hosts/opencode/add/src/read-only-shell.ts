@@ -19,7 +19,7 @@
  * Not decided here: what the user's or the project's own config makes a read run (git's pager
  * or textconv filter, cargo's rustc wrapper).
  *
- * Erasable TypeScript only, as proof-guard.ts.
+ * Erasable TypeScript only, as index.ts.
  */
 
 /** One command of a call. `wild[i]`: words[i] holds an unquoted wildcard. */

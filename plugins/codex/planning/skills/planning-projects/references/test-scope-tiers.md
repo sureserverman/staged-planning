@@ -28,7 +28,7 @@ the merge.
 | Tier | When it runs | What runs |
 |------|--------------|-----------|
 | **task-scope** | Every Red-Green cycle | The task's own `Test:` — **and nothing else**. The stage-scope command does not run inside a task. On an expensive-suite project the field is targeted *because the author scoped it* (§ Plan-authoring declaration), never as a property of being a task field. |
-| **fix-scope** | After a Tier-1/Tier-2 Critical fix, a gate-triage fix, or **any re-verification inside a gate's remediation loop** | Only the test classes/modules the fix touched, plus the originating task's own `Test:`, the gate check that failed, every cheap repo validator (the `scripts/check-*` class) and every test that doubles a changed signature. Never the full suite, and never a repeat of the gate's stage-scope command — a review or remediation fix is a targeted change and gets a targeted re-proof. |
+| **fix-scope** | After a review fix or the gate's fix round | Only the test classes/modules the fix touched, plus the originating task's own `Test:`, the gate check that failed, every cheap repo validator (the `scripts/check-*` class) and every test that doubles a changed signature. Never the full suite, and never a repeat of the gate's stage-scope command — a review or remediation fix is a targeted change and gets a targeted re-proof. |
 | **stage-scope** | Intermediate stage gates | All **cheap host-side checks in full** (unit tests, lint, static/architecture checks, build). **Expensive suites restricted to the modules touched by the stage's commits.** Never `clean`. |
 | **plan-scope** | Final stage gate + close-out — once; on a master's last sub-plan, the master close-out, after the bumps | The full suite from a clean state, including every expensive suite and every quarantined slow test. The one place `clean` belongs. |
 
@@ -39,33 +39,10 @@ plan-scope pass exists to catch.
 
 ## A stage-scope pass runs once per gate entry
 
-**The stage-scope command runs once, when the gate is first attempted.** Every
-re-verification inside that gate's remediation loop is **fix-scope**, and the gate goes
-green on the fix-scope result *plus* the stage-scope result already recorded — which is
-still a real pass over real commits, not a remembered one, because the fixes since are
-exactly what fix-scope re-proves.
-
-Without this rule the tiers are correct per-run and unbounded in aggregate: a gate that
-takes three remediation rounds runs its full stage-scope sweep four times, and nothing in
-the table above forbids it. Measured over one owner's plan executions (undated): 75 pytest invocations in one
-execution, 10 of them the declared stage-scope set or the full suite, and **6 of those 10
-labelled per task**, not per gate. A task's own `Test:` is not the cost — what an executor
-adds *after* it is, which is what the next section bounds.
-
-**A class sweep is not a fix-scope re-run.** When the repair is a **project-wide class fix**
-(a defect found at a gate is swept across the project and fixed at every member),
-fix-scope covers the classes the fix touched, and the fix touched every member of the class:
-the sweep *is* the scope, and it runs in full. This rule bounds a gate from re-buying its
-whole stage-scope command per round; it does not narrow a repair that legitimately spans the
-project. Where the two read as competing, the class fix wins and the gate report says which scope
-ran, per guard rail 2.
-
-**Accepted cost, stated because it is real.** Running stage-scope once per gate entry means a
-remediation fix that breaks a *sibling* module — via a shared dependency or a signature
-change — is no longer caught at that gate; it surfaces at the plan-scope pass. That is
-latency, not lost coverage: the same trade review tier `standard` already accepts, where
-a Critical waits for the stage gate rather than the next task. It is named here so a future
-reader meets it as a decision rather than discovering it as a surprise.
+**The stage-scope command runs once, when the gate is first attempted.** The re-check after the
+gate's fix round is **fix-scope**, and the gate goes green on that *plus* the stage-scope result
+already recorded. A fix that breaks a sibling module surfaces at the plan-scope pass: that is
+latency, not lost coverage.
 
 **A declared stage-scope command is subject to the same cost threshold as the full
 suite.** If the stage-scope command itself crosses ~5 minutes, narrow it: run the cheap
@@ -73,7 +50,7 @@ trees the stage's commits *touched or depend on*, not every cheap tree the proje
 and record the narrowed command on the gate report's scope line (guard rail 2). That is
 scope, never an amendment of a written check; a suite a written check names, or a tree the
 stage did touch, is not narrowed away for cost
-(`../../executing-plans/references/preflight-checks.md` § Amending authored ceremony).
+(`../../executing-plans/references/preflight-checks.md` § Changing a gate check).
 "Cheap host-side checks in full" is an economy when a project has three test trees and a
 tax when it has ten — a stage-scope of four whole trees, run at every gate for stages
 that touch one, pays for three trees nobody changed.
@@ -100,7 +77,7 @@ tree that needs no reason is a tree to drop.
 ## A stage-scope pass never runs inside a task
 
 **Between a task's Red-Green loop starting and its commit landing, the only tests that run
-are the task's own `Test:`** — plus, when a Tier-1 Critical is fixed, that fix's fix-scope.
+are the task's own `Test:`**.
 Nothing else. Not the stage-scope command, not "the suites this task touched", not a
 regression sweep across sibling trees. The stage that owns the task runs stage-scope **at its
 gate**, once (previous section), and that is where a cross-task regression is meant to
@@ -123,9 +100,7 @@ task. That is latency measured in tasks, against a full suite per task.
 
 **What is still allowed.** Widening *within* the task's own subject — running a whole test
 file rather than one `-k` filter, or the class the fix touched — is task-scope and needs no
-permission. **The bug-is-a-class rule in `../../executing-plans/SKILL.md`** is likewise untouched: when a
-class sweep genuinely reaches other trees, the sweep is the scope and it runs. The rule
-bars the *unprompted* regression sweep, not a repair that legitimately spans the project.
+permission.
 
 **Disclosure.** A task reporting green on a run wider than its `Test:` says so, under the
 same guard rail 2 that governs a scoped gate report. "Ran the stage-scope suite for Task
@@ -200,8 +175,8 @@ full-suite baseline and a full-suite gate check.
    Preflight test-scope block — never something an executor applies at a gate to a suite a
    written check names.
 
-4. **Overlap with reviews.** An expensive stage-scope suite and the Tier-2 stage
-   review are independent — start the suite in the background, then dispatch the
+4. **Overlap with reviews.** An expensive stage-scope suite and the code review
+   are independent — start the suite in the background, then dispatch the
    review while it runs. Serializing them leaves the test device or CI executor
    idle for the whole review.
 
@@ -285,11 +260,11 @@ fixture-download test:
 
 - Task 2.3's Red-Green loop runs its own filtered class
   (`-Pandroid.testInstrumentationRunnerArguments.class=…`) — task-scope, ~2 min.
-- A Tier-1 Critical fix to that task re-runs that class plus the classes the fix
+- A review fix re-runs that class plus the classes the fix
   touched — fix-scope, ~2 min. Not the module suite, not `connectedCheck`.
 - The Stage 2 gate (stages 2 of 4) runs the stage-scope pair with
   `:payments` as the touched module — ~5 min, device suite in the background while
-  the Tier-2 review runs.
+  the code review runs.
 - The final gate + close-out runs the plan-scope pass once — ~30 min, including the
   quarantined 4-minute test — and that is the only `clean` and the only
   `connectedCheck` in the whole execution.

@@ -124,7 +124,6 @@ CLOSE = "<!-- /reference-resolution-contract -->"
 # Members are checked for UNIQUENESS by the suite: a duplicated entry keeps the length
 # whole while a real agent drops out, which is the floor failure one level in.
 EXPECTED_AGENTS = (
-    "core/agents/claim-verifier.md",
     "core/agents/code-reviewer.md",
     "core/agents/design-handoff-reproducer.md",
 )

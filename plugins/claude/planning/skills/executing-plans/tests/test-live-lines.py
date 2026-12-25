@@ -36,7 +36,6 @@ def load(rel):
 
 X, S = "skills/executing-plans/scripts/", "skills/"
 pp = load("lib/plan_parser.py")
-audit, progress = load(X + "plan-flip-audit.py"), load(X + "plan-progress.py")
 envelope, dest = load(X + "handoff-envelope.py"), load(X + "handoff_destination.py")
 dispatch, migrate = load(S + "planning-projects/scripts/validate-dispatch.py"), load(S + "migrating-plans/scripts/plan-migrate.py")
 maturity = load(S + "project-maturity/scripts/maturity-get.py")
@@ -91,8 +90,6 @@ TASK = "### Task 1.2: live\n- **Status:** [ ]\n- **Dispatch:** YES\n"
 PLAN = "# Project Plan: x\n\n## Stage 1: one\n\n### Task 1.1: first\n- **Status:** [ ]\n\n{}\n" + TASK
 HANDOFF = "**RESUME HERE (2026-12-23):**\nhandoff_id: {}\n"
 READERS = {
-    "plan-flip-audit": lambda t: [i for k, i in audit.plan_structure(PLAN.format(t)) if k == "task"],
-    "plan-progress": lambda t: ["1.1"] + progress.dispatch_yes_tasks(PLAN.format(t)),
     "validate-dispatch": lambda t: re.findall(r"(?m)^### Task (\S+):", "\n".join(dispatch._unfenced(PLAN.format(t)))),
     "handoff_destination": lambda t: re.findall(r"(?m)^### Task (\S+):", "\n".join(dest.visible_lines(PLAN.format(t)))),
     "plan-migrate": lambda t: [x["id"] for s in migrate.structure(PLAN.format(t))["stages"] for x in s["tasks"]],
@@ -121,7 +118,6 @@ for trap, text in TRAPS.items():
 print("the class")
 OWN = {"lib/plan_parser.py",                              # the rule
        X + "owner-decision.py",                           # the same rule over its own line splitter, which refuses other breaks
-       X + "plan-flip-audit.py",                          # LAZY_STOP: a mark ends a wrapped paragraph, no state kept
        X + "handoff-envelope.py",                         # refuses a note that opens a fence, no state kept
        S + "planning-projects/scripts/validate-gate-checks.py"}  # a mark ends a wrapped check, no state kept
 found = {str(p.relative_to(CORE)) for p in CORE.rglob("*.py")

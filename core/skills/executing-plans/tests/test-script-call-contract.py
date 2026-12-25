@@ -3,24 +3,12 @@
 
     python3 core/skills/executing-plans/tests/test-script-call-contract.py
 
-WHAT THIS SUITE IS REALLY GUARDING. The 2026-11-13 audit counted 1,065 `plan-state.py`
-calls against 468 task commits and 138 `prove-claim.py` argument errors: the trunk
-described the calls in prose and pointed at a reference for the rest, so a run guessed,
-and guessed again after every handoff. So each built trunk carries the calls
-literally — `prove-claim.py claim`, and `plan-state.py` `init`, a task `transition`
-and `finish` with their stdin payloads — and each is parsed back through the script
-that ships beside that trunk, so a call the script would refuse cannot be shown. Each
-trunk also tells the run to `check` an owner decision it writes mid-run, because the
-audited refusals (an `applies to:` word the reader cannot place) came from entries
-written during a run that nothing checked until the answer was needed. A build that ships
-scripts/host-check.py shows that call in its Preflight, parsed the same way.
-
-`<N>`, the last receipt's revision, is the one placeholder the parser types; it is
-filled with 1 before parsing. Every other `<…>` is parsed as written. Parsing includes
-the scripts' own rules beyond argparse (`ExampleParser(check=...)`), so a prove-claim
-call missing its build flag is refused here. The three plan-state calls are then run
-for real, in order, in a scratch repo: parsing alone cannot show that a payload carries
-the fields its operation needs.
+A call described in prose gets guessed, and guessed again after every handoff. So each built
+trunk shows `plan-state.py` `init`, a task `transition` and `finish` with their payloads, and
+each is parsed by the script that ships beside that trunk, then run in order in a scratch repo.
+`<N>`, the last receipt's revision, is filled with 1 before parsing. The trunk also shows the
+`owner-decision.py --rule` call and tells the run to `check` an owner decision it writes, and a
+build that ships scripts/host-check.py shows that call.
 """
 import importlib.util
 import json
@@ -39,7 +27,7 @@ spec.loader.exec_module(UE)
 TRUNKS = {build: build / "skills/executing-plans/SKILL.md" for build in UE.BUILDS}
 PREFIX = "python3 <planning-plugin>/skills/executing-plans/scripts/"
 CALL = re.compile(r"(?:echo '[^'\n]*' \| )?" + re.escape(PREFIX) +
-                  r"(prove-claim|plan-state)\.py (?=[a-z])[^`\n]*--repo[^`\n]*")
+                  r"plan-state\.py (?=[a-z])[^`\n]*--repo[^`\n]*")
 CHECK_RULE = re.compile(
     r"mid-run answer into `## Owner decisions`, run\s+"
     r"`python3 <planning-plugin>/skills/executing-plans/scripts/owner-decision\.py check <plan>`"
@@ -115,31 +103,6 @@ def run_state_calls(build, seen):
     return True, "init, the task transition and finish, as shown, run in order"
 
 
-AGENT = re.compile(r"python3 <scripts>/prove-claim\.py claim (?:[^\n]*\\\n)*[^\n]*")
-
-
-def agent_call(build):
-    """The claim-verifier agent's one complete `prove-claim.py claim` call, parsed.
-    Its other prove-claim mentions are `…` fragments, not calls."""
-    found = [f for f in build.glob("agents/*claim-verifier*") if f.is_file()]
-    if len(found) != 1:
-        return False, f"{len(found)} claim-verifier agent files"
-    m = AGENT.search(found[0].read_text())
-    if not m:
-        return False, f"{found[0].name}: no complete `prove-claim.py claim` call"
-    call = " ".join(m.group(0).replace("\\\n", " ").split())
-    call = call.replace("python3 <scripts>/", PREFIX)
-    stdin, words, why = UE.call_of(call, "skills/executing-plans/scripts/prove-claim.py")
-    if why:
-        return False, why
-    # K, the claim's number, and <budget>, seconds, are typed: filled as a caller would.
-    words = [{"K": "1", "<budget>": "3600"}.get(w, w) for w in words]
-    r = UE.wrapped("parse", build / "skills/executing-plans/scripts/prove-claim.py", words)
-    if r.returncode != 0:
-        return False, f"{found[0].name}: its claim call is refused: {r.stderr.strip()[-300:]}"
-    return True, f"{found[0].name}: its claim call is one prove-claim accepts"
-
-
 def main():
     for build, trunk in TRUNKS.items():
         label = str(trunk.relative_to(REPO))
@@ -150,32 +113,26 @@ def main():
         calls = [m.group(0).rstrip() for m in CALL.finditer(text)]
         seen = {}
         for call in calls:
-            script = "prove-claim" if "prove-claim.py" in call else "plan-state"
+            script = "plan-state"
             ns, why = parsed(build, script, call)
             if why:
                 bad(f"{label}: a call the trunk shows is refused: {call}", why)
                 continue
-            key = ns.get("mode") if script == "prove-claim" else ns.get("operation")
+            key = ns.get("operation")
             seen.setdefault((script, key), call)
-        want = [("prove-claim", "claim"), ("plan-state", "init"),
-                ("plan-state", "transition"), ("plan-state", "finish")]
+        want = [("plan-state", "init"), ("plan-state", "transition"), ("plan-state", "finish")]
         for script, op in want:
             if (script, op) in seen:
                 ok(f"{label}: shows a `{script}.py {op}` call its script accepts")
             else:
                 bad(f"{label}: shows no `{script}.py {op}` call with --repo",
                     "\n".join(calls) or "(no calls found)")
-        claim = seen.get(("prove-claim", "claim"), "")
-        if claim and not re.search(r"--claim 1\b", claim):
-            bad(f"{label}: its prove-claim call does not pass the claim's number (--claim 1)", claim)
         transition = seen.get(("plan-state", "transition"), "")
         if transition and '"task":' not in transition:
             bad(f"{label}: its transition call is not a task transition", transition)
         if all(("plan-state", op) in seen for op in ("init", "transition", "finish")):
             good, msg = run_state_calls(build, seen)
             (ok if good else bad)(f"{label}: {msg}")
-        good, msg = agent_call(build)
-        (ok if good else bad)(f"{build.relative_to(REPO)}: {msg}")
         # Catches a trunk that names the standing rules in prose and leaves the run to
         # guess the call, or shows one the script refuses (each kind filled in turn).
         stops = " ".join(text.split("## Stop conditions", 1)[-1].split("\n## ", 1)[0].split())
@@ -185,7 +142,7 @@ def main():
         kinds = re.findall(r'"([^"]+)"', km.group(1)) if km else []
         if not rule:
             bad(f"{label}: § Stop conditions shows no `owner-decision.py match --plan <plan> --rule <kind>` call")
-        elif len(kinds) != 5:
+        elif len(kinds) != 3:
             bad(f"{label}: the owner-decision.py beside it declares {len(kinds)} kinds", kinds)
         else:
             refused = []
@@ -197,21 +154,20 @@ def main():
             if refused:
                 bad(f"{label}: owner-decision.py refuses the trunk's --rule call", "\n".join(refused))
             else:
-                ok(f"{label}: § Stop conditions shows the --rule call, accepted for each of the five kinds")
+                ok(f"{label}: § Stop conditions shows the --rule call, accepted for each of the three kinds")
         host_check = build / "scripts/host-check.py"
-        preflight = text.split("## Phase 2 — Preflight", 1)[-1].split("\n### ", 1)[0]
-        if "host-check.py" in preflight and not host_check.is_file():
-            bad(f"{label}: Preflight runs scripts/host-check.py, and the build does not ship it")
+        if "host-check.py" in text and not host_check.is_file():
+            bad(f"{label}: it runs scripts/host-check.py, and the build does not ship it")
         elif host_check.is_file():
-            shown = HOST_CHECK.search(preflight)
+            shown = HOST_CHECK.search(text)
             words = shown.group(0).split()[2:] if shown else []
             r = UE.wrapped("parse", host_check, words) if shown else None
             if not shown:
-                bad(f"{label}: ships scripts/host-check.py, and its Preflight shows no call of it")
+                bad(f"{label}: ships scripts/host-check.py, and shows no call of it")
             elif r.returncode != 0 or not r.stdout.startswith("PARSED "):
-                bad(f"{label}: host-check.py refuses the call Preflight shows: {shown.group(0)}", r.stderr)
+                bad(f"{label}: host-check.py refuses the call it shows: {shown.group(0)}", r.stderr)
             else:
-                ok(f"{label}: Preflight shows a `host-check.py` call its script accepts")
+                ok(f"{label}: shows a `host-check.py` call its script accepts")
         if CHECK_RULE.search(" ".join(text.split())):
             ok(f"{label}: tells the run to check an owner decision it writes")
         else:

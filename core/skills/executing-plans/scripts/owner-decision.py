@@ -103,7 +103,7 @@ pu = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pu)
 
 # The staleness probe: a stale plugin-cache copy says so before it decides an owner's
-# answer under yesterday's rules (as stage-brief.py and plan-flip-audit.py do).
+# answer under yesterday's rules.
 _STALE = _LIB / "staleness.py"
 
 
@@ -135,9 +135,12 @@ OWNER = re.compile(r"\bowner,\s*\d{4}-\d{2}-\d{2}:\s*\"[^\"]+\"")
 DECLINED = re.compile(r"\bask\s+at\s+execution\b", re.I)
 MARKER = re.compile(r"\bapplies to:", re.I)
 SPAN = re.compile(r"`([^`]*)`")
-# The five kinds of event a standing rule answers (`applies to: Rule <kind>`). The catalog
+# The kinds of event a standing rule answers (`applies to: Rule <kind>`). The catalog
 # asks one standing question per kind; a kind added here is added there too.
-KINDS = ("unshown-outcome", "outside-defect", "spent-rounds", "wrong-check", "person-check")
+KINDS = ("unshown-outcome", "wrong-check", "person-check")
+# Answers older plans carry. The run's own rule decides both now, so an entry is still
+# readable and never matches: one fix round per gate, and other defects go to the backlog.
+RETIRED = ("outside-defect", "spent-rounds")
 PLACE = re.compile(r"\bPreflight\b|\bclose-?out\b|\bStage\s+0*(\d+)\b|\bTask\s+(\d+\.\d+)\b"
                    r"|\bSub-plan\s+0*(\d+)\b|\bRule\s+([A-Za-z][\w-]*)", re.I)
 WORD = re.compile(r"[^\s,;.()\-–—:*]+")
@@ -146,7 +149,7 @@ AT = ("preflight", "stage", "closeout")
 MATCH_EXAMPLE = ('python3 <planning-plugin>/skills/executing-plans/scripts/owner-decision.py match '
                  '--plan <plan> --at stage --stage 1 --task 1.1 --command "<the command>"')
 RULE_EXAMPLE = ('python3 <planning-plugin>/skills/executing-plans/scripts/owner-decision.py match '
-                '--plan <plan> --rule spent-rounds')
+                '--plan <plan> --rule wrong-check')
 
 
 class Unreadable(Exception):
@@ -346,7 +349,7 @@ def rule_structural(p, sub, master_reg, bad):
     if len(p["rules"]) > 1:
         return None, "names more than one Rule; one entry answers one kind"
     kind = p["rules"][0]
-    if kind not in KINDS:
+    if kind not in KINDS + RETIRED:
         return None, f"names Rule {kind}; the kinds are {', '.join(KINDS)}"
     beside = (["Preflight"] if p["preflight"] else []) + (["close-out"] if p["closeout"] else []) \
         + [f"Stage {s}" for s in sorted(p["stages"])] + [f"Task {t}" for t in sorted(p["tasks"])] \

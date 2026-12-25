@@ -98,14 +98,7 @@ charging work or replacing the snapshot. Limits are published by the module.
   needs a new owner request, not the one that was cancelled); and
   one held for a handoff whose `.claude/handoffs/.<id>.claim` records an outcome. A failed
   handoff makes way for another plan only, since nobody took its work. Any other unfinished run,
-  and a handoff with no readable outcome, is a `conflict`. For a plan git does not track, `init` also takes
-  the `plan-flip-audit.py --snapshot` baseline, or keeps the one already there; the receipt's
-  `baseline` says which, or why there is none. That never refuses the start.
-  For every plan it writes the opening row of `.claude/dispatch-log.jsonl` (`event: "open"`, with the
-  plan): from then on the checks read a dispatch missing from the log as never made, and before then as
-  unknown. A hook that was not running for the first part of a run leaves the same gap as a dispatch
-  never made, so honest work there is reported too.
-  A receipt field `dispatch_log` says why the row could not be written; that never refuses the start.
+  and a handoff with no readable outcome, is a `conflict`.
 - `release`: clears a leftover that holds no live work: a pointer whose snapshot is gone or was
   replaced, an unfinished run whose branch is gone, a copy of a run that is on record in its own folder
   (or a finished run of another folder; one folder seen under two paths is no copy and is refused), one whose recorded folder is gone and that has not
@@ -226,7 +219,7 @@ charging work or replacing the snapshot. Limits are published by the module.
   Both sources are recorded text, not authentication. A later qualification `pass` rests on
   fresh checks and the owner's review; the lost history stays named as missing.
 
-## Authority, experiments and premises
+## Authority
 
 Dispositions: working, repairing, waiting_external, awaiting_owner_decision,
 handoff, complete. Owner instructions survive interruption only in their recorded
@@ -234,17 +227,3 @@ scope. They do not authorize production changes, paid services or changed archit
 Qualification is independent: pending/pass/no_go/blocked. No-go plus repairing is valid.
 Measured handoff requires the original measurement reference and reason, and carries
 its `handoff_id` when one was minted.
-
-Experiment receipts keep candidate AND baseline, input/split/rubric identities,
-dependency hashes, original receipt identity, evidence claim and separate runtime,
-schema, semantic-support, useful-output and owner-preference denominator membership.
-Synthetic/retrospective/prospective/live are separate claims. Environment failures
-remain availability failures. Reuse requires every declared identity/hash unchanged
-and labels attribution reused; ties/failures remain. No private payload belongs here.
-
-An early premise record states the existing integration route, useful rendered output,
-requirement origin and bounded evidence claim. A real local smoke demonstrates only
-the local protocol; fixtures cannot close a live model-quality claim. The record stays on the
-stage in the plan; Step 3.0 runs the early premise's smoke as a premise check and records it
-in the worksheet. Unknown environment permits other
-authorized runnable work while keeping the live claim open.

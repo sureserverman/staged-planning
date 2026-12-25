@@ -748,7 +748,7 @@ mkdir -p "$GPLUG/.grok-plugin"; printf '{"name":"planning"}\n' > "$GPLUG/.grok-p
 for s in brainstorming planning-projects executing-plans; do
     mkdir -p "$GPLUG/skills/$s"; printf -- '---\nname: %s\n---\nbody\n' "$s" > "$GPLUG/skills/$s/SKILL.md"
 done
-mkgrok() {  # $1 = mode: gdocs (the good run) gforeign (skills from outside the install) gerr (the skill tool fails) ginstall (the install names another plugin) gdaemon (leaves a background service behind) grefresh (rewrites the login copy, as a token refresh does) gwrongmodel (the review runs on another model than the session) gnosess (no session model file) gtwosess (two sessions on different models) gnoturn (the review's stop has no turn) gnoreview (no subagent ran)
+mkgrok() {  # $1 = mode: gdocs (the good run) gforeign (skills from outside the install) gerr (the skill tool fails) ginstall (the install names another plugin) gdaemon (leaves a background service behind) grefresh (rewrites the login copy, as a token refresh does) gwrongmodel (a turn runs on another model than the session) gnosess (no session model file) gtwosess (two sessions on different models)
     local f="$TT/grok-$1"
     cat > "$f" <<'EOF'
 #!/usr/bin/env bash
@@ -794,10 +794,7 @@ case "${1:-}" in
     [ "$MODE" = gnosess ] || printf 'stub-model\n' > "$sd/grok-session-model"
     if [ "$MODE" = gtwosess ]; then mkdir -p "$GROK_HOME/agent-host/sessions/p-2"; printf 'other-model\n' > "$GROK_HOME/agent-host/sessions/p-2/grok-session-model"; fi
     cm=stub-model; [ "$MODE" = gwrongmodel ] && cm=default-model
-    ct="usage:c-9:104:0:1"; [ "$MODE" = gnoturn ] && ct="usage:c-8:104:0:1"
-    printf '{"turns":[{"turnId":"p-1-prompt","primaryModelId":"stub-model"},{"turnId":"%s","primaryModelId":"%s"}]}\n' "$ct" "$cm" > "$sd/usage.json"
-    mkdir -p "$PWD/.claude"
-    [ "$MODE" = gnoreview ] || printf '{"ts":"x","session_id":"c-9","event":"stop","agent_type":"planning:code-reviewer","agent_id":"c-9"}\n' >> "$PWD/.claude/dispatch-log.jsonl"
+    printf '{"turns":[{"turnId":"p-1-prompt","primaryModelId":"stub-model"},{"turnId":"usage:c-9:104:0:1","primaryModelId":"%s"}]}\n' "$cm" > "$sd/usage.json"
     mkdir -p "$PWD/docs/plans"; printf '# Light Plan: fix add\n' > "$PWD/docs/plans/2026-12-16-calc-plan.md"
     printf 'def add(a, b):\n    return a + b\n' > calc.py
     printf '{"type":"result","subtype":"success","is_error":false,"session_id":"s1"}\n'
@@ -808,7 +805,7 @@ EOF
     sed -i.bak -e "s|@MODE@|$1|" -e "s|@SEEN@|$SEEN|" "$f" && rm -f "$f.bak"
     chmod +x "$f"
 }
-for m in gdocs gforeign gerr ginstall gdaemon grefresh gwrongmodel gnosess gtwosess gnoturn gnoreview; do mkgrok "$m"; done
+for m in gdocs gforeign gerr ginstall gdaemon grefresh gwrongmodel gnosess gtwosess; do mkgrok "$m"; done
 EV="$TT/ev-gdocs"
 RUN_CRED="$GCRED" run_h "$EV" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --model stub-model --exec "$TT/grok-gdocs"
 [ $rc -eq 0 ] && ok "grok: the docs stub exits 0" || bad "grok: the docs stub must exit 0 (rc=$rc)" "$err $(aj "$EV" 'a')"
@@ -816,26 +813,19 @@ RUN_CRED="$GCRED" run_h "$EV" --plugin "$GPLUG" planning --host grok --watch "$W
 [ "$(aj "$EV" 'a["skills_seen"]')" = "['planning:brainstorming', 'planning:planning-projects', 'planning:executing-plans']" ] \
     && ok "grok: skills_seen comes from the install's SKILL.md read and the skill tool's answered calls" \
     || bad "grok: skills_seen is wrong" "$(aj "$EV" 'a')"
-[ "$(aj "$EV" 'a.get("models")')" = "{'sessions': ['stub-model'], 'subagents': [{'agent_type': 'planning:code-reviewer', 'model': 'stub-model'}], 'review': \"ran on stub-model, the session's model\"}" ] \
-    && ok "grok: models records the session's model and each subagent's, from Grok's usage.json and the dispatch log" \
-    || bad "grok: models must record the session's and the review's model" "$(aj "$EV" 'a')"
+[ "$(aj "$EV" 'a.get("models")')" = "{'sessions': ['stub-model'], 'turns': ['stub-model']}" ] \
+    && ok "grok: models records the session's model and every turn's, from Grok's usage.json" \
+    || bad "grok: models must record the session's and the turns' model" "$(aj "$EV" 'a')"
 RUN_CRED="$GCRED" run_h "$TT/ev-gwrong" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --model stub-model --exec "$TT/grok-gwrongmodel"
-[ $rc -eq 1 ] && grep -q 'planning:code-reviewer ran on default-model' <<<"$(aj "$TT/ev-gwrong" 'a.get("error")')" \
-    && ok "grok: a review that ran on another model than the session fails the run" \
-    || bad "grok: a review on another model must fail the run (rc=$rc)" "$(aj "$TT/ev-gwrong" 'a')"
-[ "$(aj "$EV" 'a["models"].get("review")')" = "ran on stub-model, the session's model" ] \
-    && ok "grok: models says the review ran on the session's model" \
-    || bad "grok: models must say where the review ran" "$(aj "$EV" 'a')"
-for m in gnosess:'no single session model' gtwosess:'no single session model' gnoturn:'planning:code-reviewer has no turn'; do
+[ $rc -eq 1 ] && grep -q 'a turn ran on default-model' <<<"$(aj "$TT/ev-gwrong" 'a.get("error")')" \
+    && ok "grok: a turn that ran on another model than the session fails the run" \
+    || bad "grok: a turn on another model must fail the run (rc=$rc)" "$(aj "$TT/ev-gwrong" 'a')"
+for m in gnosess:'no single session model' gtwosess:'no single session model'; do
     RUN_CRED="$GCRED" run_h "$TT/ev-${m%%:*}" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --model stub-model --exec "$TT/grok-${m%%:*}"
     [ $rc -eq 1 ] && grep -q "${m#*:}" <<<"$(aj "$TT/ev-${m%%:*}" 'a.get("error")')" \
         && ok "grok: ${m%%:*} fails the run, naming why (${m#*:})" \
         || bad "grok: ${m%%:*} must fail the run with '${m#*:}' (rc=$rc)" "$(aj "$TT/ev-${m%%:*}" 'a')"
 done
-RUN_CRED="$GCRED" run_h "$TT/ev-gnoreview" --plugin "$GPLUG" planning --host grok --watch "$WATCH" --model stub-model --exec "$TT/grok-gnoreview"
-[ $rc -eq 0 ] && [ "$(aj "$TT/ev-gnoreview" 'a["models"].get("review")')" = "none ran" ] \
-    && ok "grok: a run with no review passes and says none ran" \
-    || bad "grok: a run with no review must say none ran (rc=$rc)" "$(aj "$TT/ev-gnoreview" 'a')"
 case "$(aj "$EV" 'a["host_version"]')" in *2.0.15-stub*) ok "grok: host_version comes from grok --version" ;;
     *) bad "grok: host_version is wrong" "$(aj "$EV" 'a')" ;; esac
 [ "$(cat "$SEEN/cred-mode" 2>/dev/null)" = 0o600 ] && ok "grok: the auth copy is mode 600 at \$GROK_HOME/auth.json" \

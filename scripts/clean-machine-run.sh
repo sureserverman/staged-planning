@@ -704,11 +704,9 @@ seen = iter(skills)
 skills_ok = all(w in seen for w in want) if host == "claude" else set(want) <= set(skills)
 error = label(redact(error))
 if host == "grok":
-    # Which model each session and each subagent ran on, from Grok's own records in the
-    # throwaway GROK_HOME (as scripts/probes/grok-probe.sh's model case reads them): a
-    # session's agent-host/sessions/<id>/grok-session-model, and a subagent's turn in its
-    # parent's usage.json, whose turnId holds the child's session id. The child's id and
-    # its agent come from the SubagentStop lines the plugin's dispatch log keeps in the toy.
+    # Which model each session, and each turn it or a subagent of it took, ran on: Grok's own
+    # records in the throwaway GROK_HOME (as scripts/probes/grok-probe.sh's model case reads
+    # them), a session's agent-host/sessions/<id>/grok-session-model and usage.json.
     sess = os.path.join(conf, "agent-host", "sessions")
     smodel, usage = {}, {}
     for s in (sorted(os.listdir(sess)) if os.path.isdir(sess) else []):
@@ -722,36 +720,14 @@ if host == "grok":
         except (OSError, ValueError):
             usage[s] = []
     model_ok = lambda m: m if isinstance(m, str) and re.fullmatch(r"[\w.:/-]{1,64}", m) else None
-    subs = []
-    try:
-        dl = [json.loads(x) for x in open(os.path.join(toy, ".claude", "dispatch-log.jsonl")) if x.strip()]
-    except (OSError, ValueError):
-        dl = []
-    for r in dl:
-        if not isinstance(r, dict) or r.get("event") != "stop":
-            continue
-        ids = {i for i in (r.get("session_id"), r.get("agent_id")) if isinstance(i, str) and i}
-        # A child's turn is `usage:<child id>:…` in its parent's usage.json: match the id
-        # as a whole segment, and keep every model its turns ran on.
-        ms = sorted({str(model_ok(x.get("primaryModelId"))) for turns in usage.values() for x in turns
-                     if ids & set(str(x.get("turnId") or "").split(":"))})
-        subs.append({"agent_type": model_ok(r.get("agent_type")),
-                     "model": ms[0] if len(ms) == 1 else (", ".join(ms) if ms else None)})
     sessions = sorted({str(model_ok(m)) for m in smodel.values()})
-    asserts["models"] = {"sessions": sessions, "subagents": subs}
+    turns = sorted({str(model_ok(x.get("primaryModelId"))) for ts in usage.values() for x in ts})
+    asserts["models"] = {"sessions": sessions, "turns": turns}
     problems = []
     if len(sessions) != 1:
         problems.append(f"no single session model ({len(sessions)} found)")
-    for x in subs:
-        if x["model"] is None:
-            problems.append(f"{x['agent_type']} has no turn in a parent usage.json")
-        elif len(sessions) == 1 and x["model"] != sessions[0]:
-            problems.append(f"{x['agent_type']} ran on {x['model']}, not the session's {sessions[0]}")
-    revs = [x for x in subs if x["agent_type"] == "planning:code-reviewer"]
-    asserts["models"]["review"] = (
-        "none ran" if not revs else
-        f"ran on {revs[0]['model']}, the session's model" if not problems and all(x["model"] == revs[0]["model"] for x in revs)
-        else "see error")
+    else:
+        problems += [f"a turn ran on {m}, not the session's {sessions[0]}" for m in turns if m != sessions[0]]
     if problems:
         error = (error + "; " if error else "") + label(redact("; ".join(problems)))
 if not plugins:

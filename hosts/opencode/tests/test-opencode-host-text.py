@@ -8,9 +8,8 @@ packages/opencode/skills:
   - none says the bar sits under the prompt or needs `cli.json`;
   - none says a `subagent` call returns only when its agent finishes, that OpenCode sends no
     notification, or that nothing wakes the session.
-And by file: dispatch.md holds the restart rule and names `background-result`;
-stack-routing.md routes a roster's `general-purpose` to `general`; task-execution.md says
-not to `sleep`; the trunk names the restart rule and stays at 48,000 bytes or less.
+And the trunk's "On OpenCode" section holds the restart and waiting rules, stack-routing.md
+routes an older plan's `general-purpose` to `general`, and the trunk stays at 48,000 bytes or less.
 
 A false sentence in words not listed here is not found.
 """
@@ -65,26 +64,17 @@ def main():
         check(f"no file denies that {name}", not hits, ", ".join(hits))
 
     ref = lambda name: read(os.path.join(RUN, "references", name))
-    restart = section(ref("dispatch.md"), "After a server restart")
-    check("dispatch.md: a restart does not end a child, so its result is waited for",
-          "does not end" in restart and "`<background-result>`" in restart, restart[:200])
-    check("dispatch.md: a child with no result in hand is asked by its id, not sent again",
-          "is asked, never replaced" in restart and "`sessionID`" in restart
-          and "before dispatching" in restart.lower(), restart[:200])
-    check("dispatch.md: ids lost to a compaction are read from the dispatch log",
-          "`.claude/dispatch-log.jsonl`" in restart and "only once every child asked has answered" in restart, restart[-900:])
-    check("dispatch.md: a shell command cut off is looked at before it is run again",
-          "run it again only if it did not finish" in restart, restart[-300:])
-    routing = " ".join(ref("stack-routing.md").split())
-    check("stack-routing.md: a roster's `general-purpose` is `general`, in the trailer too",
-          re.search(r"`general-purpose`[^.]*dispatch `general`", routing) is not None
-          and "`Executor: dispatched — general`" in routing)
-    waiting = section(ref("task-execution.md"), "Waiting on background work")
-    check("task-execution.md: a shell command OpenCode moved to the background is not polled",
-          "never `sleep`" in waiting and "`<background-result>`" in waiting, waiting[:200])
     trunk = read(os.path.join(RUN, "SKILL.md"))
-    check("the trunk sends a restarted session to that rule",
-          "§ After a server restart" in " ".join(trunk.split()))
+    host = section(trunk, "On OpenCode")
+    check("a restart does not end a child: its result is waited for, and it is asked by its id, not sent again",
+          "A server restart ends no agent" in host and "`sessionID`" in host and "never send the task again" in host, host[:300])
+    check("a shell command cut off is looked at before it is run again",
+          "look at what it left before running it again" in host, host[:300])
+    check("a shell command OpenCode moved to the background is not run again",
+          "Never run that command again" in host and "`<background-result>`" in host, host[:300])
+    routing = " ".join(ref("stack-routing.md").split())
+    check("stack-routing.md: an older plan's `general-purpose` is `general`",
+          re.search(r"`general-purpose`.{0,160}`general`", routing) is not None)
     size = len(trunk.encode())
     check(f"the trunk is at most {TRUNK_MAX} bytes", size <= TRUNK_MAX, f"{size}")
 

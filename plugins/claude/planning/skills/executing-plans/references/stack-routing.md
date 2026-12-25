@@ -17,18 +17,13 @@ dumps, build logs, and search noise. (Anthropic, "Create custom subagents" and
 
 **Caveats (don't oversell delegation):**
 
-- It is **not** a token saving. The subagent's intermediate tokens still burn against
-  the budget; you trade a higher total count for a cleaner main window. Parallel
-  subagents compound the burn.
+- It is **not** a token saving: the subagent's tokens still count.
 - Subagents start fresh: no conversation history, no previously-read files, no
   already-invoked skills. Brief them completely (`dispatch.md` § Brief each agent).
 - Subagents can't talk to each other — only the orchestrator integrates their results.
 
-`Dispatch: YES` tasks are the only tasks this table routes — the ones the executor may
-hand off (`dispatch.md` runs those it does). **A `Dispatch: NO` task runs inline** —
-no rule sends a sequential task here, because that would be an execution mode no reader
-of the plan can predict. A task that is safe to hand off is marked `Dispatch: YES` in the
-plan, where the roster and the gate's dispatch count can see it.
+`Dispatch: YES` tasks are the only tasks this table routes .
+A `Dispatch: NO` task runs inline.
 
 ---
 
@@ -58,11 +53,6 @@ When the table names a stack skill, put it in the dispatched agent's prompt
 (`## Stack skill — invoke <skill> first`) so the delegate authors to the stack's
 conventions instead of generic defaults.
 
-**A row earns its place by adding something the fallback doesn't.** One stack row covers
-every stack, because its rule is the same for all of them. A per-stack row reading
-`general-purpose` / `—` says exactly what the final *Nothing above fits* row already says.
-Don't add informational rows that carry no routing signal.
-
 The **design-handoff redesign** row carries the redesign path on its own: the
 `applying-design-handoff` skill orchestrates and dispatches
 `planning:design-handoff-reproducer` for precise per-slice reproduction. Platform idiom
@@ -79,40 +69,11 @@ treat a handoff pack there as loose visual inspiration, not a fidelity target.
 
 ---
 
-## Not every routed agent can commit — the orchestrator finishes the task
+## Not every routed agent can commit
 
-`executing-plans` Step 3.3 requires every dispatched task to run its `Test:`, flip its
-`Status:` to `[x]`, and land a commit ending in an executor trailer. **An installed stack
-agent may not be able to do that**, because its `tools:` grant withholds what it takes.
-Read the matched agent's `tools:` line before dispatch:
-
-| Routed agent | Can run a test? | Can commit? |
-|---|---|---|
-| `planning:design-handoff-reproducer` | yes | **yes** — unrestricted shell |
-| an installed stack agent | only if its grant runs the test's command | only if its grant includes a shell or a git write; a read-only git grant (status, diff, log, show, blame) cannot |
-
-Rows this table routes for *research or review* rather than for a task — `planning:architecture-researcher`, `planning:code-reviewer` — are deliberately out of scope for this table: they never carry a `Status:` or a commit obligation, so commit capability is not a property they need. Their absence is a scoping decision, not a gap.
-
-This is a capability boundary, not a bug in those agents: a domain expert with a read-only
-git grant is a deliberately safe tool. What it needs is a handoff between the agent and the orchestrator.
-
-**So when the routed agent cannot commit, a task you chose to dispatch stays dispatched** —
-split the work rather than redo it inline:
-
-1. **The agent does the work** and returns its report, including what it could not verify.
-   Brief it that way up front rather than letting it discover the gap: tell it to make the
-   edits and report, and that the caller will run the test and commit.
-2. **The orchestrator runs the task's `Test:` itself**, from the main session. This is the
-   same trust-but-verify re-run `dispatch.md` § Collect and integrate already requires for a GREEN return, so it costs
-   nothing new — it just becomes the only run rather than the second one.
-3. **The orchestrator writes the commit**, and **the trailer still names the agent**:
-   `Executor: dispatched — <plugin>:<agent>`, the matched agent's type. The trailer records **who did the
-   work**, not who typed `git commit` — that is what keeps the dispatch count true. Say in the commit body that the agent lacked commit capability and the
-   orchestrator completed it, so the split is on the record.
-
-**What you may not do** is call the task inline because the agent could not finish it, or
-mark the trailer `inline` when an agent wrote the diff. Both convert a capability boundary
-into a false record of who did the work.
+An installed stack agent's `tools:` line may hold no shell or no git write. Read it before
+dispatch. Such a task can still be dispatched: tell the agent to make the edits and report, then
+run the task's `Test:` and write the commit from this session.
 
 ## Resolving a capability whose plugin isn't enabled
 
@@ -151,13 +112,6 @@ Then, by `kind`:
   **cannot** be faithfully lazy-loaded. Do **not** Read-and-follow it. Stop and tell
   the user which plugin to enable and why (e.g. "this task needs the device-emulator
   plugin's MCP server — enable that plugin for this session").
-
-This disk-resolution path is a fallback layered **under** the field-decides rule
-above, not a replacement for it: the plan's `Dispatch:` field already decided
-*whether* the task is delegated; if the chosen capability's plugin happens to be
-disabled, resolve it from the index. When the plugin **is** enabled, use the normal
-registered `subagent_type` / skill invocation; the index path is only for the
-disabled case.
 
 ---
 

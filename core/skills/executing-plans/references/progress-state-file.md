@@ -23,7 +23,7 @@ returns the original receipt.
 
 | When | Operation | Payload |
 |------|-----------|---------|
-| Preflight starts, on the run's branch (after git bootstrap's branch or worktree) | `init` | `{"plan": "<plan path>", "source": "<the owner's request, quoted>", "scope": "plan"}` (optional `budget`, the plan's remediation budget) |
+| Preflight starts, on the run's branch (after git bootstrap's branch or worktree) | `init` | `{"plan": "<plan path>", "source": "<the owner's request, quoted>", "scope": "plan"}` |
 | A stage opens (Step 3.0, before its first task) | `transition` | `{"phase": "task", "stage": 2}` — no task, so `owner-decision.py match` reads the stage the run is in, not the last gate. A `task` transition naming a `stage` and no `task` empties `task` and `task_desc`, so the bar shows `S2/…` and no task from the stage before. A `gate` transition keeps them, so the status-lag marker still reads the last task at the gate |
 | A task starts | `transition` | `{"phase": "task", "stage": 2, "task": "2.3", "task_desc": "<title>"}` |
 | A stage gate runs | `transition` | `{"phase": "gate", "stage": 2}` |
@@ -113,7 +113,7 @@ executor reads it.
 | `⊘ GATE BLOCKED` | a stage-gate check in the plan is `[~]` — a check that could not be run. Rendered on the executing bar and on a discovered plan's bar alike, because a blocked plan is blocked for whoever looks next. Never affects done/total: the counts are about tasks. |
 | `⚠ status lag N` | the plan file's `Status:` markers trail the task this state file names by N sequential tasks. `Dispatch: YES` siblings are excluded — they are dispatched together and do not finish in document order. `[~]` counts as a marker that moved. |
 | `⚠ not in plan` | this file names a task the plan does not contain. A worse divergence than a lag: the plan was edited under a run whose markers had already stopped. |
-| `⊘ STAGE ORDER` | this file's `stage` depends (its `**Depends on:**` line) on a stage whose gate is not passed — an open `[ ]`, or a `[~]` that is not marked as a person's check (`stage-gate.md` § A gate line is a claim about this gate). The stage opened too early; `plan-progress.py --stage-order-check` exits 2 on the same condition, and for a sub-plan on a register check, of an entry it depends on, that has not passed. |
+| `⊘ STAGE ORDER` | this file's `stage` depends (its `**Depends on:**` line) on a stage whose gate is not passed — an open `[ ]`, or a `[~]` that is not marked as a person's check (`stage-gate.md` § A check that is not green). The stage opened too early; `plan-progress.py --stage-order-check` exits 2 on the same condition, and for a sub-plan on a register check, of an entry it depends on, that has not passed. |
 | `◌ close-out pending` | a plan that is not the current row has every task done and no **Completed:** or **Abandoned:** line, and no gate check blocked. Dim. The current row never carries it: its phase already says where the run is. |
 | `↻N/M` | a gate being re-run after a failure; see `remediation_round`. |
 | `⚠ recovered` | the run was rebuilt after its snapshot was lost: its `recovery` record names history (receipts, verifications, …) that no recovery brings back, so what the run did before the loss cannot be proven from the state. It stays for the life of the run, also after the owner resolves the recovery: resolving it does not bring the history back. `--json` says `recovered: true`. |
@@ -160,9 +160,7 @@ wrong progress, only a wrong current-task label. The file is private local deriv
 state: never commit it — during the git bootstrap, ensure
 `.claude/plan-progress.json` is gitignored (append it if the repo doesn't
 already ignore it), together with `.claude/plan-context.json`, the live-window
-sidecar the planning mod rewrites while a plan is in `preflight`, `task` or `gate` (`session-handoff.md`), `.claude/commit-check-shown.json`, the notes the
-commit check has shown in this run, and `.claude/dispatch-log.jsonl`, which `../../../hooks/dispatch-log.sh`
-appends to while a plan is in flight (`prove-claim.py` does not count untracked files in the top-level `.claude/`, so this is hygiene, not a proof prerequisite). For a master plan, the state file always points at the
+sidecar the planning mod rewrites while a plan is in `preflight`, `task` or `gate` (`session-handoff.md`). For a master plan, the state file always points at the
 **sub-plan** currently executing.
 
 **One-time user setup** (only if asked to wire it, and only where the band is not

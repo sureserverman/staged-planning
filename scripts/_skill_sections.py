@@ -1,45 +1,8 @@
 #!/usr/bin/env python3
 """Heading extraction for a skill trunk, with fenced code blocks excluded.
 
-Shared by check-extraction-classification.py and check-trunk-retention.py.
-
-A `^#{2,4} ` regex over a SKILL.md does not read markdown, it reads lines — so a
-heading inside a ```fence``` counts as a section of the trunk. That is not a
-pedantic distinction here. A trunk that shows an author what a plan's
-`## Decisions in force` section should look like by printing one inside a
-```markdown fence gains, under a fence-blind scan, that heading as one of its own.
-
-The shape recurs whenever a skill documents a document format, which these skills
-do constantly, and the failure it prevents is silent. **Its live coverage is the
-unit tests in `scripts/tests/test-check-extraction-classification.py`, not the
-trunks** — a trunk with no such fence does not exercise this code, so do not read
-a green tree as evidence that it is.
-
-Both guards then go wrong, and neither is recoverable by allowlisting:
-
-  * check-extraction-classification.py demands a classification row for it, so
-    the table has to file a decision about a code sample. Worse, the row is a
-    time bomb: the day someone edits the example, the row "names no such
-    heading" and the guard fails on a change that touched nothing real.
-  * check-trunk-retention.py reads its binding sections from that same table, so
-    it would sweep a section that does not exist and report the count as
-    coverage.
-
-The classification is the authority for what may leave a trunk, so it has to
-quantify over the trunk's real sections and nothing else.
-
-Why the two callers share this rather than each keeping a copy: they deliberately
-keep their own PAIRS lists, because those are policy and may legitimately differ.
-Parsing is not policy. Two guards disagreeing about what counts as a heading in
-the same file is a silent divergence, and the one that sees fewer headings is the
-one that stops guarding.
-
-**Fences are stripped for HEADINGS, never for rule text.** Stripping fences
-before the retention check's substring match, on the reasoning that a marker
-should be satisfied by prose rather than by a code sample, breaks a legitimate
-marker in the live table: `Step 3.3` pins `Executor: dispatched — <subagent_type>`,
-and the trailer shapes are a fenced block because the rule *is* the literal. A rule may be a code block; only a
-heading may not be.
+Used by trunk-sections.py. A heading inside a code fence is not a section of the skill: these
+skills print document formats all the time.
 
 Fence tracking is deliberately simple and matches CommonMark's common case: a
 line whose first non-space characters are ``` or ~~~ toggles fenced state. It
@@ -90,16 +53,10 @@ def headings(text):
 def section_bodies(text):
     """{heading: body} — each section's text, EXCLUDING its own heading line.
 
-    Excluding the heading is the point, not an accident. A retention marker is a
-    promise that the section still carries its RULE; a marker satisfiable by the
-    heading itself pins nothing, because `MISSING-HEADING` already guarantees the
-    heading. A row like `| Subcommands | Subcommands |` is exactly that shape.
-
     A body runs to the next heading of ANY depth, so a rule that lives in a
     subsection belongs to that subsection, not to its parent.
 
-    Duplicate heading text collapses here; `check-extraction-classification.py`
-    reports duplicates separately and set equality cannot survive them anyway.
+    Duplicate heading text collapses here.
     """
     out, current, buf = {}, None, []
     for is_h, head, line in _walk(text):

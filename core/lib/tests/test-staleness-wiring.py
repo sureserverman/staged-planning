@@ -31,11 +31,7 @@ WIRED = [
     ("decisions", "decisions-relevant.py"),
     ("executing-plans", "check-master-register.py"),
     ("executing-plans", "handoff-envelope.py"),
-    ("executing-plans", "plan-flip-audit.py"),
-    ("executing-plans", "stage-brief.py"),
     ("executing-plans", "owner-decision.py"),
-    ("executing-plans", "prove-claim.py"),
-    ("executing-plans", "review-ledger-check.py"),
     ("migrating-plans", "plan-migrate.py"),
     ("project-maturity", "maturity-get.py"),
 ]
@@ -44,9 +40,6 @@ NOT_WIRED = {
     ("executing-plans", "plan-state.py"):
         "stdin protocol CLI over a validated owning worktree; its stdout is a parsed JSON "
         "receipt and it reads no records home",
-    ("executing-plans", "evaluation-ledger.py"):
-        "immutable evidence CLI over an explicit local ledger; its stdout is parsed JSON "
-        "and it reads no records home",
     ("executing-plans", "plan-progress.py"):
         "status-line renderer: runs on every prompt render, where a warning is noise on "
         "every keystroke",
@@ -55,8 +48,8 @@ NOT_WIRED = {
     ("executing-plans", "context-usage.py"):
         "reads the session transcript; its stdout is parsed JSON at every gate",
     ("executing-plans", "run-card.py"):
-        "printed by a hook when a session starts or is compacted; plan-flip-audit.py and "
-        "prove-claim.py, which the same run calls, carry the warning",
+        "printed by a hook when a session starts or is compacted; the scripts the same run calls "
+        "carry the warning",
     ("planning-projects", "validate-gate-checks.py"): "validator over the plan paths it is given",
     ("planning-projects", "validate-dispatch.py"): "validator over the plan paths it is given",
     ("executing-plans", "validate-stack-routing.py"): "validator over in-repo tables",
@@ -111,7 +104,7 @@ def run_from_cache():
               f"{skill}/{name} warns (rc={r.returncode}, stderr={r.stderr[:160]!r})")
     env["STAGED_PLANNING_NO_STALE_WARNING"] = "1"
     r = subprocess.run([sys.executable, str(cache / "skills" / "executing-plans" / "scripts"
-                                            / "prove-claim.py"), "--no-such-flag-xyz"],
+                                            / "owner-decision.py"), "--no-such-flag-xyz"],
                        capture_output=True, text=True, env=env, cwd=str(tmp), timeout=60)
     check("from the plugin cache" not in r.stderr, "the opt-out silences it")
     shutil.rmtree(tmp, ignore_errors=True)

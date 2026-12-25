@@ -53,10 +53,9 @@ OpenCode's matching of a request to a skill description is unreliable, so name t
 Commands: `/backlog`, `/decisions` and `/project-maturity` take the operation as their
 first argument and hand off to the skill of the same name.
 
-Agents, dispatched through the subagent tool by name: `code-reviewer`,
-`architecture-researcher` and `claim-verifier` (all three deny edits), and
-`design-handoff-reproducer`. A role with no agent of its own, such as the gate's goal
-evaluator, runs on OpenCode's built-in `general` agent. The calling agent needs the `subagent`
+Agents, dispatched through the subagent tool by name: `code-reviewer` and
+`architecture-researcher` (both deny edits), and
+`design-handoff-reproducer`. A role with no agent of its own, such as the demo, runs on OpenCode's built-in `general` agent. The calling agent needs the `subagent`
 permission; when it is denied, a plan run stops and says so rather than running the work
 inline.
 
@@ -89,15 +88,6 @@ sub-plan's `finish`, what its master is still owed.
 ## Hooks
 
 These adapters run inside the plugin on OpenCode's permission, tool and session events:
-- **proof-guard** (`shell` calls). It denies a commit while a
-  `prove-claim.py` run has, or may have left, the code broken.
-- **commit-check** (`shell` calls). While a plan is in flight it looks at each new
-  commit after the command that made it. A task the plan marks `Proof: required` with no
-  valid proof, or a stage closed without its reports, is named to the agent, which fixes it
-  with a follow-up commit. Nothing is installed in your project.
-- **dispatch-log** (`subagent` calls). Logs each dispatch, with its agent and description, and
-  each subagent start and stop, so `review-ledger-check.py` can check a gate's claimed
-  reviews against the agents that actually ran. It never blocks a call.
 - **read-only shell** (`shell` calls of `code-reviewer` and `architecture-researcher`). It
   refuses any call that is not one of the reads their descriptions list.
 

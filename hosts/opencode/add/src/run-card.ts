@@ -18,7 +18,7 @@
  * It FAILS OPEN: no run, an empty card, a script that fails or runs over its time, or any
  * error of its own sends nothing, and nothing is thrown.
  *
- * Erasable TypeScript only, as in proof-guard.ts.
+ * Erasable TypeScript only, as index.ts.
  */
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";

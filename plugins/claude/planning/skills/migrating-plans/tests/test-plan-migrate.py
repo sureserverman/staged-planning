@@ -498,9 +498,6 @@ def _(tmp):
     rc, d, r = inspect(write(tmp, "plans/b/2026-12-01-base-plan.md", done1))
     check(d is not None and d.get("state") == "partial" and d.get("gaps") == [],
           f"done stage: partial, no gaps ({d and (d.get('state'), d.get('gaps'))} {r.stderr.strip()[:160]})")
-    dash = variant(CURRENT, "- **Test:** `make test-report`", "- **Test:** prints the report — `make test-report`")
-    rc, d, r = inspect(write(tmp, "plans/c/2026-12-01-base-plan.md", dash))
-    check(d is not None and d.get("gaps") == ["V-TEST-COMMAND-AFTER-DASH"], f"[V-TEST-COMMAND-AFTER-DASH]: {d and d.get('gaps')}")
     yes = variant(CURRENT, "### Task 2.1: Print the report\n- **Status:** [ ]\n- **Depends on:** Task 1.1\n- **Blocks:** none\n- **Dispatch:** NO",
                   "### Task 2.1: Print the report\n- **Status:** [ ]\n- **Depends on:** Task 1.1\n- **Blocks:** none\n- **Dispatch:** YES")
     rc, d, r = inspect(write(tmp, "plans/d/2026-12-01-base-plan.md", yes))
@@ -1011,7 +1008,6 @@ CURRENT_BROKEN = {
     "G-RULES": lambda t: variant(t, "- **OD-4** — an Outcome the session cannot show is listed in the close-out report — owner, 2026-12-20: \"list it\" — applies to: Rule unshown-outcome\n", ""),
     "G-GATE-HEADING": lambda t: variant(t, "### Stage 2 Gate\n", "**Stage gate:**\n"),
     "G-GOAL": lambda t: variant(t, "- [ ] **(goal)** `for f", "- [ ] `for f"),
-    "V-TEST-COMMAND-AFTER-DASH": lambda t: variant(t, "- **Test:** `make test-summary`", "- **Test:** the summary prints — `make test-summary`"),
 }
 
 

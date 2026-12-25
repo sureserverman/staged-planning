@@ -40,9 +40,7 @@ function buildHost() {
 export const SHIPPED = BUILT ? PKG : buildHost();
 export const HOOKS = join(SHIPPED, "hooks");
 
-for (const need of [join(HOOKS, "proof-guard.sh"), join(HOOKS, "commit-check.sh"), join(HOOKS, "commit_check.py"),
-                    join(HOOKS, "dispatch-log.sh"), join(HOOKS, "plan_continue_classify.py"),
-                    join(SHIPPED, "skills/executing-plans/scripts/prove-claim.py")]) {
+for (const need of [join(HOOKS, "plan_continue_classify.py")]) {
   if (!existsSync(need)) throw new Error(`fixture: ${need} is missing; the suite cannot run`);
 }
 
@@ -70,7 +68,6 @@ export function makePackage({ hooks, files = {} } = {}) {
     for (const d of readdirSync(HOOKS, { withFileTypes: true })) {
       if (d.isFile()) copyFileSync(join(HOOKS, d.name), join(root, "hooks", d.name));
     }
-    // commit_check.py loads the audit and prove-claim from the skill beside hooks/.
     cpSync(join(SHIPPED, "skills/executing-plans/scripts"), join(root, "skills/executing-plans/scripts"), { recursive: true });
     for (const d of ["lib"]) if (existsSync(join(SHIPPED, d))) cpSync(join(SHIPPED, d), join(root, d), { recursive: true });
   } else if (hooks !== null) {
@@ -178,11 +175,10 @@ export async function fire(rec, key, event) {
   return "ok";
 }
 
-/** A git repo; `plan` puts a plan in flight, `broken` leaves an interrupted prove-claim run's journal. */
-export function newRepo({ plan = false, broken = false } = {}) {
+/** A git repo; `plan` puts a plan in flight. */
+export function newRepo({ plan = false } = {}) {
   const dir = scratch("repo");
   execFileSync("git", ["init", "-q", "--template=", dir], { stdio: "ignore" });
-  if (broken) writeFileSync(join(dir, ".git", "prove-claim-journal.json"), "{}");
   if (plan) {
     mkdirSync(join(dir, ".claude"), { recursive: true });
     writeFileSync(join(dir, "plan.md"), "# Plan\n");
@@ -211,14 +207,6 @@ export const shellCall = (command = "echo hi", id = "call_sh") => ({
   tool: "shell", sessionID: "ses_parent", agent: "build", messageID: "msg_1", id, codemode: false,
   input: { command, description: "run it" },
 });
-export const childCreated = (sessionID = "ses_child", extra = {}) => ({
-  id: "evt_1", created: 1, type: "session.created",
-  data: { sessionID, projectID: "prj", parentID: "ses_parent", slug: "child", agent: "code-reviewer",
-          version: "2.5.1", ...extra },
-});
-export const childEnded = (sessionID = "ses_child", how = "succeeded") => ({
-  id: "evt_2", created: 2, type: `session.execution.${how}`, data: { sessionID },
-});
 
 /** Waits until `fn()` is truthy, polling; throws after `ms`. */
 export async function until(fn, ms = 5000) {
@@ -227,11 +215,4 @@ export async function until(fn, ms = 5000) {
     if (Date.now() - t0 > ms) throw new Error("timed out waiting");
     await new Promise((r) => setTimeout(r, 25));
   }
-}
-
-/** The log's lines, parsed; [] when there is no log. */
-export function logLines(repo) {
-  const f = join(repo, ".claude", "dispatch-log.jsonl");
-  if (!existsSync(f)) return [];
-  return readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 }

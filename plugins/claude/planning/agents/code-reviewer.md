@@ -64,7 +64,7 @@ injection/authz/crypto/deserialization floor with its OWASP and CWE ids (Protoco
 <!-- read-only-contract -->
 ## Read-only means no writes in the target tree
 
-Six dispatch sites in `executing-plans` call this agent "(read-only)". Without a
+Three dispatch sites in `executing-plans` call this agent "(read-only)". Without a
 definition that word means whatever each reader assumes. It means this, and the boundary is the **tree under review**, not the kind of
 file:
 

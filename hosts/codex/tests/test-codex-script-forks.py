@@ -8,8 +8,7 @@
   plan-progress.py  core's file, renderer included (3.0.0 removed the fork): a payload
                     naming a folder with no plan prints nothing; the budget check
                     refuses a hand-written legacy round
-  hooks.json        wires exactly Stop, PreToolUse and PostToolUse (Bash), SubagentStart, SubagentStop
-                    and SessionStart to files the build ships
+  hooks.json        wires exactly Stop and SessionStart to files the build ships
 """
 import atexit
 import importlib.util
@@ -307,9 +306,7 @@ try:
 
     with open(os.path.join(out, "hooks", "hooks.json")) as fh:
         hooks = json.load(fh)["hooks"]
-    check(set(hooks) == {"Stop", "PreToolUse", "PostToolUse", "SubagentStart", "SubagentStop", "SessionStart"}
-          and all(hooks[e][0].get("matcher") == "Bash" for e in ("PreToolUse", "PostToolUse")),
-          f"hooks.json wires the six events, PreToolUse and PostToolUse on Bash ({sorted(hooks)})")
+    check(set(hooks) == {"Stop", "SessionStart"}, f"hooks.json wires the two events ({sorted(hooks)})")
     named = [re.search(r"\$\{PLUGIN_ROOT\}/(\S+?)\"", h["command"]).group(1)
              for ev in hooks.values() for m in ev for h in m["hooks"]]
     check(all(os.path.isfile(os.path.join(out, n)) for n in named),

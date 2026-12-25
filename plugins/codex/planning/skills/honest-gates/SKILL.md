@@ -66,9 +66,9 @@ fix that happens to make the check pass.
   or how wide it sweeps, and then reporting the result as though the authored check
   passed. A legitimate amendment exists — the rules a plan was authored under do move
   — but it is annotated with the rule that authorized it and the value it replaced
-  (`../executing-plans/SKILL.md` § *Amending authored ceremony*); why disclosure is the
-  whole difference: `references/reasons.md`. **Amending a check to make a failing gate
-  pass is never an amendment** — that is the gate-failure procedure wearing its clothes.
+  (`../executing-plans/references/preflight-checks.md` § Changing a gate check); why disclosure is the
+  whole difference: `references/reasons.md`. **Never amend a check that fails because
+  the project is wrong.**
 - **Verifying against a dirty working tree.** A gate whose commands ran over
   uncommitted edits proves nothing about what the branch records: the next reader,
   the next stage, and CI all see the committed state, not yours. Commit first, then
@@ -147,54 +147,25 @@ Two rules with teeth:
 **This one cannot be a script.** No validator can decide whether an English
 sentence asserts behavior, so there is no `check-behavioral-claims.py` and this
 section is deliberately a write-time discipline plus a thing reviewers look for
-(`executing-plans`, both review tiers). Saying so is itself the rule: claiming a
+(`executing-plans`, the code review). Saying so is itself the rule: claiming a
 guard exists here would be the very falsehood the section forbids.
 
-## A test does not exist until its mutant dies
+## A test has to be able to fail
 
-The rules above govern claims about runs and about code. This one governs the
-**check itself**, because a green suite is the claim everything else is built on,
-and a test derived from the fix it is meant to guard cannot fail on it.
-
-**First, before any of it: can this mechanism decide this property?** Name what the
+**Can this mechanism decide this property?** Name what the
 check actually decides. If that is a fact about the *meaning* of prose — does this
-sentence instruct, assert, disclose, promise — **no pattern can decide it**; this file's
-§ *A behavioral claim is a gate too* says so already; hardening buys one evasion class per
-round (`references/reasons.md`).
+sentence instruct, assert, disclose, promise — **no pattern can decide it**, and hardening the
+pattern buys one evasion per round. Leave it to review, or make the property structural: a
+required literal, a machine-readable marker.
 
-Two ways out, and they are the only two. **Make the property structural** — a delimited
-block, a required literal, a machine-readable marker — so the question becomes decidable
-and text outside the structure cannot satisfy it. Or **leave it to review and say so in
-the checker**, which is what `check-behavioral-claims.py` not existing means.
+**See it fail once.** Test-first does that: the test goes red before the code exists. A test
+nobody has seen fail is not evidence.
 
-Three rules, in the order they have to happen. They cost a command each and no
-agent dispatch, so they are **untiered — they run at every review scope including
-`none`**.
+**Build fixtures from the requirement, never from observed behavior.** A fixture shaped by what the
+code does now cannot falsify it.
 
-1. **Write the set down before the fix.** Before patching, enumerate the
-   population the defect belongs to — as a *command*, in the commit: `grep -rl`,
-   a list of siblings, every caller of the changed symbol. Fix every member, then
-   derive one test from the set — a fix scoped from the one counterexample regenerates
-   on the next sibling.
-
-2. **Revert the fix; the suite must go red.** It binds a verdict-producing checker and a
-   task the plan marks `Proof: required`. If it stays green you do not have a
-   weak test, you have **no test** — and you cannot know which, because both look
-   identical from a passing run. Record it with `prove-claim.py claim` (executing-plans
-   rule 4a). No red, no record. A check that cannot fail is not
-   evidence. One red proves one guard, so **each guard is
-   independently reachable from a named test** — two guards that each keep the other's
-   fixture clean stay green with either deleted, and that is no test for either. (`references/reasons.md`)
-
-   **Cost bound: one mutant per marked task, on the host, at its own `Test:`.** A device,
-   VM or instrumented run is never the mutant's proof — on an expensive-suite project prove
-   it against the host-side test guarding the same line, or record the device-only claim
-   with `prove-claim.py deviation --claim` — disclosed, never counted as proof. An unmarked test gets none.
-
-3. **Build fixtures from the requirement, never from observed behavior.** The
-   moment a fixture is shaped by what the code currently does, it can no longer
-   falsify what the code currently does (a suite green over its own defect:
-   `references/reasons.md`).
+**One check deep.** Never write a check of a check. When your own test or script turns out wrong,
+correct it once; still wrong, drop it and say so (`../executing-plans/SKILL.md` § Fixing).
 
 **Assert the discriminating cause, not the outcome.** `refused` is satisfied by
 an argparse error, an ImportError, and the guard under test; `refused with the
@@ -217,11 +188,6 @@ be backfilled, checked off, or declared done.
 
 Worked example: a close-out marker change that re-opens closed plans
 (`references/reasons.md`).
-
-**Tier: untiered.** One enumeration command, never a dispatch, so it runs at every review
-scope including `none`.
-
-**Adds, net** — one sweep per contract change (`references/reasons.md`).
 
 ## Reporting
 

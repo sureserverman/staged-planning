@@ -16,7 +16,7 @@ stage already open, never to a new one.
 | `G-OUTCOMES` | before 1.0 | A stage delivering to a person or another program says who meets it and what they get, under `**Outcomes:**` | Write Outcomes for the open stages a user meets, from the Goal and Research Summary |
 | `G-OWNER-MISSING` | 1.1.0 | The plan has `## Owner decisions`, or its `none` line | Ask the owner the catalog's questions (planning-projects' owner-decisions.md) and record the answers |
 | `G-OWNER-FORM` | 1.1.1 | One strict line per entry; `owner-decision.py check` exits 0 | Rewrite each entry in the strict form, keeping the owner's quoted words and date; an entry that cannot keep them is asked again |
-| `G-RULES` | 2.4.0, 5.6.0 | Five `Rule <kind>` entries: outside-defect, spent-rounds, wrong-check, unshown-outcome, and since 5.6.0 person-check | Ask the missing ones in the same owner round |
+| `G-RULES` | 2.4.0, 5.6.0 | Three `Rule <kind>` entries: wrong-check, unshown-outcome and person-check. Older `outside-defect` and `spent-rounds` entries stay in the file and no longer count | Ask the missing ones in the same owner round |
 | `G-GATE-HEADING` | 1.2.0 | Each stage's gate is a `### Stage N Gate` heading over its `- [ ]` checks | Move the open stage's gate under the heading; drop "Stage gate" pseudo-tasks that only restate it |
 | `G-GOAL` | 2.3.0 | One `(goal)` check, in the final gate, sweeping the plan's goal; in a master, one per register `**Gate:**` | Write it for the final gate (or each open register entry) |
 | `G-ROUTING` | 2.0.0 | Dispatch routes through `../../executing-plans/references/stack-routing.md` | Replace the retired `dispatching-parallel-agents` path |
@@ -27,8 +27,7 @@ stage already open, never to a new one.
 
 From 3.1.0 to 5.2.0 the plan format did not change.
 
-**`V-<CLASS>`** is a failure that `validate-gate-checks.py` (plus its
-`TEST-COMMAND-AFTER-DASH` note) or `validate-dispatch.py --cutover 0000-01-01` reports over
+**`V-<CLASS>`** is a failure that `validate-gate-checks.py` or `validate-dispatch.py --cutover 0000-01-01` reports over
 the open part, for example `V-INSTANCE-SHAPED` or `V-YES-SAME-STAGE-DEP`. The cutover is set
 to the start of time so an old plan is held to today's dispatch rules. The fix is the one
 the validator's message names. A gate selector counts as unmatched only when the whole plan

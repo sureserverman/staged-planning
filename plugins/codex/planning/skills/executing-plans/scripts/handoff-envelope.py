@@ -220,7 +220,7 @@ BLOCK_START = re.compile(r"^\*\*RESUME HERE \(")
 FENCE = re.compile(r"^\s{0,3}(```|~~~)")
 MD_HEADING = re.compile(r"^\s{0,3}#{1,6}(\s|$)")
 
-# Explicit path, as in prove-claim.py, so a stale plugin-cache copy says so before it
+# Explicit path, so a stale plugin-cache copy says so before it
 # writes an envelope another program parses under yesterday's protocol.
 _STALE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.realpath(__file__))))), "lib", "staleness.py")

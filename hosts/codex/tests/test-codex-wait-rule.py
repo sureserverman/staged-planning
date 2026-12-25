@@ -68,11 +68,11 @@ try:
         bad = spawn_problems(out)
         check(not bad, "every file that names a spawn names a clean one, and no text contradicts Codex's agent tools"
               + "".join(f"\n       {rel}: {what}" for rel, what in bad))
-        gate = os.path.join(out, "skills", "executing-plans", "references", "stage-gate.md")
+        gate = os.path.join(out, "skills", "executing-plans", "SKILL.md")
         text = open(gate, encoding="utf-8").read()
         with open(gate, "w", encoding="utf-8") as fh:
             fh.write(text.replace(CLEAN, "") + "\nRun at most\n6 of them.\n")
-        named = [what for rel, what in spawn_problems(out) if rel.endswith("stage-gate.md")]
+        named = [what for rel, what in spawn_problems(out) if rel.endswith("executing-plans/SKILL.md")]
         check(len(named) == 2, f"the sweep names a file that lost the rule or states a stale number ({named})")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

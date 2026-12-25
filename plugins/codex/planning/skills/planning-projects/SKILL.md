@@ -219,8 +219,7 @@ writing any task:
 - **Emit the conformance gate:** the plan's final stage gate includes the check
   `- [ ] **(judgment)** Built structure conforms to the architecture doc (ARCH-NN tree
   matches, ARCH-NN boundaries respected — list the IDs actually in scope)`. The marker is
-  required, not optional — it marks a reading the **executor** performs; it does not by
-  itself fund an evaluator (`../executing-plans/references/review-scope.md`).
+  required, not optional — it marks a reading the **executor** performs.
 - **Decomposed projects (Phase 2.5):** each *sub-plan* that creates structure carries its own
   ARCH-ID citations and its own conformance check in its own final stage gate
   (`references/research-scans.md`).
@@ -248,7 +247,7 @@ Decisions use the **same citation mechanism as `ARCH-NN`** — deliberately, so
   `- [ ] **(judgment)** No change contradicts a decision in force (DEC-NNN — list
   the IDs actually in scope); any Supersedes citation has been recorded via decisions
   supersede`. The marker is **required**, not optional — and, like the architecture
-  conformance line, it does not by itself fund an evaluator.
+  conformance line, read by the executor.
 - **A citation restates the constraint** in the entry's own words. A decision
   sourced from an audit never brings the report body into the plan.
 
@@ -285,16 +284,13 @@ Verify each of these and report the result:
 - [ ] **Access**: Required permissions exist (repo write, service accounts, deploy targets)
 - [ ] **Environment**: The dev environment can build the project and run the test suite
 - [ ] **Baseline**: Existing tests pass before any changes begin (don't build on a broken foundation)
-- [ ] **Review scope**: the tier this plan's cumulative diff warrants — `none` / `light` / `standard` / `high` — stated with its reason, and declared once from the plan's **cumulative** diff rather than per task. Undeclared means `standard`; touching a risk-listed area sets `high` regardless of size. **A `high` declaration names the risk-listed tasks it binds** (`review-scope: high — tasks 1.1, 1.3 (schema migration)`), because Tier-1 attaches to the **risk-listed task**, not the plan — an unnamed `high` conservatively binds every task (`../executing-plans/references/review-scope.md`)
-- [ ] **Dispatch roster**: Every `Dispatch: YES` task in the plan is listed with the subagent type it routes to (`../executing-plans/references/stack-routing.md`), or `0 tasks` when there are none. It must cover **every stage, not the first** — a partial roster is the instance-shaped check this skill rejects everywhere else
+- [ ] **Review scope**: `none` / `light` / `standard`, with its reason, from the plan's **cumulative** diff. Undeclared means `standard` (`../executing-plans/references/review-scope.md`)
 - [ ] **Test-scope commands**: for a project whose full test suite is expensive (`references/test-scope-tiers.md`), the plan's stage-scope and plan-scope commands are declared here in Preflight, so executors run known-good invocations instead of improvising scope mid-execution
 
 If any preflight check fails, stop. Fix it or flag it to the user before proceeding.
 
 Do not plan what execution's Preflight already does: it bootstraps a missing git repo itself
 (`../executing-plans/SKILL.md` § Git bootstrap), so no task runs `git init`.
-
-The dispatch checks are the *executor's* rules; the author's job is to carry them into the plan's Preflight so a run cannot skip them by never being asked. The reasoning lives at `../executing-plans/SKILL.md` § Dispatch roster and is deliberately not repeated here.
 
 ---
 
@@ -381,7 +377,7 @@ Each task carries `Status`, `Depends on`, `Blocks`, `Dispatch`, `Test:` and
   a path, directory or API used downstream is written into the creating task, so execution
   cannot pick another (`references/task-fields.md` § Names other tasks rely on).
 
-Exact semantics for every field — `Review: skip`, `Proof: required`, risk flags and rollback
+Exact semantics for every field — `Review: skip`, risk flags and rollback
 notes: `references/task-fields.md`. (Stage sizing is § Stage sizing, in this trunk.)
 ### Stage sizing
 
@@ -540,7 +536,7 @@ A worked example of one fact verified four times: `references/gate-authoring.md`
 
 **A gate check over a set is an executable sweep, not a spot check**. A check that
 names one artifact where the goal is a property of many cannot fail on the siblings that make
-the defect class — they survive the gate, and each survivor costs another remediation round.
+the defect class — they survive the gate.
 So a check whose goal quantifies over a set is written as the command that sweeps it:
 `! grep -rl '<the stale claim>' <scope>` rather than "file X no longer says Y". A sweep for
 a forbidden call matches the bare name, so an import cannot hide the call
@@ -548,9 +544,7 @@ a forbidden call matches the bare name, so an import cannot hide the call
 
 A check that genuinely needs a reader carries the **(judgment)** marker and routes to the
 gate's evaluator — the sanctioned escape hatch, not a loophole. **Most gates carry none:**
-each buys an evaluator dispatch at every tier above `none`, and a fresh evaluator never
-returns empty-handed (one owner's three sub-plans, 2026-09-10/11: 13 of 13 gate evaluators
-returning fixes). Write one only where a reader decides what no command can.
+each buys an agent. Write one only where a reader decides what no command can.
 
 Verify before presenting: `python3 scripts/validate-gate-checks.py <plan>` (in this skill's
 directory). **A newly authored plan may not be presented while it reports INSTANCE-SHAPED.**
@@ -560,16 +554,8 @@ Worked examples, the predicate-vs-instance test, and the validator's classificat
 
 ### When a stage gate fails
 
-A gate failure is rarely a *single instance*: treat it as a defect class sampled once, name
-the set the finding quantifies over, and make the repair test the **sweep over that set** —
-otherwise the siblings survive and each costs another round. That rule is not gate-only in
-`executing-plans` — it fires wherever a defect surfaces, and a gate is simply its sharpest
-caller.
-
-`executing-plans` owns the operative procedure (severity, budget, exit criterion,
-escalation). Do not restate those rules here. What matters at *authoring* time is that gate
-checks are shaped so a class can fail them (this trunk's § Write a set-valued check as the
-sweep that proves it).
+`executing-plans` owns the procedure (`../executing-plans/references/gate-failure-procedure.md`):
+one fix round, then the work is cut back or the owner is asked.
 
 ---
 

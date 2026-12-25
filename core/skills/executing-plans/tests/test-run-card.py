@@ -7,7 +7,7 @@ Each case is a scratch git repo whose run is started and moved by plan-state.py 
   the card     first line, plan, stage, task, tasks done, branch, owner decisions
   its calls    every call line parses through the script it names (the parse-only wrapper of
                test-usage-examples.py), and each plan-state.py call is run and accepted
-  each phase   a gate lists begin-round and the audit, a stop says why it stopped
+  each phase   a gate lists begin-round, a stop says why it stopped
   the gate     a later stage's gate is named afresh, an open round gets the calls that close
                it, a spent budget offers no round
   after finish the closeout card names the master's entry and gate, then its close-out or the
@@ -192,13 +192,9 @@ def main():
         check(f"1 in {a.plan}" in card and "2 in " in card and "m-master-plan.md" in card,
               "the plan's owner decisions and its master's are counted, each with its file")
         calls = call_lines(card)
-        for name in ("plan-state.py transition", "prove-claim.py claim", "stage-brief.py premise",
-                     "context-usage.py"):
+        for name in ("plan-state.py transition", "context-usage.py"):
             check(any(name in ln for ln in calls), f"the card lists {name}")
         check("begin-round" not in card, "no begin-round while a task runs")
-        check(any("--task <N.M>" in ln for ln in calls if "prove-claim" in ln)
-              and any("--stage 2" in ln for ln in calls if "stage-brief" in ln),
-              "the calls carry the run's own stage, and a claim leaves its task to be named")
         check(snapshot(a.root) == before, "the repo's files and git status are unchanged")
         sub = a.root / "deep" / "er"
         sub.mkdir(parents=True)
@@ -219,12 +215,11 @@ def main():
             lines = call_lines(text)
             bad = [(ln, why) for ln in lines if (why := refused(ln))]
             check(lines and not bad, f"{label}: all {len(lines)} call lines parse ({bad[:1]})")
-        for want in ("begin-round", "plan-flip-audit.py", "§ Step 3.5", "8/12"):
+        for want in ("begin-round", "§ Step 3.5", "8/12"):
             check(want in gate, f"a gate's card names {want}")
         check("finish" in close and "§ Phase Close-out" in close, "close-out's card names finish")
 
-        check("stage-brief.py demo" not in gate and "next stage opens" in gate,
-              "a gate before the last opens the next stage and asks for no demo")
+        check("next stage opens" in gate, "a gate before the last opens the next stage")
         check("Stage 0" not in opening and "context-usage" not in opening
               and "ONLY after every Preflight check" in opening
               and opening.index("## Phase 2".lstrip("# ")) < opening.index("transition"),
@@ -237,9 +232,6 @@ def main():
         status, line, out = d.print_call("Stage 1 opens", id="x1")
         check(status == "ok" and (d.state()["stage"], d.state()["task"]) == (1, ""),
               f"the opening call names a stage and no task ({out[-200:]})")
-        labels = [ln for ln in d.card().stdout.splitlines() if ln.endswith(":")]
-        check(any("before its first task" in ln for ln in labels[:2]),
-              f"a stage just opened: its premise comes before a task ({labels})")
         status, line, out = c.print_call("finish", id="x1")
         check("fill in evidence" in out, f"the finish call unfilled ends nothing ({out[-200:]})")
         c.plan.write_text(c.plan.read_text() + "\n**Completed:** 2026-12-01 — done\n")
@@ -276,8 +268,7 @@ def main():
         check(b.state()["gate"]["id"] == "stage-2" and "Name this stage's gate" in text
               and '{"gate_id": "stage-3"}' in text and "stage-2" not in text,
               "at the next stage's gate, the last stage's gate is not offered")
-        check("stage-brief.py demo" in text and "next stage opens" not in text,
-              "the last gate asks for the demo brief")
+        check("next stage opens" not in text, "the last gate opens no stage")
         step("Name this stage's gate", 51, commit=head, check="c")
         step("fix round starts", 52)
         check(b.state()["gate_accounts"]["stage-2"]["completed"] == 2
@@ -306,11 +297,10 @@ def main():
         check("next stage opens" in h.card().stdout, "a stage heading is read as the plan parser reads it")
         h.plan.write_text(plan_text() + "\n```\n## Stage 9: an example\n```\n")
         h.op("transition", {"phase": "gate", "stage": 3})
-        check("stage-brief.py demo" in h.card().stdout, "a heading inside a code fence is no stage")
+        check("next stage opens" not in h.card().stdout, "a heading inside a code fence is no stage")
         h.plan.unlink()
         text = h.card().stdout
-        check(text and "stage-brief.py" not in text and "next stage" not in text,
-              "a plan that cannot be read: neither the demo nor a next stage")
+        check(text and "next stage" not in text, "a plan that cannot be read: no next stage")
 
         print("what the closeout card names after `finish`")
         entry = "### Sub-plan %d: s\n- **Status:** [ ]\n- **Plan:** ./%s\n- **Depends on:** %s\n**Gate:**\n- [ ] `true`\n\n"
@@ -423,8 +413,8 @@ def main():
         deep = Repo(tmp, name[:max(1, long - 3 - len(tmp))].rstrip("/") + "/r")
         deep.op("transition", {"phase": "gate", "stage": 3})
         text = deep.card(room=()).stdout
-        check(len(text) <= 2401 and "transition" in text and "begin-round" in text
-              and "plan-flip-audit" in text, f"at a long path the gate's first three calls stay ({len(text)})")
+        check(len(text) <= 2401 and "transition" in text and "begin-round" in text,
+              f"at a long path the gate's first two calls stay ({len(text)})")
 
         print("silence")
         idle = Path(tmp) / "idle"

@@ -35,7 +35,7 @@ import tempfile
 import tomllib
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-ROLES = ["architecture-researcher", "claim-verifier", "code-reviewer",
+ROLES = ["architecture-researcher", "code-reviewer",
          "design-handoff-reproducer", "goal-evaluator"]
 FAILS = []
 
@@ -65,12 +65,12 @@ try:
 
     home = os.path.join(tmp, "h1")
     rc, o = run(home)
-    check(rc == 0 and o.count(": missing;") == 5 and not os.path.exists(home),
-          f"a fresh home reports five roles missing and writes nothing ({rc})")
-    check(o.count("would be written on model=") == 5 and o.count("model list could not be read") == 5 and "start Codex once" in o,
+    check(rc == 0 and o.count(": missing;") == 4 and not os.path.exists(home),
+          f"a fresh home reports four roles missing and writes nothing ({rc})")
+    check(o.count("would be written on model=") == 4 and o.count("model list could not be read") == 4 and "start Codex once" in o,
           f"the report names a model not yet written as such, and says that no list was read ({o[:300]})")
     rc, o = run(home, "--install")
-    check(o.count("model list could not be read") == 5 and "would be" not in o, f"so does the install ({o[:300]})")
+    check(o.count("model list could not be read") == 4 and "would be" not in o, f"so does the install ({o[:300]})")
     agents = os.path.join(home, "agents")
     same = all(re.sub("^# This plugin's install-agents.py set this model .*\n", "", open(os.path.join(agents, f"planning-{r}.toml")).read(), count=1, flags=re.M)
                == open(os.path.join(out, "agents", f"planning-{r}.toml")).read()
@@ -80,23 +80,23 @@ try:
 
     with open(os.path.join(agents, "planning-code-reviewer.toml"), "a") as fh:
         fh.write("# my edit\n")
-    os.remove(os.path.join(agents, "planning-claim-verifier.toml"))
+    os.remove(os.path.join(agents, "planning-design-handoff-reproducer.toml"))
     rc, o = run(home, "--install")
     st = statuses(home)
     check(rc == 3 and st["planning:code-reviewer"] == "differs"
-          and st["planning:claim-verifier"] == "present"
+          and st["planning:design-handoff-reproducer"] == "present"
           and open(os.path.join(agents, "planning-code-reviewer.toml")).read().endswith("# my edit\n"),
           f"an edited role is kept and reported, a missing one still installed ({rc})")
 
     home2 = os.path.join(tmp, "h2")
     os.makedirs(os.path.join(home2, "agents", "planning-goal-evaluator.toml"))
-    os.mkfifo(os.path.join(home2, "agents", "planning-claim-verifier.toml"))
+    os.mkfifo(os.path.join(home2, "agents", "planning-design-handoff-reproducer.toml"))
     os.symlink(os.path.join(agents, "planning-architecture-researcher.toml"),
                os.path.join(home2, "agents", "planning-architecture-researcher.toml"))
     rc, o = run(home2, "--install")
     st = statuses(home2)
     check(rc == 3 and "Traceback" not in o and st["planning:goal-evaluator"] == "refused"
-          and st["planning:claim-verifier"] == st["planning:architecture-researcher"] == "refused" and st["planning:code-reviewer"] == "present",
+          and st["planning:design-handoff-reproducer"] == st["planning:architecture-researcher"] == "refused" and st["planning:code-reviewer"] == "present",
           f"a directory, a FIFO and a link are refused, with no traceback or hang ({rc})")
 
     home3 = os.path.join(tmp, "h3")
@@ -110,7 +110,7 @@ try:
     os.makedirs(real)
     os.symlink(real, os.path.join(tmp, "linked-home"))
     rc, o = run(os.path.join(tmp, "linked-home"), "--install")
-    check(rc == 0 and len(os.listdir(os.path.join(real, "agents"))) == 5,
+    check(rc == 0 and len(os.listdir(os.path.join(real, "agents"))) == 4,
           f"a Codex home that is itself a symlink installs ({rc})")
 
     def model(slug, visibility="list", upgrade=None):
@@ -156,13 +156,13 @@ try:
         rc, o = run(h, "--install")
         check(rc == 0 and "Traceback" not in o and installed(h) == {want}, f"{name}: every role runs on {want} ({rc})")
         rc, o = run(h)
-        check(rc == 0 and o.count(": present;") == 5 and o.count(f"model={want};") == 5
+        check(rc == 0 and o.count(": present;") == 4 and o.count(f"model={want};") == 4
               and ("could not be read" in o) == (name in ("badjson", "badshape", "emptylist")),
-              f"{name}: a re-run reports five roles present on {want} ({rc})")
+              f"{name}: a re-run reports four roles present on {want} ({rc})")
 
     h = home_with("notier", [model("gpt-9-sol"), model("gpt-5.3-terra", "hide", RETIRING)])
     rc, o = run(h, "--install")
-    check(rc == 0 and installed(h) == {None} and o.count("no terra model in the list: runs on the session's model") == 5,
+    check(rc == 0 and installed(h) == {None} and o.count("no terra model in the list: runs on the session's model") == 4,
           f"notier: every role is written without a model, and the report says so ({rc}) {o[:300]}")
     check(set(statuses(h).values()) == {"present"}, "notier: a re-run reports every role present")
 
@@ -206,7 +206,6 @@ try:
     comment = CURRENT.replace("model_reasoning_effort", ours + "model_reasoning_effort", 1)
     for name, text, models, want, newest in (
         ("earlier", on(EARLIER, PINNED), SAMPLE, "outdated", "gpt-6.1-terra"),
-        ("lastpin", on(CURRENT, PINNED), SAMPLE, "stale-model", "gpt-6.1-terra"),
         ("unsigned", on(CURRENT, "gpt-6.1-terra"), SAMPLE, "outdated", "gpt-6.1-terra"),
         ("earliersigned", signed(EARLIER, "gpt-6.1-terra"), base, "outdated", "gpt-6.1-terra"),
         ("oldertier", signed(CURRENT, "gpt-6.1-terra"), newer, "outdated", "gpt-7.2-terra"),
@@ -220,7 +219,7 @@ try:
         before, (rrc, report), rc, after, mode, names = planted(name, text, models)
         check(before == want and rrc == 0, f"{name}: reads {want}, and a report exits 0 ({before}, {rrc})")
         check(rc == 0 and after == signed(CURRENT, newest), f"{name}: --install writes today's role on {newest} ({rc})")
-        check(mode == "0o640" and len(names) == 5, f"{name}: the file keeps its mode, and nothing is left beside it ({mode} {names})")
+        check(mode == "0o640" and len(names) == 4, f"{name}: the file keeps its mode, and nothing is left beside it ({mode} {names})")
         if name == "retiringnow":
             check("GPT-5.3 Terra retires on December 23, 2026." in report and "Switch" not in report,
                   f"retiringnow: the report gives the retirement text's first line {report[:400]}")
@@ -259,12 +258,12 @@ try:
     with open(os.path.join(h, "agents", NAME), "w") as fh:
         fh.write(on(EARLIER, PINNED))
     rc, o = run(h, "--install")
-    check(rc == 0 and o.count("(was outdated)") == 1 and o.count("(was missing)") == 4, f"--install says which roles it replaced {o[:300]}")
+    check(rc == 0 and o.count("(was outdated)") == 1 and o.count("(was missing)") == 3, f"--install says which roles it replaced {o[:300]}")
     os.remove(os.path.join(h, "agents", "planning-goal-evaluator.toml"))
     os.chmod(os.path.join(h, "agents"), 0o500)
     rc, o = run(h, "--install")
     os.chmod(os.path.join(h, "agents"), 0o700)
-    check(rc == 3 and "Traceback" not in o and "planning:goal-evaluator: missing; not written: " in o and o.count(": present;") == 4,
+    check(rc == 3 and "Traceback" not in o and "planning:goal-evaluator: missing; not written: " in o and o.count(": present;") == 3,
           f"a folder that cannot be written is reported, with exit 3 ({rc} {o[:300]})")
 
     spec = importlib.util.spec_from_file_location("install_agents", script)

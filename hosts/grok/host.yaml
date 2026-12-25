@@ -70,20 +70,6 @@ rewrites:
   - glob: agents/*.md
     pattern: 'the \*\*versioned plugin cache\*\* — `Glob` with `path` set to the plugin cache root\n   \(`~/\.claude/plugins/cache/`, or `\$CLAUDE_CONFIG_DIR/plugins/cache/` when that is set\)\n   and pattern `\*\*/planning/\*/'
     replace: 'the **installed plugin** — `Glob` with `path` set to Grok''s plugin folder\n   (`~/.grok/installed-plugins/`, or `$GROK_HOME/installed-plugins/` when that is set)\n   and pattern `planning-*/'
-  # Grok's tools: run_terminal_command, spawn_subagent, todo_write, web_search and
-  # web_fetch (user-guide 01-getting-started.md, and the grok probe's hook payloads).
-  - glob: '**/*.md'
-    pattern: '\bthe Agent tool\b'
-    replace: 'the spawn_subagent tool'
-  - glob: '**/*.md'
-    pattern: '\bAgent call(s?)\b'
-    replace: 'spawn_subagent call\1'
-  - glob: '**/*.md'
-    pattern: '\bBash call\b'
-    replace: 'run_terminal_command call'
-  - glob: '**/*.md'
-    pattern: '`Agent` (call|dispatch)'
-    replace: '`spawn_subagent` \1'
   # Grok fills ${CLAUDE_PLUGIN_ROOT} only for a skill run as a slash command; a skill the
   # model loads with its skill tool is read with no placeholder filled (user-guide
   # 08-skills.md), and no plugin-root variable is documented in its shell. So skills and
@@ -165,7 +151,7 @@ features:
     note: 'grok inspect lists each plugin skill by its bare name with source.plugin_name planning (agents carry planning:<name>); the install is named after its folder, so the build folder is planning (grok probe, load)'
   - id: agents
     status: equivalent
-    note: 'the four ship with no model or effort pin and run on the parent session''s model, measured: under a parent pinned to grok-4.6, not the default grok-4.7, an unpinned plugin agent ran on grok-4.6. Lost: the per-agent model and effort pins core agents carry'
+    note: 'the three ship with no model or effort pin and run on the parent session''s model, measured: under a parent pinned to grok-4.6, not the default grok-4.7, an unpinned plugin agent ran on grok-4.6. Lost: the per-agent model and effort pins core agents carry'
   - id: review-dispatch
     status: native
     note: 'a review is a spawn_subagent call naming planning:code-reviewer; inferred from the probe''s own agent (probe:whoami), for which spawn_subagent ran and SubagentStart and SubagentStop fired'
@@ -175,15 +161,6 @@ features:
   - id: stop-continue
     status: native
     note: 'measured in both modes: a Stop hook answer {"decision":"block"} continued the turn and the next Stop carried stopHookActive: true; Grok''s guide caps a turn at 8 continuations (not measured); a session end sends a Stop with reason shutdown, which must not be blocked'
-  - id: proof-guard
-    status: native
-    note: 'PreToolUse on run_terminal_command, answered {"decision":"deny"}, kept the command from running (grok probe, hooks, through the probe plugin''s own hook; the build''s proof-guard hook is wired in Stage 2)'
-  - id: dispatch-log
-    status: native
-    note: 'SubagentStart (parent sessionId, subagentType) and SubagentStop (the child''s sessionId) fired in both modes, as did PreToolUse on spawn_subagent'
-  - id: commit-check
-    status: native
-    note: 'PostToolUse on run_terminal_command, which fires on a non-zero exit too; its additionalContext reaches the model (checked live on Grok 2.0.15)'
   - id: handoff-envelope
     status: native
     note: 'the writer learns its id from $PLANNING_SUPERVISOR_ID_CMD, as on every host; not exercised by the probe'

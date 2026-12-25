@@ -47,8 +47,8 @@ guardrail that a one-session job cannot need.
 | Commit per green task | **Risk** / **Rollback** stage fields |
 | Red-Green cycle budget (default 3) | `Blocks:` field (derivable from `Depends on` at ≤5 tasks) |
 | Run-to-completion + stop conditions | `Dispatch:` field (no fan-out at this size) |
-| A single **Stage 1 Gate** incl. the full existing test suite (not when no task changes code: `test-scope-tiers.md` § A stage that changes no code) | Tier-1 per-task review — the format replaces it with one whole-diff review before close-out, and the declared tier then decides whether even that runs (`high` restores Tier-1 for the risk-listed tasks its declaration names) |
-| honest-gates integrity contract | Default goal-evaluator dispatch (opt-in at Light) |
+| A single **Stage 1 Gate** incl. the full existing test suite (not when no task changes code: `test-scope-tiers.md` § A stage that changes no code) | Per-stage reviews — one whole-diff review before close-out, none at review scope `none` |
+| honest-gates integrity contract | The demo by a separate agent |
 | | Mirror-grep version-bump ritual (one stated bump) |
 
 ## Deltas from the Standard authoring flow — what each one means
@@ -67,8 +67,7 @@ behavior contracts do not get a size exemption.
 **Preflight collapses into the gate.** There is no Preflight section at all. The only
 pre-execution check that matters at this size — "baseline tests pass" — lives as a bullet
 inside the single `### Stage 1 Gate`, alongside the git bootstrap `executing-plans` always
-does. Everything else a Standard Preflight verifies (tool versions, API reachability, the
-dispatch roster) is either irrelevant to a one-session job or moot with no fan-out.
+does. Everything else a Standard Preflight verifies (tool versions, API reachability) is either irrelevant to a one-session job or moot with no fan-out.
 
 **One exception, and it is a fact rather than a ceremony.** On a project whose full suite
 crosses the ~5 min threshold (`test-scope-tiers.md` guard rail 1), a Light plan carries the
@@ -139,7 +138,7 @@ it triggers nothing. The section holds only one-line entries (or the `none` line
 ## Owner decisions
 
 - **OD-1** — [the decision, in one line] — owner, YYYY-MM-DD: "[their words]" — applies to: [one place: Preflight, close-out, Stage N or Task N.M] (`[each command it covers]`)
-- **OD-2** — [the answer] — owner, YYYY-MM-DD: "[their words]" — applies to: Rule spent-rounds
+- **OD-2** — [the answer] — owner, YYYY-MM-DD: "[their words]" — applies to: Rule wrong-check
 
 ## Stage 1: [Name]
 
@@ -151,7 +150,7 @@ it triggers nothing. The section holds only one-line entries (or the `none` line
      changes it. A stage whose result only a later stage or the project's own tests consume
      omits Outcomes.
      An Outcome the session cannot show by its user's route, with what exists today,
-     ends with `*(needs: <what a person would need to show it>)*`: the demo sheet records
+     ends with `*(needs: <what a person would need to show it>)*`: the demo reports
      it as `not shown here` and the owner is asked about the merge while the plan is written. -->
 
 ### Task 1.1: [description]
@@ -249,12 +248,8 @@ task is `[x]` — identical to a Standard plan. That invariant is locked by
 
 Full model in `../../executing-plans/SKILL.md` § "Light plans". In short: Preflight is
 git-bootstrap + baseline tests only; tasks run inline through the normal Red-Green loop
-(no parallel dispatch at this size); the per-task review is replaced by **one** whole-diff
-`planning:code-reviewer` pass after the last task goes green and before the gate — the
-*format* sets that shape, while the plan's declared **review-scope tier** decides how many
-passes actually run and whether an evaluator joins them (`none` runs none; `high` restores
-Tier-1 even here, for its risk-listed tasks); the goal-evaluator follows that tier rather than being opt-in
-by format; and close-out applies a **single stated** SemVer bump (naming the manifest/marketplace mirror pair explicitly in this repo
+(no parallel dispatch at this size); **one** whole-diff `planning:code-reviewer` pass runs after
+the last task goes green and before the gate, unless the plan's review scope is `none`; and close-out applies a **single stated** SemVer bump (naming the manifest/marketplace mirror pair explicitly in this repo
 rather than grepping for every mirror). Everything in the "Kept at Light" column above —
 Status flips, commit per green task, cycle budgets, stop conditions, honest-gates, and
 one handoff note at the single gate — is unchanged from a Standard plan.

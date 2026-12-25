@@ -274,9 +274,9 @@ def main():
                       "cannot run has no verdict, and a traceback is not one")
 
     print("check-readonly-contract — the pinned set and the proximity bound are guarded:")
-    check(len(ro.EXPECTED_SITES) >= 6 and all(
+    check(len(ro.EXPECTED_SITES) >= 2 and all(
               (ro.ROOT / rel).is_file() for rel in ro.EXPECTED_SITES),
-          "EXPECTED_SITES names at least the six shipped sites and every one exists")
+          "EXPECTED_SITES names at least the two shipped files and every one exists")
     check(len(set(ro.EXPECTED_SITES)) == len(ro.EXPECTED_SITES),
           "EXPECTED_SITES has no DUPLICATE member — a length check alone is a floor")
     check(ro.NEAR <= 200,

@@ -616,10 +616,10 @@ try:
 
     # Catches the stop the 2026-11-17 measurement counted most: a run asking at an event
     # the owner already answered, because an entry could name only one position.
-    KINDS = ("unshown-outcome", "outside-defect", "spent-rounds", "wrong-check", "person-check")
+    KINDS = ("unshown-outcome", "wrong-check", "person-check")
     rules = plan("rules-plan.md", {1: ["1.1"], 2: ["2.1"]}, [
         f"- **OD-1** — list it and merge — {Q} — applies to: Rule unshown-outcome",
-        f"- **OD-2** — one more round — {Q} — applies to: Rule spent-rounds",
+        f"- **OD-2** — one more round — {Q} — applies to: Rule person-check",
         f"- **OD-3** — {MERGE} — {Q} — applies to: close-out (`git merge feat/x`)",
     ])
 
@@ -632,14 +632,14 @@ try:
     expect(rc == 1 and listed(out) == [] and out.count("never confirms a command") == 2,
            "a case with --require-command lists no Rule entry", out)
     for flag in (["--command", "git merge feat/x"], ["--require-command"]):
-        rc, out = run("match", "--plan", rules, "--rule", "spent-rounds", *flag)
+        rc, out = run("match", "--plan", rules, "--rule", "person-check", *flag)
         expect(rc == 2 and listed(out) == [] and "--rule" in out and "example:" in out,
                f"--rule with {flag[0]} is a usage error (exit 2)", out)
 
     # Claim 2: --rule lists the entry wherever the run is, and needs no --at.
     rc, out = run("match", "--plan", rules, "--rule", "unshown-outcome")
     expect(rc == 0 and listed(out) == ["OD-1"], "match --rule lists the kind's entry with no --at and no run", out)
-    expect("OD-2" in out and "Rule spent-rounds" in out, "an entry for another kind is refused, naming its kind", out)
+    expect("OD-2" in out and "Rule person-check" in out, "an entry for another kind is refused, naming its kind", out)
     expect("OD-3" in out and "not a standing rule" in out, "a position entry is refused at a --rule case", out)
     rc, out = run("match", "--plan", rules, "--at", "stage", "--stage", "1")
     expect(rc == 1 and listed(out) == [] and "pass --rule" in out,
@@ -660,16 +660,16 @@ try:
     # Claim 3: check refuses a Rule it cannot read, with the line.
     wrong = plan("wrong-rules-plan.md", {1: ["1.1"]}, [
         f"- **OD-1** — go on — {Q} — applies to: Rule late-merge",
-        f"- **OD-2** — go on — {Q} — applies to: Rule spent-rounds at Stage 1",
+        f"- **OD-2** — go on — {Q} — applies to: Rule person-check at Stage 1",
         f"- **OD-3** — go on — {Q} — applies to: Rule wrong-check (`git merge feat/x`)",
-        f"- **OD-4** — go on — {Q} — applies to: Rule outside-defect and Rule wrong-check",
+        f"- **OD-4** — go on — {Q} — applies to: Rule person-check and Rule wrong-check",
         f"- **OD-5** — go on — {Q} — applies to: Rule unshown-outcome",
         f"- **OD-6** — stop — {Q} — applies to: Rule unshown-outcome",
     ])
     rc, out = run("check", wrong)
     expect(rc == 1 and "wrong-rules-plan.md:7: OD-1:" in out and "late-merge" in out
            and all(k in out.split("wrong-rules-plan.md:7:")[1].splitlines()[0] for k in KINDS),
-           "check refuses an unknown kind with its line and names the five kinds", out)
+           "check refuses an unknown kind with its line and names the three kinds", out)
     expect("wrong-rules-plan.md:8: OD-2:" in out and "beside" in out.split("wrong-rules-plan.md:8:")[1].splitlines()[0],
            "check refuses a Rule beside a Stage, with its line", out)
     expect("wrong-rules-plan.md:9: OD-3:" in out and "beside" in out.split("wrong-rules-plan.md:9:")[1].splitlines()[0],
@@ -697,8 +697,8 @@ try:
     rmaster.write_text("\n".join([
         "# Master Plan: r", "Date: 2026-11-17", "",
         "## Owner decisions", "",
-        f"- **OD-1** — one more round — {Q} — applies to: Rule spent-rounds",
-        f"- **OD-2** — file it — {Q} — applies to: Rule outside-defect",
+        f"- **OD-1** — one more round — {Q} — applies to: Rule person-check",
+        f"- **OD-2** — file it — {Q} — applies to: Rule wrong-check",
         f"- **OD-3** — list it — {Q} — applies to: Rule unshown-outcome",
         f"- **OD-4** — hold the merge — {Q} — applies to: Rule unshown-outcome in Sub-plan 2",
         "", "## Sub-plans", "",
@@ -706,28 +706,28 @@ try:
         "### Sub-plan 2: b", "- **Status:** [ ]", "- **Plan:** ./2026-11-17-r-sub-02-b-plan.md", "",
     ]))
     rsub1 = plan("2026-11-17-r-sub-01-a-plan.md", {1: ["1.1"]}, [
-        f"- **OD-1** — stop — {Q} — applies to: Rule outside-defect",
+        f"- **OD-1** — stop — {Q} — applies to: Rule wrong-check",
     ], head="# Project Plan: a", extra="Master: ./2026-11-17-r-master-plan.md")
     rsub2 = plan("2026-11-17-r-sub-02-b-plan.md", {1: ["1.1"]}, ["- none — the catalog triggered no question (swept 2026-11-17)"],
                  head="# Project Plan: b", extra="Master: ./2026-11-17-r-master-plan.md")
     for sp in (rsub1, rsub2):
-        rc, out = run("match", "--plan", sp, "--rule", "spent-rounds")
+        rc, out = run("match", "--plan", sp, "--rule", "person-check")
         expect(rc == 0 and listed(out) == ["OD-1"] and "r-master-plan.md" in out.split("applies OD-1")[1].splitlines()[0],
                f"a master Rule entry naming no Sub-plan is listed for {sp.name}", out)
-    rc, out = run("match", "--plan", rsub1, "--rule", "outside-defect")
+    rc, out = run("match", "--plan", rsub1, "--rule", "wrong-check")
     expect(rc == 0 and listed(out) == ["OD-1"] and "a-plan.md:" in out.split("applies OD-1")[1].splitlines()[0]
            and "replaced" in out, "a sub-plan's own Rule entry replaces the master's for that kind", out)
-    rc, out = run("match", "--plan", rsub2, "--rule", "outside-defect")
+    rc, out = run("match", "--plan", rsub2, "--rule", "wrong-check")
     expect(rc == 0 and listed(out) == ["OD-2"], "the master's entry still binds a sub-plan with no own entry", out)
     rc, out = run("match", "--plan", rsub2, "--rule", "unshown-outcome")
     expect(rc == 0 and listed(out) == ["OD-4"], "a master Rule entry naming the sub-plan replaces the general one", out)
     rc, out = run("match", "--plan", rsub1, "--rule", "unshown-outcome")
     expect(rc == 0 and listed(out) == ["OD-3"], "a master Rule entry naming another sub-plan does not bind this one", out)
     rc, out = run("check", rmaster)
-    expect(rc == 0 and "note: no entry for Rule wrong-check" in out and "Rule person-check" in out and out.count("note: no entry") == 2,
-           "check passes a master's Rule entries with and without a Sub-plan, noting the missing kinds", out)
+    expect(rc == 0 and "note: no entry" not in out,
+           "check passes a master's Rule entries with and without a Sub-plan", out)
     rc, out = run("check", rsub1)
-    expect(rc == 0 and out.count("note: no entry") == 2 and "Rule wrong-check" in out and "Rule person-check" in out,
+    expect(rc == 0 and "note: no entry" not in out,
            "check counts the kinds a sub-plan inherits from its master", out)
 
     # Catches the Tier-1 review's Critical: a master entry for the sub-plan that declines
@@ -737,12 +737,12 @@ try:
     nmaster.write_text("\n".join([
         "# Master Plan: n", "Date: 2026-11-17", "",
         "## Owner decisions", "",
-        f"- **OD-1** — one more round — {Q} — applies to: Rule spent-rounds",
-        "- **OD-2** — ask — ask at execution — applies to: Rule spent-rounds, Sub-plan 2",
-        f"- **OD-3** — file it — {Q} — applies to: Rule outside-defect",
-        f"- **OD-4** — fix it — {Q} — applies to: Rule outside-defect in Sub-plan 2",
-        f"- **OD-5** — file it — {Q} — applies to: Rule outside-defect in Sub-plan 2",
-        f"- **OD-6** — amend it — {Q} — applies to: Rule wrong-check in Sub-plan 2",
+        f"- **OD-1** — one more round — {Q} — applies to: Rule person-check",
+        "- **OD-2** — ask — ask at execution — applies to: Rule person-check, Sub-plan 2",
+        f"- **OD-3** — file it — {Q} — applies to: Rule wrong-check",
+        f"- **OD-4** — fix it — {Q} — applies to: Rule wrong-check in Sub-plan 2",
+        f"- **OD-5** — file it — {Q} — applies to: Rule wrong-check in Sub-plan 2",
+        f"- **OD-6** — list it — {Q} — applies to: Rule unshown-outcome in Sub-plan 2",
         "", "## Sub-plans", "",
         "### Sub-plan 1: a", "- **Status:** [ ]", "- **Plan:** ./2026-11-17-n-sub-01-a-plan.md", "",
         "### Sub-plan 2: b", "- **Status:** [ ]", "- **Plan:** ./2026-11-17-n-sub-02-b-plan.md", "",
@@ -751,17 +751,16 @@ try:
                  head="# Project Plan: a", extra="Master: ./2026-11-17-n-master-plan.md")
     nsub2 = plan("2026-11-17-n-sub-02-b-plan.md", {1: ["1.1"]}, ["- none — the catalog triggered no question (swept 2026-11-17)"],
                  head="# Project Plan: b", extra="Master: ./2026-11-17-n-master-plan.md")
-    rc, out = run("match", "--plan", nsub2, "--rule", "spent-rounds")
+    rc, out = run("match", "--plan", nsub2, "--rule", "person-check")
     expect(rc == 1 and listed(out) == [] and "replaced by the master's OD-2" in out,
            "a master entry declining for the sub-plan replaces the general answer: the run asks", out)
-    rc, out = run("match", "--plan", nsub1, "--rule", "spent-rounds")
+    rc, out = run("match", "--plan", nsub1, "--rule", "person-check")
     expect(rc == 0 and listed(out) == ["OD-1"], "the general answer still binds the other sub-plan", out)
-    rc, out = run("match", "--plan", nsub2, "--rule", "outside-defect")
+    rc, out = run("match", "--plan", nsub2, "--rule", "wrong-check")
     expect(rc == 1 and listed(out) == [] and "replaced by the master's OD-4" in out,
            "two answers for the sub-plan answer nothing and still replace the general one", out)
     rc, out = run("check", nmaster)
-    expect(rc == 1 and "OD-4" in out and "OD-5" in out and "note: no entry for Rule wrong-check" in out
-           and "note: no entry for Rule unshown-outcome" in out and out.count("note:") == 3,
+    expect(rc == 1 and "OD-4" in out and "OD-5" in out and "note: no entry for Rule unshown-outcome" in out and out.count("note:") == 1,
            "check on a master notes a kind answered only for one sub-plan", out)
     # Catches the re-review's Important: a decline naming two sub-plans let the general
     # answer through for each of them.
@@ -769,10 +768,10 @@ try:
     mmaster.write_text("\n".join([
         "# Master Plan: mm", "Date: 2026-11-17", "",
         "## Owner decisions", "",
-        f"- **OD-1** — one more round — {Q} — applies to: Rule spent-rounds",
-        "- **OD-2** — ask — ask at execution — applies to: Rule spent-rounds, Sub-plan 1, Sub-plan 2",
-        f"- **OD-3** — file it — {Q} — applies to: Rule outside-defect",
-        "- **OD-4** — ask — ask at execution — applies to: Rule outside-defect",
+        f"- **OD-1** — one more round — {Q} — applies to: Rule person-check",
+        "- **OD-2** — ask — ask at execution — applies to: Rule person-check, Sub-plan 1, Sub-plan 2",
+        f"- **OD-3** — file it — {Q} — applies to: Rule wrong-check",
+        "- **OD-4** — ask — ask at execution — applies to: Rule wrong-check",
         "", "## Sub-plans", "",
         "### Sub-plan 1: a", "- **Status:** [ ]", "- **Plan:** ./2026-11-17-mm-sub-01-a-plan.md", "",
         "### Sub-plan 2: b", "- **Status:** [ ]", "- **Plan:** ./2026-11-17-mm-sub-02-b-plan.md", "",
@@ -781,10 +780,10 @@ try:
         sp = plan(f"2026-11-17-mm-sub-0{n}-{'ab'[n - 1]}-plan.md", {1: ["1.1"]},
                   ["- none — the catalog triggered no question (swept 2026-11-17)"],
                   head="# Project Plan: x", extra="Master: ./2026-11-17-mm-master-plan.md")
-        rc, out = run("match", "--plan", sp, "--rule", "spent-rounds")
+        rc, out = run("match", "--plan", sp, "--rule", "person-check")
         expect(rc == 1 and listed(out) == [] and "replaced by the master's OD-2" in out,
                f"a decline naming Sub-plans 1 and 2 replaces the general answer for sub-plan {n}", out)
-        rc, out = run("match", "--plan", sp, "--rule", "outside-defect")
+        rc, out = run("match", "--plan", sp, "--rule", "wrong-check")
         expect(rc == 1 and listed(out) == [] and "neither answers" in out,
                f"a general answer beside a general decline answers nothing for sub-plan {n}", out)
     # Catches the second re-review's Important, and the class behind all three review
@@ -795,10 +794,10 @@ try:
     omaster.write_text("\n".join([
         "# Master Plan: o", "Date: 2026-11-17", "",
         "## Owner decisions", "",
-        f"- **OD-1** — one more round — {Q} — applies to: Rule spent-rounds, Sub-plan 1",
-        "- **OD-2** — ask — ask at execution — applies to: Rule spent-rounds, Sub-plan 1, Sub-plan 2",
-        f"- **OD-3** — file it — {Q} — applies to: Rule outside-defect",
-        f"- **OD-4** — fix it — {Q} — applies to: Rule outside-defect, Rule wrong-check, Sub-plan 2",
+        f"- **OD-1** — one more round — {Q} — applies to: Rule person-check, Sub-plan 1",
+        "- **OD-2** — ask — ask at execution — applies to: Rule person-check, Sub-plan 1, Sub-plan 2",
+        f"- **OD-3** — file it — {Q} — applies to: Rule wrong-check",
+        f"- **OD-4** — fix it — {Q} — applies to: Rule wrong-check, Rule unshown-outcome, Sub-plan 2",
         "", "## Sub-plans", "",
         "### Sub-plan 1: a", "- **Status:** [ ]", "- **Plan:** ./2026-11-17-o-sub-01-a-plan.md", "",
         "### Sub-plan 2: b", "- **Status:** [ ]", "- **Plan:** ./2026-11-17-o-sub-02-b-plan.md", "",
@@ -806,33 +805,32 @@ try:
     osubs = [plan(f"2026-11-17-o-sub-0{n}-{'ab'[n - 1]}-plan.md", {1: ["1.1"]},
                   ["- none — the catalog triggered no question (swept 2026-11-17)"],
                   head="# Project Plan: x", extra="Master: ./2026-11-17-o-master-plan.md") for n in (1, 2)]
-    rc, out = run("match", "--plan", osubs[0], "--rule", "spent-rounds")
+    rc, out = run("match", "--plan", osubs[0], "--rule", "person-check")
     expect(rc == 1 and listed(out) == [] and "neither answers" in out,
            "a named answer beside a decline naming the same Sub-plan among others answers nothing", out)
     rc, out = run("check", omaster)
     expect(rc == 1 and "OD-1:" in out and "neither answers" in out,
            "check on the master reports the named answer a wider decline overlaps", out)
-    rc, out = run("match", "--plan", osubs[1], "--rule", "outside-defect")
+    rc, out = run("match", "--plan", osubs[1], "--rule", "wrong-check")
     expect(rc == 1 and listed(out) == [] and "replaced by the master's OD-4" in out,
            "an entry naming two Rules and the Sub-plan still replaces the general answer: the run asks", out)
-    rc, out = run("match", "--plan", osubs[0], "--rule", "outside-defect")
+    rc, out = run("match", "--plan", osubs[0], "--rule", "wrong-check")
     expect(rc == 0 and listed(out) == ["OD-3"], "the general answer binds the sub-plan the refused entry does not name", out)
     rc, out = run("match", "--plan", HERE / "fixtures" / "standing-rules-plan.md",
-                  "--rule", "spent-rounds", "--at", "stage")
+                  "--rule", "person-check", "--at", "stage")
     expect(rc == 0 and len(listed(out)) == 1, "--rule with --at stage and no --stage still reads the rule", out)
 
     # Claim 5: a plan with no Rule entry asks as before.
-    rc, out = run("match", "--plan", good, "--rule", "spent-rounds")
+    rc, out = run("match", "--plan", good, "--rule", "person-check")
     expect(rc == 1 and listed(out) == [] and "ask the owner" in out, "match --rule on a plan with no Rule entry exits 1", out)
     rc, out = run("check", good)
-    expect(rc == 0 and all(f"note: no entry for Rule {k}" in out for k in KINDS) and out.count("note:") == 5,
-           "check on a plan with no Rule entry prints five notes and keeps exit 0", out)
+    expect(rc == 0 and all(f"note: no entry for Rule {k}" in out for k in KINDS) and out.count("note:") == 3,
+           "check on a plan with no Rule entry prints three notes and keeps exit 0", out)
     rc, out = run("check", none)
-    expect(rc == 1 and out.count("note: no entry for Rule") == 5,
-           "check on a plan with no section prints the five notes and keeps exit 1", out)
+    expect(rc == 1 and out.count("note: no entry for Rule") == 3,
+           "check on a plan with no section prints the three notes and keeps exit 1", out)
     rc, out = run("check", rules)
-    expect(rc == 0 and out.count("note: no entry for Rule") == 3
-           and "Rule outside-defect" in out and "Rule wrong-check" in out,
+    expect(rc == 0 and out.count("note: no entry for Rule") == 1 and "Rule wrong-check" in out,
            "check notes only the kinds the plan leaves out", out)
 
     # person_check: what close-out does about a check only a person can do.
@@ -848,7 +846,17 @@ try:
     rc, out = run("match", "--plan", pc2, "--rule", "person-check")
     expect(rc == 1 and listed(out) == [], "person_check: two entries of the kind answer nothing", out)
     rc, out = run("match", "--plan", pc, "--rule", "person-checks")
-    expect(rc == 2 and "example:" in out, "person_check: a kind outside the five is refused", out)
+    expect(rc == 2 and "example:" in out, "person_check: a kind outside the three is refused", out)
+
+    # Two kinds older plans carry: they read cleanly, nobody asks for them, and they answer nothing.
+    old = plan("retired-plan.md", {1: ["1.1"]}, [
+        f"- **OD-1** — one more round — {Q} — applies to: Rule spent-rounds",
+        f"- **OD-2** — fix it — {Q} — applies to: Rule outside-defect"])
+    rc, out = run("check", old)
+    expect(rc == 0 and out.count("note: no entry for Rule") == 3, "check passes a plan with retired kinds", out)
+    for k in ("spent-rounds", "outside-defect"):
+        rc, out = run("match", "--plan", old, "--rule", k)
+        expect(rc == 2 and listed(out) == [], f"an old {k} answer is never listed", out)
 
     # The shipped fixture the stage gates read.
     fixture = HERE / "fixtures" / "standing-rules-plan.md"
@@ -858,7 +866,7 @@ try:
         rc, out = run("match", "--plan", fixture, "--rule", k)
         expect(rc == 0 and len(listed(out)) == 1, f"the fixture lists one entry for Rule {k}", out)
     rc, out = run("match", "--plan", fixture, "--rule", "no-such-kind")
-    expect(rc == 2 and "example:" in out, "--rule takes only the five kinds", out)
+    expect(rc == 2 and "example:" in out, "--rule takes only the three kinds", out)
 
     # --- the property: check and match agree ----------------------------------------
 

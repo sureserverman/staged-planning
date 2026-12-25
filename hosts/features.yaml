@@ -4,19 +4,13 @@ features:
   - id: skills
     what: the skills, invocable by name
   - id: agents
-    what: the bundled agent roles (architecture researcher, design-handoff reproducer, code reviewer, claim verifier)
+    what: the bundled agent roles (architecture researcher, design-handoff reproducer, code reviewer)
   - id: review-dispatch
     what: a review or evaluator runs as a fresh agent that sees only its brief
   - id: parallel-dispatch
     what: Dispatch YES tasks run as concurrent agents
   - id: stop-continue
     what: a Stop hook keeps a plan in flight running past an early end of turn
-  - id: proof-guard
-    what: a tool-use guard refuses a commit while a proof run has, or may have left, the code broken
-  - id: dispatch-log
-    what: a hook logs each agent dispatch, for the review-ledger check
-  - id: commit-check
-    what: a hook after each shell command names a new task commit that lacks its proof, to the agent
   - id: handoff-envelope
     what: a session handoff writes and verifies the handoff envelopes
   - id: plan-progress

@@ -44,7 +44,6 @@ import argparse
 import concurrent.futures
 import importlib.util
 import json
-import os
 import re
 import shlex
 import subprocess
@@ -72,11 +71,10 @@ GATE_ID = re.compile(r"(?<![a-z])s(?:tage)?-?(\d+)(?:-gate)?$", re.I)
 
 class Call:
     """One call of a phase: its label, its script, the arguments that make the script print
-    its example, and for plan-state.py the payload; `swap` replaces text of the example."""
+    its example, and for plan-state.py the payload."""
 
-    def __init__(self, label, script, args, payload=None, swap=None):
-        self.label, self.script, self.args = label, script, args
-        self.payload, self.swap = payload, swap
+    def __init__(self, label, script, args, payload=None):
+        self.label, self.script, self.args, self.payload = label, script, args, payload
 
 
 def gate_of(state, stage):
@@ -102,7 +100,6 @@ def calls_of(phase, state, stages):
     """The phase's calls, most needed first. stages: the plan's stage numbers, or None."""
     stage = state["stage"]
     context = Call("After a gate's commit, in a call of its own", "context-usage.py", ["--no-such-option"])
-    audit = Call("The record audit", "plan-flip-audit.py", [])
     if phase in ("blocked", "handoff"):
         return [Call("The recorded stop", STATE, ["show", "--help"])]
     (gid, mine), rounds = gate_of(state, stage), rounds_of(state)
@@ -117,19 +114,16 @@ def calls_of(phase, state, stages):
                   "evidence": "<what ran, and its result>",
                   "checks": {str(c): "<passed or failed>" for c in checks}}),
             Call("Then close the round", STATE, ["complete-round", "--help"], {"gate_id": gid}),
-            audit, context]
+            context]
     if phase == "preflight":
         return [Call("ONLY after every Preflight check has passed: Stage 1 opens", STATE,
                      ["transition", "--help"],
                      {"phase": "task", "stage": 1})]
     if phase == "task":
-        brief = Call("A stage with Outcomes opens: before its first task", "stage-brief.py", [])
-        rows = [Call("A task of this stage starts", STATE, ["transition", "--help"],
-                     {"phase": "task", "stage": stage, "task": "<N.M>", "task_desc": "<title>"}),
-                Call("A claim of a `Proof: required` task", "prove-claim.py", ["claim"])]
-        return rows + [brief, context] if state["task"] else [brief] + rows + [context]
+        return [Call("A task of this stage starts", STATE, ["transition", "--help"],
+                     {"phase": "task", "stage": stage, "task": "<N.M>", "task_desc": "<title>"}), context]
     if phase == "closeout":
-        return [Call("The last step", STATE, ["finish", "--help"]), audit]
+        return [Call("The last step", STATE, ["finish", "--help"])]
     out = []
     if mine is False:
         gid, mine = f"stage-{stage}", True
@@ -141,14 +135,13 @@ def calls_of(phase, state, stages):
         out.append(Call("Only if the gate failed: a fix round starts", STATE, ["begin-round", "--help"],
                         {"gate_id": gid}))
     if stages is None:
-        return out + [audit, context]
+        return out + [context]
     after = [n for n in stages if n > stage]
     if after:
         opens = Call("Once the gate is green and committed: the next stage opens", STATE,
                      ["transition", "--help"], {"phase": "task", "stage": min(after)})
-        return out + [audit, context, opens]
-    return out + [audit, Call("This last gate's demo brief", "stage-brief.py", [],
-                              swap=("stage-brief.py premise", "stage-brief.py demo")), context]
+        return out + [context, opens]
+    return out + [context]
 
 
 def load(name):
@@ -180,8 +173,6 @@ def filled(example, call, state, plan, root):
     example = re.sub(r"--expected-revision \d+", f"--expected-revision {state['revision']}", example)
     example = example.replace("--task 1.1", "--task <N.M>")
     example = example.replace("--stage 1", f"--stage {state['stage']}")
-    if call.swap:
-        example = example.replace(*call.swap)
     return example.replace("<repo>", shlex.quote(root)).replace("<plan>", shlex.quote(plan))
 
 

@@ -11,10 +11,10 @@ focused on plan state and stage gates instead of filling with file dumps, build 
 search noise.
 
 **What Codex has to route to.** A Codex plugin cannot ship agent roles, so this plugin's
-installer writes its five roles as TOML under `$CODEX_HOME/agents`. This table names three of
-those five, and no other agent. Codex spawns an agent only when explicitly asked, with
+installer writes its four roles as TOML under `$CODEX_HOME/agents`. This table names three of
+those four, and no other agent. Codex spawns an agent only when explicitly asked, with
 `spawn_agent` and `fork_turns: "none"`, and no more at once than it has free slots
-(`dispatch.md` § How an agent is spawned on Codex).
+(the "On Codex" section of `../SKILL.md`).
 
 ---
 
@@ -28,18 +28,12 @@ dispatched `Dispatch: YES` task goes to the agent its row names — or, where th
 
 **Caveats (don't oversell delegation):**
 
-- It is **not** a token saving. The spawned agent's intermediate tokens still burn against
-  the budget; you trade a higher total count for a cleaner main window. Parallel agents
-  compound the burn.
+- It is **not** a token saving: the spawned agent's tokens still count.
 - Spawned agents start fresh: no conversation history, no previously-read files, no
   already-invoked skills. Brief them completely (`dispatch.md` § Brief each agent).
 - Spawned agents can't talk to each other — only the orchestrator integrates their results.
 
-`Dispatch: YES` tasks are the only tasks this table routes — the ones the executor may
-hand off (`dispatch.md` runs those it does). **A `Dispatch: NO` task runs inline** —
-no rule sends a sequential task here, because that would be an execution mode no reader
-of the plan can predict. A task that is safe to hand off is marked `Dispatch: YES` in the
-plan, where the roster and the gate's dispatch count can see it.
+A `Dispatch: NO` task runs inline.
 
 ---
 
@@ -67,11 +61,6 @@ When the table names a stack skill, put it at the top of the spawned agent's pro
 task, so the work follows the stack's conventions instead of generic defaults. If the named
 skill is not installed, proceed without it and say so in the result.
 
-**A row earns its place by adding something the fallback doesn't.** One stack row covers
-every stack, because its rule is the same for all of them. A per-stack row reading
-*inline* / `—` says exactly what the final *Nothing above fits* row already says. Don't add
-informational rows that carry no routing signal.
-
 The **design-handoff redesign** row carries the redesign path on its own: the
 `applying-design-handoff` skill orchestrates and spawns
 `planning:design-handoff-reproducer` for precise per-slice reproduction. Platform idiom
@@ -87,54 +76,11 @@ treat a handoff pack there as loose visual inspiration, not a fidelity target.
 
 ---
 
-## *inline* is a routing outcome, not a dropped dispatch
+## *inline* is a routing outcome, not a failed dispatch
 
-Every *inline* cell in § Routing table is a **declared** answer to "which agent gets this task": none
-exists on this host, so the orchestrating session runs it. It is not executor discretion,
-not a fallback taken under time pressure, and not a failure. Three consequences:
-
-1. **The task is still run as dispatched work.** It gets the full `dispatch.md` brief (including
-   `## Decisions in force`), the plan's Red-Green cycle budget, and its own commit. Running
-   inline removes the spawned agent, not the discipline.
-2. **It carries its own roster entry and trailer.** Preflight's roster routes it
-   `Task <N.M> → inline (routing table — no <stack> agent on this host)`, and its commits
-   carry `Executor: inline (routing table — no <stack> agent on this host)` — never
-   `inline (dispatch failed)`, which means the mechanism was unavailable. Here the mechanism
-   worked and routed to inline. `plan-progress.py --dispatch-check` counts that trailer as
-   its own term only on a task the roster routed so; elsewhere it counts as plain inline.
-3. **It is never a Stop condition.** Only a review the tier mandates that cannot be
-   spawned stops the run; a task whose spawn fails runs inline under `Executor: inline
-   (dispatch failed)`.
-
----
-
-## Not every routed agent can commit — the orchestrator finishes the task
-
-`executing-plans` Step 3.3 requires every dispatched task to run its `Test:`, flip its
-`Status:` to `[x]`, and land a commit ending in an executor trailer.
-
-| Routed destination | Can run a test? | Can commit? |
-|---|---|---|
-| `planning:design-handoff-reproducer` | yes | yes — a spawned role runs with this session's sandbox and tools |
-| *inline* (every stack row) | yes — it is this session | yes — it is this session |
-
-Rows this table routes for *research or review* rather than for a task —
-`planning:architecture-researcher`, `planning:code-reviewer` — are deliberately out of scope
-for this table: they never carry a `Status:` or a commit obligation. Their absence is a
-scoping decision, not a gap.
-
-**When a routed agent does not commit, a task you chose to dispatch stays dispatched** —
-split the work rather than redo it inline:
-
-1. **The agent does the work** and returns its report, including what it could not verify.
-2. **The orchestrator runs the task's `Test:` itself**, from the main session — the same
-   trust-but-verify re-run `dispatch.md` § Collect and integrate already requires for a GREEN return.
-3. **The orchestrator writes the commit**, and **the trailer still names the agent**:
-   `Executor: dispatched — planning:<agent>`. The trailer records **who did the work**, not
-   who typed `git commit`. Say in the commit body that the orchestrator completed it.
-
-**What you may not do** is call the task inline because the agent did not finish it, or
-mark the trailer `inline` when an agent wrote the diff.
+No agent exists on this host for the task, so this session runs it, with the plan's cycle budget and
+its own commit. It is never a Stop condition. When a spawned agent did the work and did not commit,
+run the task's `Test:` here and commit it.
 
 ## Resolving a capability that is not installed
 
@@ -142,15 +88,14 @@ Codex has no plugin-enablement switch and no capability index, so there is nothi
 resolve from disk. A stack skill the routing table names is either installed or it is not. If it is
 not, do the work without it and say so in the result — do not silently substitute a
 different skill. A planning role the installer has not written (no
-`planning-<agent>.toml` under `$CODEX_HOME/agents`, `~/.codex/agents` when `CODEX_HOME` is unset; `python3 <planning-plugin>/scripts/install-agents.py --install` writes the missing ones) cannot be spawned: a task the table routes to it runs inline under `Executor: inline
-(dispatch failed)`, the commit body naming the role. A missing `planning:code-reviewer` is
-different: the mandated reviews cannot run, which stops the run until the installer is run.
+`planning-<agent>.toml` under `$CODEX_HOME/agents`, `~/.codex/agents` when `CODEX_HOME` is unset; `python3 <planning-plugin>/scripts/install-agents.py --install` writes the missing ones) cannot be spawned: a task the table routes to it runs inline. A missing `planning:code-reviewer` is
+different: the code review cannot run, which stops the run until the installer is run.
 
 ---
 
 ## Keeping this table honest
 
-Every agent this table names must be one of this plugin's five roles, and every skill one
+Every agent this table names must be one of this plugin's four roles, and every skill one
 this plugin ships, or a stack skill that is only loaded if installed.
 `../scripts/validate-stack-routing.py` checks the names against the plugin it sits in and
 fails on drift (a renamed or removed agent, a typo, a name from another plugin):

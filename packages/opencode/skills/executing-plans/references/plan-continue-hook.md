@@ -124,4 +124,4 @@ solves.
 The `plan-continue.sh` command hook, its `PLAN_CONTINUE` / `PLAN_CONTINUE_MAX` opt-in, and the
 Claude Code planning mod that answers the Stop event first are Claude Code's and do not ship
 in this package. The shared classifier `../../../hooks/plan_continue_classify.py` ships, and
-both the idle hook and the dispatch logger read the state through it.
+the idle hook reads the state through it.

@@ -55,7 +55,7 @@ if sys.version_info < (3, 11):
     sys.exit("install-agents.py needs Python 3.11 or later (it reads TOML with tomllib)")
 import tomllib  # noqa: E402
 
-ROLES = ("architecture-researcher", "claim-verifier", "code-reviewer",
+ROLES = ("architecture-researcher", "code-reviewer",
          "design-handoff-reproducer", "goal-evaluator")
 KEYS = ("description", "developer_instructions", "model", "model_reasoning_effort")
 SLUG = re.compile(r"gpt-(\d+(?:\.\d+)*)-([a-z]+)")     # version, tier

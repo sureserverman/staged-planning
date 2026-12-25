@@ -133,15 +133,11 @@ NEAR = 120
 # sentence about executing-plans or force an author to write a false number to go green.
 COUNTED_DIR = "core/skills/executing-plans/"
 
-# A pinned SET, not a floor: any six satisfies a floor of six, so a site deleted here and
+# A pinned SET, not a floor: any three satisfies a floor of three, so a site deleted here and
 # one added there keeps the number whole and the sweep silent.
 EXPECTED_SITES = (
     "core/skills/executing-plans/SKILL.md",
-    "core/skills/executing-plans/references/close-out.md",
-    "core/skills/executing-plans/references/integration.md",
-    "core/skills/executing-plans/references/light-plans.md",
     "core/skills/executing-plans/references/stage-gate.md",
-    "core/skills/executing-plans/references/task-execution.md",
 )
 
 # Narrower restatements of the contract. Each is a known paraphrase literal, or the

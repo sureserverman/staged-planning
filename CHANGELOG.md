@@ -1,5 +1,26 @@
 # Changelog
 
+## 5.7.0 — 2026-12-25
+
+- **Running a plan no longer keeps records about itself.** Removed: the record audit
+  (`plan-flip-audit.py`), claim proofs (`prove-claim.py` and the claim-verifier agent), the
+  stage worksheets (`stage-brief.py`), the review and evaluation ledgers, and the three hooks
+  that watched commits, proofs and agent launches. Much of the repair work in past runs went
+  into these and not into the project.
+- **Only a problem in the project itself earns a fix round, and a gate has one.** After it the
+  work is cut back to what works. An Outcome is never cut, and nothing Critical is left,
+  without the owner.
+- **A fix that breaks something that worked comes out whole.** One different, smaller fix may
+  follow. If that breaks something too, it comes out as well, and the run stops and says so.
+- **A check that is itself wrong is corrected once, then dropped and named in the report.**
+- **A bug is fixed where it was found.** The project-wide sweep for similar ones is gone; those
+  go to the backlog.
+- **`Rule spent-rounds` and `Rule outside-defect` answers in older plans no longer count**, and
+  planning no longer asks for them. Plans written for earlier versions still run; their extra
+  fields and `proof/` files are ignored.
+- **Known limit.** Nothing checks by script any more that a ticked task was really done. That
+  rests on the project's own tests, the code review and the try-out of the real product.
+
 ## 5.6.1 — 2026-12-25
 
 - **A run no longer stops because its Preflight output was not committed.** The record audit

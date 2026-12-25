@@ -30,7 +30,7 @@ is accepted. A sub-plan nobody could read (no link, a dead one, no permission,
 over the size limit) blocks the same way: what was not read was not proven. Not seen here: a
 gate's check filed under such a Preflight or Deferred heading (`### Deferred: device checks`), one among a
 task's steps, one in a `>` quote, a check written as prose with no box, a gate box left `[ ]`
-(plan-flip-audit.py names it), and whether what a line says is true.
+(the gate report names it), and whether what a line says is true.
 
 Stdlib only.
 """

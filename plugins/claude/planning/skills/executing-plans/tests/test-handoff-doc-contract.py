@@ -170,7 +170,7 @@ STOP_NAMES = ('close-out.md', 'task-execution.md', 'session-handoff.md')
 stop_docs = [p for p in every_md if '`running:`' in p.read_text()
              or (p.name in STOP_NAMES and 'skills/executing-plans/references' in str(p))]
 check('the sweep finds every close-out, task-execution and session-handoff copy',
-      {p.name for p in stop_docs} >= set(STOP_NAMES) and len(stop_docs) >= 10, f'{len(stop_docs)} found')
+      {p.name for p in stop_docs} >= set(STOP_NAMES) and len(stop_docs) >= 9, f'{len(stop_docs)} found')
 
 
 def stops_all(flat):

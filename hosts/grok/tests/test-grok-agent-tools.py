@@ -43,7 +43,7 @@ def tools(path):
 
 
 files = sorted(AGENTS.glob("*.md"))
-check(len(files) >= 4, f"the Grok build has its agents ({len(files)} found)")
+check(len(files) >= 3, f"the Grok build has its agents ({len(files)} found)")
 for f in files + sorted(SOURCES.glob("*.md")):
     t = tools(f)
     if t is None:

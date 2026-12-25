@@ -137,29 +137,18 @@ def argparse_scripts(build):
 # The core scripts that parse with argparse (2026-11-14). Each one a build ships must be
 # in that build's set: a script whose import stops matching the predicate cannot leave the
 # set unnoticed.
-KNOWN = {"check-master-register.py", "context-usage.py", "evaluation-ledger.py",
-         "handoff-envelope.py", "owner-decision.py", "plan-flip-audit.py", "plan-state.py",
-         "prove-claim.py", "review-ledger-check.py", "run-card.py",
-         "stage-brief.py", "statusline-install.py", "validate-dispatch.py",
+KNOWN = {"check-master-register.py", "context-usage.py", 
+         "handoff-envelope.py", "owner-decision.py", "plan-state.py",
+         "run-card.py",
+         "statusline-install.py", "validate-dispatch.py",
          "validate-gate-checks.py"}
 
 # Wrong calls the parser alone accepts and the script must still answer with its example:
 # (script, args, words the error must hold). Run parse-only.
 AFTER_PARSE = [
-    ("prove-claim.py", ["claim", "--repo", "r", "--plan", "p", "--task", "1.1", "--claim", "1",
-                        "--break", "b", "--test", "t"], "give --build"),
-    ("prove-claim.py", ["req", "--repo", "r", "--plan", "p", "--task", "1.1", "--req", "1",
-                        "--check", "c"], "--check needs --break"),
-    ("prove-claim.py", ["deviation", "--repo", "r", "--plan", "p", "--task", "1.1",
-                        "--claim", "1", "--why", "short"], "10+ characters"),
-    ("prove-claim.py", ["req", "--repo", "r", "--plan", "p", "--task", "1.1",
-                        "--req", "first", "--check", "c"], "--req takes the requirement's number"),
-    ("review-ledger-check.py", ["--repo", "r"], "--plan and --stage are required"),
-    ("plan-flip-audit.py", ["p", "--vocab-replace"], "requires --vocab-file"),
-    ("plan-flip-audit.py", ["p", "--flip-threshold", "0"], "must be >= 1"),
-    ("owner-decision.py", ["match", "--plan", "p", "--rule", "spent-rounds", "--command", "c"],
+    ("owner-decision.py", ["match", "--plan", "p", "--rule", "wrong-check", "--command", "c"],
      "a standing rule never confirms a command"),
-    ("owner-decision.py", ["match", "--plan", "p", "--rule", "spent-rounds", "--require-command"],
+    ("owner-decision.py", ["match", "--plan", "p", "--rule", "wrong-check", "--require-command"],
      "a standing rule never confirms a command"),
 ]
 
@@ -206,10 +195,6 @@ def check_state_refusals(build):
             ("owner-decision.py", ["match", "--plan", str(plan)], tmp, "--at is needed"),
             ("owner-decision.py", ["match", "--plan", str(plan), "--at", "stage"], tmp,
              "--at stage needs --stage"),
-            ("prove-claim.py", ["claim", "--repo", str(repo), "--plan", str(plan), "--task",
-                                "1.1", "--claim", "1", "--break", "the diff text itself",
-                                "--test", "true", "--no-build-step", "no build here"],
-             tmp, "--break file not found"),
         ]
         for name, args, cwd, words in cases:
             what = f"{label}: {name} {args[0]} ({words})"
@@ -300,8 +285,6 @@ def check_plan_progress(build):
         plan.write_text(PLAN_FIXTURE)
         fill = {"<plan>": str(plan), "<repo>": str(repo), "<ref>": "HEAD"}
         cases = [
-            (["--dispatch-check"], 2),
-            (["--dispatch-check", str(plan), "--since"], 2),
             (["--stage-order-check", "--stage", "two"], 2),
             (["--stage-order-check", "--stage", "1"], 2),
         ]
@@ -336,26 +319,6 @@ def check_plan_progress(build):
                             r.stderr))
             else:
                 out.append((True, f"{what}: ends with an example it accepts", ""))
-    return out
-
-
-def check_claim_text(build):
-    """The commonest error: the claim's text passed to --claim, which takes a number."""
-    script = build / "skills/executing-plans/scripts/prove-claim.py"
-    label = f"{build.relative_to(REPO)}: prove-claim.py"
-    want = "--claim takes the claim's number (1 is the task's first claim), not its text"
-    out = []
-    for args in (["claim", "--repo", "r", "--plan", "p", "--task", "1.1",
-                  "--claim", "the parser refuses a bad line", "--break", "b", "--test", "t"],
-                 ["deviation", "--repo", "r", "--plan", "p", "--task", "1.1",
-                  "--claim", "the parser refuses a bad line", "--why", "w"]):
-        r = wrapped("parse", script, args)
-        example, _ = example_of(r.stderr)
-        if r.returncode == 2 and want in r.stderr and example and "--claim 1" in example:
-            out.append((True, f"{label} {args[0]}: a text --claim draws the number message", ""))
-        else:
-            out.append((False, f"{label} {args[0]}: a text --claim does not say it takes "
-                        "the claim's number and show `--claim 1`", r.stderr))
     return out
 
 
@@ -408,7 +371,6 @@ def main():
             for s in scripts:
                 jobs.append(pool.submit(check_argparse_script, build, s))
             jobs.append(pool.submit(check_plan_progress, build))
-            jobs.append(pool.submit(check_claim_text, build))
             jobs.append(pool.submit(check_plan_state_missing, build))
         for job in jobs:
             for good, msg, detail in job.result():

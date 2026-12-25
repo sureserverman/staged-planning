@@ -18,24 +18,12 @@ GROUPS = ('contract', 'storage', 'finish', 'rounds', 'dispositions', 'strategy')
 
 
 class Contract(unittest.TestCase):
-    def test_contract_and_corpus_cover_master_invariants(self):
-        corpus = json.loads((HERE / 'fixtures/workflow-recovery/manifest.json').read_text())
+    def test_contract_names_every_operation(self):
         contract = (HERE.parent / 'references/execution-state-contract.md').read_text()
-        self.assertEqual(set(corpus['invariants']), set(range(1, 12)))
         for operation in ('init', 'show', 'transition', 'begin-round', 'record-verification',
                           'complete-round', 'authorize', 'set-blocker', 'strategy-review',
                           'migrate', 'finish'):
             self.assertIn(operation, contract)
-        required = {'active-two', 'completed-two', 'missing', 'corrupt', 'partial-write',
-                    'interruption', 'concurrent', 'worktree', 'retry', 'extension',
-                    'no-go-repair', 'premises', 'baseline', 'environment', 'strategy'}
-        self.assertEqual(required, {case['id'] for case in corpus['cases']})
-        for case in corpus['cases']:
-            self.assertTrue(case['expected'])
-            self.assertTrue(case['invariants'])
-        handoff = json.loads((HERE.parent / 'scripts/workflow-recovery-manifest.json').read_text())
-        self.assertEqual(handoff['schema_version'], 2)
-        self.assertEqual(set(handoff['state_groups']), set(GROUPS))
 
 
 HID = 'h-' + '0123456789abcdef0123'
@@ -344,17 +332,6 @@ def finished_run_cases(Case):
                 self.call('show', status='no_active_plan')
                 classify = self.readers()[2]
                 self.assertEqual(json.loads(classify.stdout)['state']['disposition'], 'complete')
-                (self.repo/'replay.txt').write_text(' '.join(move))
-                self.git('add', 'replay.txt')
-                result = subprocess.run(['git', '-C', str(self.repo), '-c', 'user.name=Fixture',
-                    '-c', 'user.email=fixture@example.invalid', 'commit', '-qm',
-                    'Stage 1 green'], capture_output=True, text=True, timeout=20)
-                self.assertEqual(result.returncode, 0, (move, result.stderr))
-                result = subprocess.run(['bash', str(SCRIPT.parents[3]/'hooks/commit-check.sh')],
-                    input=json.dumps({'cwd': str(self.repo),
-                                      'tool_input': {'command': 'git commit -qm "Stage 1 green"'}}),
-                    capture_output=True, text=True, timeout=30)
-                self.assertEqual((result.returncode, result.stdout), (0, ''), (move, result.stderr))
 
         def test_replayed_init_after_finish_returns_its_original_receipt(self):
             (self.repo/'fixture-plan.md').write_text(FINISHED_PLAN + CLOSED)

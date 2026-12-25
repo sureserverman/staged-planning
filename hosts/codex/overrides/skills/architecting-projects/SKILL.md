@@ -259,7 +259,7 @@ the tree directly is `executing-plans`' job, gated by the plan.
 - **Researchers are spawned from an installed role.** A Codex plugin cannot ship agent
   roles, so this plugin's installer writes `planning:architecture-researcher` as a role under
   `$CODEX_HOME/agents`. Spawn the researchers together, then wait for every one; how:
-  `../executing-plans/references/dispatch.md` § How an agent is spawned on Codex.
+  the "On Codex" section of `../executing-plans/SKILL.md`.
 - **No role installed?** Research each candidate in this session, one after another, to
   the same output shape the role returns. Say so in the matrix's evidence column
   ("researched in-session: `planning:architecture-researcher` not installed"). Never present

@@ -17,7 +17,6 @@ from pathlib import Path
 import shlex
 import stat
 import subprocess
-import sys
 import uuid
 
 VERSION = 2
@@ -1555,11 +1554,6 @@ def execute(repo,operation,payload,expected=None,operation_id=None):
             state['receipts'][operation_id]={'request':request,'receipt':receipt}
             state['integrity']=digest({k:v for k,v in state.items() if k!='integrity'})
             validate(state)
-            if operation=='init':
-                said=take_baseline(owner,state['plan'])
-                if said:
-                    receipt['baseline']=said
-                    state['integrity']=digest({k:v for k,v in state.items() if k!='integrity'})
             if over:
                 archive_run(owner,over)     # only once nothing can refuse the new run
             # Snapshot first, pointer second: an interruption between them leaves a valid
@@ -1567,53 +1561,11 @@ def execute(repo,operation,payload,expected=None,operation_id=None):
             replace_json(directory,'plan-progress.json',state)
             if operation in ('init','migrate'):
                 publish_pointer(owner,state['run_id'])
-                if operation=='init':
-                    left=open_log(directory,state)
             elif operation=='finish':
                 # A finished run is read from its snapshot. Its pointer would outlive a
                 # removed worktree and refuse the next one that takes the same name.
                 left=tidy_pointer(owner)
             return {**receipt,**left}
-
-
-def open_log(directory,state):
-    """Write the dispatch log's opening row: the hook writes from the moment a run exists, so
-    from here a dispatch missing from the log was never made (run_record.log_opened). {} when
-    written, else why not, for the answer. A failure never stops a start."""
-    row={'ts':datetime.datetime.fromisoformat(state['updated']).isoformat(timespec='seconds'),
-         'event':'open','plan':state['plan'],'run_id':state['run_id']}
-    try:
-        fd=os.open('dispatch-log.jsonl',os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
-                   0o600,dir_fd=directory)
-        with os.fdopen(fd,'a') as f:
-            f.write(json.dumps(row)+'\n')
-        return {}
-    except OSError as e:
-        return {'dispatch_log':'no opening row: '+failure(e)}
-
-
-def take_baseline(owner,plan):
-    """Have plan-flip-audit.py copy a plan git does not track, before anything is ticked:
-    without that copy its findings 1, 3, 5 and 11 cannot run. What it did, for the receipt,
-    or None for a tracked plan. A failure is said, never raised: no audit stops a start."""
-    path=Path(owner['root'])/plan
-    try:
-        if not path.is_file():
-            return f'no audit baseline: no plan file at {path}'
-        real=path.resolve()        # the file the audit reads: a tracked link to it is no history
-        tracked=subprocess.run(['git','-C',str(real.parent),'--literal-pathspecs','ls-files','--error-unmatch','--',real.name],
-                               capture_output=True,text=True,timeout=10)
-        if tracked.returncode==0:
-            return None
-        p=subprocess.run([sys.executable,str(Path(__file__).resolve().with_name('plan-flip-audit.py')),str(path),
-                          '--snapshot','--repo',owner['root']],capture_output=True,text=True,timeout=30)
-        said=((p.stdout if p.returncode==0 else p.stderr).strip().splitlines() or ['no output'])
-        if p.returncode==0:
-            return said[0].removeprefix('plan-flip-audit: ')
-        kept=[l for l in said if 'baseline already exists' in l]
-        return 'audit baseline kept from an earlier start' if kept else 'no audit baseline: '+said[-1]
-    except (OSError,ValueError,subprocess.SubprocessError) as e:
-        return 'no audit baseline: '+failure(e)
 
 
 def result(repo,operation,payload,expected=None,operation_id=None):

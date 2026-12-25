@@ -22,11 +22,6 @@ makes a throwaway repo with a legacy plan state file, and reads what the hook pr
     card        with a run in flight in the payload's folder it prints the run card; with
                 none, or a payload that is not JSON, it prints nothing; it always exits 0
     whose run   the rollout's plan-state.py receipts name the run, in Codex's escaped rows
-  dispatch-log.sh (SubagentStart/SubagentStop)
-    logs        a start from a subdirectory at the repo root, with role and id, a stop as
-                a stop, and a payload over 128 KiB whole
-    inert       nothing written with no plan in flight, or through a symlinked .claude;
-                a non-string agent id is not logged
 """
 import atexit
 import datetime
@@ -226,95 +221,6 @@ try:
     check(d.get("decision") != "block", "finished run: a closed master lets the turn end")
     repo = repo_saved
 
-    log = os.path.join(repo, ".claude", "dispatch-log.jsonl")
-
-    def subagent(event, cwd, transcript=None, session="s1", agent="ag-1"):
-        payload = {"hook_event_name": event, "cwd": cwd, "session_id": session, "transcript_path": transcript,
-                   "agent_type": "planning:code-reviewer", "agent_id": agent}
-        return subprocess.run(["bash", os.path.join(hooks, "dispatch-log.sh")],
-                              input=json.dumps(payload), capture_output=True, text=True)
-
-    state()
-    r = subagent("SubagentStart", os.path.join(repo, "sub"))
-    with open(log) as fh:
-        rows = [json.loads(line) for line in fh]
-    check(r.returncode == 0 and r.stdout == "" and rows and rows[-1]["event"] == "start"
-          and rows[-1]["agent_type"] == "planning:code-reviewer" and rows[-1]["agent_id"] == "ag-1",
-          "a start from a subdirectory is logged at the repo root, with role and id")
-    big = {"hook_event_name": "SubagentStop", "cwd": repo, "agent_id": "ag-1",
-           "agent_type": "planning:code-reviewer", "last_assistant_message": "x" * 200_000}
-    subprocess.run(["bash", os.path.join(hooks, "dispatch-log.sh")], input=json.dumps(big),
-                   capture_output=True, text=True)
-    bad = {"hook_event_name": "SubagentStart", "cwd": repo, "agent_id": {"a": 1}}
-    subprocess.run(["bash", os.path.join(hooks, "dispatch-log.sh")], input=json.dumps(bad),
-                   capture_output=True, text=True)
-    with open(log) as fh:
-        rows = [json.loads(line) for line in fh]
-    check(len(rows) == 2 and rows[1]["event"] == "stop" and rows[1]["agent_id"] == "ag-1",
-          "a stop over 128 KiB is logged whole, as a stop; a non-string id is not logged")
-    os.remove(state_path)
-    subagent("SubagentStop", repo)
-    with open(log) as fh:
-        check(len(fh.readlines()) == 2, "nothing is logged with no plan in flight")
-    real = os.path.join(tmp, "elsewhere")
-    os.makedirs(real)
-    shutil.move(os.path.join(repo, ".claude"), os.path.join(real, ".claude"))
-    os.symlink(os.path.join(real, ".claude"), os.path.join(repo, ".claude"))
-    state()
-    subagent("SubagentStop", repo)
-    with open(os.path.join(real, ".claude", "dispatch-log.jsonl")) as fh:
-        check(len(fh.readlines()) == 2, "nothing is written through a symlinked .claude")
-
-    # A session in one run's folder that drives the run of another worktree.
-    # Codex 0.179.0 names the child's rollout at the start and the parent's at the stop; both
-    # payloads carry the parent's thread id as `session_id`. A clean child holds no receipt.
-    logs = {n: os.path.join(pair[n], ".claude", "dispatch-log.jsonl") for n in ("one", "two")}
-    # The rows the hook wrote: `plan-state.py init` writes the log's opening row, which is none.
-    lines = lambda n: [r for r in map(json.loads, open(logs[n])) if r["event"] != "open"] if os.path.exists(logs[n]) else []
-    parent, kid = "01a24cd4-5a26-7932-99d5-8df47756cc6e", "01a24ce6-5c6f-77f3-b87d-64c5b8ef483b"
-    day, later = (os.path.join(tmp, "codex-home", "sessions", "2026", "12", d) for d in ("21", "22"))
-    os.makedirs(day); os.makedirs(later)
-    parent_file = os.path.join(day, f"rollout-2026-12-21T23-50-00-{parent}.jsonl")
-    shutil.copy(rollout, parent_file)
-    kid_file = os.path.join(later, f"rollout-2026-12-22T00-01-00-{kid}.jsonl")
-    with open(kid_file, "w") as fh:
-        fh.write(json.dumps({"type": "session_meta", "payload": {"id": kid, "session_id": parent}}) + "\n")
-    subagent("SubagentStart", pair["one"], kid_file, parent, kid)
-    subagent("SubagentStop", pair["one"], parent_file, parent, kid)
-    check([x["event"] for x in lines("two")] == ["start", "stop"] and not lines("one"),
-          f"a subagent's start and stop are both logged to the run its session drives ({lines('one')}, {lines('two')})")
-    subagent("SubagentStart", pair["one"], os.path.join(tmp, "no-such-rollout"), agent="ag-2")
-    check([x["agent_id"] for x in lines("one")] == ["ag-2"] and len(lines("two")) == 2,
-          "with no rollout to read it goes to the folder's run")
-    subagent("SubagentStop", pair["one"], parent_file, parent, "ag-2")
-    check([x["event"] for x in lines("one")] == ["start", "stop"] and len(lines("two")) == 2,
-          "a stop goes to the log that holds the agent's start")
-
-    # A run held in a sibling linked worktree.
-    main = os.path.join(tmp, "wt-main")
-    os.makedirs(main)
-    wt = lambda *a: subprocess.run(["git", "-C", main, *a], capture_output=True, check=True)
-    subprocess.run(["git", "init", "-q", "--template=", main], check=True)
-    wt("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "base")
-    side, sib, two = (os.path.join(tmp, n) for n in ("wt-side", "wt-sib", "wt-two"))
-    for path in (side, sib):
-        wt("worktree", "add", "-q", "-b", os.path.basename(path), path)
-    doc = json.dumps({"plan": "plan.md", "phase": "task", "stage": 1, "task": "1.1"})
-    os.makedirs(os.path.join(sib, ".claude"))
-    with open(os.path.join(sib, ".claude", "plan-progress.json"), "w") as fh:
-        fh.write(doc)
-    subagent("SubagentStart", side)
-    slog = os.path.join(sib, ".claude", "dispatch-log.jsonl")
-    check(os.path.exists(slog) and len(open(slog).readlines()) == 1,
-          "a subagent from a linked worktree is logged to a sibling's run")
-    wt("worktree", "add", "-q", "-b", "wt-two", two)
-    os.makedirs(os.path.join(two, ".claude"))
-    with open(os.path.join(two, ".claude", "plan-progress.json"), "w") as fh:
-        fh.write(doc)
-    subagent("SubagentStart", side)
-    check(len(open(slog).readlines()) == 1
-          and not os.path.exists(os.path.join(two, ".claude", "dispatch-log.jsonl")),
-          "with two runs elsewhere a subagent goes in neither log")
 finally:
     shutil.rmtree(tmp)
 

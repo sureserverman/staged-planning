@@ -5,7 +5,7 @@ Why this exists: the gate heuristics state trigger rates measured over a corpus 
 plans. Real plans hold their owner's data, so they cannot be test fixtures in a
 public repo: the in-repo tests use synthetic plans built for each case, and the real
 corpus lives with its owner. This script is how that corpus still pins the classifiers.
-It runs validate-gate-checks.py, validate-dispatch.py and plan-flip-audit.py over every
+It runs validate-gate-checks.py and validate-dispatch.py over every
 plan, one plan at a time, and compares each plan's classifications with
 <dir>/expected.json.
 
@@ -26,20 +26,8 @@ What is compared, per plan and per tool:
   validate-gate-checks  exit code, the per-class counts and every separate-axis or
                         advisory count from its summary
   validate-dispatch     exit code, the count of each FAIL class, the count of notes
-  plan-flip-audit       exit code, the count of each finding and severity, and which
-                        checks ran
 Each plan's sha256 is recorded too, so a difference says whether the plan changed or
 the classifier did.
-
-plan-flip-audit runs without --repo, with the plan's own directory as its cwd. So
-findings 8-10 (which read a project repo's task commits) never run, and findings 1, 3
-and 5 read git history only when the plan itself sits in a git repository: there they
-run over the commits that touch the plan; elsewhere they run only from a --snapshot
-baseline under the plan's directory, and otherwise not at all (checks_run says which).
-For a frozen plan that matters: committing it, moving it into or out of a repository,
-rewriting the history that touches it, or a baseline appearing beside it can change its
-plan-flip-audit record while its sha256 stays the same, which reads as a classifier
-DIFF. Keep the home directory outside any repository, or re-record after such a move.
 
 A tool result that cannot be read is an error, never a recorded expectation. Each tool
 has a normal set of exit codes, from its own documentation: validate-gate-checks 0 or 1
@@ -47,8 +35,7 @@ with its "N gate check(s) across M file(s): …" summary, or 2 with its "found 0
 checks" line (a file with no gate check is a real outcome, recorded as rc 2 with no
 counts); validate-dispatch 0 or 1, printing only `note:` lines on stdout and `FAIL:`
 lines on stderr, with at least one FAIL when it exits 1 (its 2, an unreadable plan or
-sub-plan, is an error); plan-flip-audit 0, 1 or 4 with a JSON document on stdout (its
-2, a usage or internal error, is an error; 3 needs --require-all-checks, never passed).
+sub-plan, is an error).
 Anything else — an exit code outside that set, a missing summary, garbage, a tool that
 could not start — is an ERROR for that plan and tool. --write-expected then refuses
 (exit 2, nothing written, each plan and tool named), and a compare run fails (exit 1,
@@ -98,8 +85,6 @@ TOOLS = {
         REPO, "core", "skills", "planning-projects", "scripts", "validate-gate-checks.py"),
     "validate-dispatch": os.path.join(
         REPO, "core", "skills", "planning-projects", "scripts", "validate-dispatch.py"),
-    "plan-flip-audit": os.path.join(
-        REPO, "core", "skills", "executing-plans", "scripts", "plan-flip-audit.py"),
 }
 EXPECTED = "expected.json"
 FORMAT = 1
@@ -175,26 +160,7 @@ def dispatch_result(path):
     return {"rc": rc, "fail": dict(sorted(fails.items())), "notes": notes}
 
 
-def flip_result(path):
-    rc, out, err = _run("plan-flip-audit", [path, "--json"], os.path.dirname(path))
-    if rc not in (0, 1, 4):
-        raise ToolError(f"exit {rc} is not a result ({_said(rc, out, err)})")
-    try:
-        doc = json.loads(out)
-    except ValueError:
-        raise ToolError(f"output is not JSON ({_said(rc, out, err)})")
-    if (not isinstance(doc, dict) or not isinstance(doc.get("findings"), list)
-            or not isinstance(doc.get("checks_run"), list)
-            or not all(isinstance(f, dict) for f in doc["findings"])):
-        raise ToolError(f"JSON without findings and checks_run ({_said(rc, out, err)})")
-    found = collections.Counter(f"{f.get('finding')}:{f.get('severity')}"
-                                for f in doc["findings"])
-    return {"rc": rc, "findings": dict(sorted(found.items())),
-            "checks_run": sorted(doc["checks_run"])}
-
-
-READERS = {"validate-gate-checks": gate_result, "validate-dispatch": dispatch_result,
-           "plan-flip-audit": flip_result}
+READERS = {"validate-gate-checks": gate_result, "validate-dispatch": dispatch_result}
 
 
 def classify(path):

@@ -31,7 +31,7 @@ returns the original receipt.
 
 | When | Operation | Payload |
 |------|-----------|---------|
-| Preflight starts, on the run's branch (after git bootstrap's branch or worktree) | `init` | `{"plan": "<plan path>", "source": "<the owner's request, quoted>", "scope": "plan"}` (optional `budget`, the plan's remediation budget) |
+| Preflight starts, on the run's branch (after git bootstrap's branch or worktree) | `init` | `{"plan": "<plan path>", "source": "<the owner's request, quoted>", "scope": "plan"}` |
 | A stage opens (Step 3.0, before its first task) | `transition` | `{"phase": "task", "stage": 2}` — no task, so `owner-decision.py match` reads the stage the run is in, not the last gate. A `task` transition naming a `stage` and no `task` empties `task` and `task_desc`, so the bar shows `S2/…` and no task from the stage before. A `gate` transition keeps them, so the status-lag marker still reads the last task at the gate |
 | A task starts | `transition` | `{"phase": "task", "stage": 2, "task": "2.3", "task_desc": "<title>"}` |
 | A stage gate runs | `transition` | `{"phase": "gate", "stage": 2}` |
@@ -132,8 +132,5 @@ Done/total counts are **not** in the file — they come from the plan's authorit
 fields, so a forgotten update can never record wrong progress, only a wrong current-task
 label. The file is private local derived state: never commit it — during the git bootstrap,
 ensure `.claude/plan-progress.json` is gitignored (append it if the repo doesn't already
-ignore it), together with `.claude/commit-check-shown.json`, the notes
-the commit check has shown in this run, and `.claude/dispatch-log.jsonl`, which the plugin's dispatch-log hook
-appends to while a plan is in flight (`prove-claim.py` does not count untracked files in the
-top-level `.claude/`, so this is hygiene, not a proof prerequisite). For a master plan, the
+ignore it). For a master plan, the
 state file always points at the **sub-plan** currently executing.

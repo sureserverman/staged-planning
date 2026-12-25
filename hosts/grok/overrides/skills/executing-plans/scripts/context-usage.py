@@ -76,7 +76,7 @@ MAX_SESSIONS = 8
 MAX_GREENS = 64
 # Commits scanned between two readings; past this many only the tip is read.
 MAX_SCAN = 200
-# Core's gate-commit subject (plan-flip-audit.py STAGE_GREEN): a master's sub-plans may
+# Core's gate-commit subject (`Stage N green`): a master's sub-plans may
 # prefix it `Sub-plan K`.
 GREEN_SUBJECT = re.compile(r"^(?:Sub-plan\s+(\d+)\s+)?Stage\s+(\d+)\s+green\b", re.I)
 

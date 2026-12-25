@@ -161,7 +161,7 @@ def real_tree():
           f"the sweep sees the shipped agents and is not empty (saw {len(files)})")
     check(not any(f.replace(os.sep, "/").startswith(("plugins/", "packages/")) for f in files),
           f"the sweep reads the sources, never the generated copies ({files})")
-    check(sum(f.endswith(".toml") for f in files) >= 5, f"the Codex role templates are among them ({files})")
+    check(sum(f.endswith(".toml") for f in files) >= 4, f"the Codex role templates are among them ({files})")
     _, built, _ = pins.sweep(pins.REPO_ROOT)
     hosts = {b.replace(os.sep, "/").split("/")[0] + "/" + b.replace(os.sep, "/").split("/")[1]
              for b in built}

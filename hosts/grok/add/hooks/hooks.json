@@ -2,19 +2,6 @@
   "hooks": {
     "Stop": [
       {"hooks": [{"type": "command", "command": "bash \"${GROK_PLUGIN_ROOT}/hooks/plan-continue.sh\"", "timeout": 10}]}
-    ],
-    "PreToolUse": [
-      {"matcher": "run_terminal_command", "hooks": [{"type": "command", "command": "bash \"${GROK_PLUGIN_ROOT}/hooks/proof-guard.sh\"", "timeout": 10}]},
-      {"matcher": "spawn_subagent", "hooks": [{"type": "command", "command": "bash \"${GROK_PLUGIN_ROOT}/hooks/dispatch-log.sh\"", "timeout": 5}]}
-    ],
-    "PostToolUse": [
-      {"matcher": "run_terminal_command", "hooks": [{"type": "command", "command": "bash \"${GROK_PLUGIN_ROOT}/hooks/commit-check.sh\"", "timeout": 30}]}
-    ],
-    "SubagentStart": [
-      {"hooks": [{"type": "command", "command": "bash \"${GROK_PLUGIN_ROOT}/hooks/dispatch-log.sh\"", "timeout": 5}]}
-    ],
-    "SubagentStop": [
-      {"hooks": [{"type": "command", "command": "bash \"${GROK_PLUGIN_ROOT}/hooks/dispatch-log.sh\"", "timeout": 5}]}
     ]
   }
 }

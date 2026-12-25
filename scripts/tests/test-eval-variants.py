@@ -385,8 +385,7 @@ try:
             "R1": [],
             "R2": [(trunk, "## Run to completion — don't stop until you have to\n")],
             "R3": [(trunk, "## The plan is the authorization — dispatch without a confirmation turn\n"),
-                   (disp, "**These five preconditions are the whole check.**"),
-                   (disp, "Tasks that cleared the preconditions are already authorized.")],
+                   (disp, "Then dispatch without asking,")],
         }
         for rid, pairs in absent.items():
             for rel, text in pairs:
@@ -394,8 +393,8 @@ try:
                 got = read(os.path.join(rout, f"without-{rid}", rel))
                 check(text in with_text and text not in got,
                       f"real: without-{rid}/{rel} no longer holds {text.strip()[:50]!r}")
-        for rel, heading in ((trunk, "## Checklist\n"), (trunk, "## A bug found during execution is a class"),
-                             (disp, "## Select\n"), (disp, "Launch every task in S in a **single message**")):
+        for rel, heading in ((trunk, "## Checklist\n"), (trunk, "## Fixing\n"),
+                             (disp, "## Before dispatching\n"), (disp, "## Brief each agent\n")):
             for rid in ("R2", "R3"):
                 check(heading in read(os.path.join(rout, f"without-{rid}", rel)),
                       f"real: without-{rid}/{rel} keeps its neighbour {heading.strip()[:40]!r}")

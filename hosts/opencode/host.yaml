@@ -138,30 +138,8 @@ rewrites:
     replace: '(on OpenCode, a request to run `executing-plans` with `--adopt-handoff <id>`)'
   # This package's agents are registered by their bare file names.
   - glob: '**/*.md'
-    pattern: '\bplanning:(code-reviewer|architecture-researcher|design-handoff-reproducer|claim-verifier)\b'
+    pattern: '\bplanning:(code-reviewer|architecture-researcher|design-handoff-reproducer)\b'
     replace: '\1'
-  # A plan's roster names the agent a task routes to: the subagent tool takes an agent name.
-  - glob: skills/planning-projects/references/plan-document-template.md
-    pattern: 'with the subagent type it routes to'
-    replace: 'with the agent it routes to'
-  - glob: skills/planning-projects/references/plan-document-template.md
-    pattern: '<subagent_type>'
-    replace: '<agent>'
-  # The dispatch log names the agent a task call asked for under the key agent_name, and
-  # an untyped call runs OpenCode's built-in general agent. The writer and its one reader
-  # change together.
-  - glob: hooks/dispatch-log.sh
-    pattern: 'subagent_type'
-    replace: 'agent_name'
-  - glob: hooks/dispatch-log.sh
-    pattern: '"general-purpose"'
-    replace: '"general"'
-  - glob: skills/executing-plans/scripts/review-ledger-check.py
-    pattern: '<subagent_type>'
-    replace: '<agent>'
-  - glob: skills/executing-plans/scripts/review-ledger-check.py
-    pattern: 'subagent_type'
-    replace: 'agent_name'
   # OpenCode 2 names its shell tool `shell`; core's capture recipe says Claude's `Bash`.
   - glob: skills/applying-design-handoff/references/playwright-capture.md
     pattern: '\bBash\b'
@@ -178,6 +156,39 @@ rewrites:
   - glob: skills/*/SKILL.md
     pattern: '\A(---\n(?:(?!---\n).*\n)*?---\n)'
     replace: '\1\n> On OpenCode, `<planning-plugin>` is this package''s folder: the folder that holds `skills/`, `../..` from the base directory OpenCode prints with this skill. In a shell command use its absolute path, quoted.\n'
+  # What this host does where the skill dispatches, waits, asks or stops.
+  - glob: skills/executing-plans/SKILL.md
+    pattern: '\n(## Master plans\n)'
+    replace: |
+
+      ## On OpenCode
+
+      - **Dispatching** is the `subagent` tool with the agent's bare name; the calling agent needs the
+        `subagent` permission. The code review is `code-reviewer`, the demo runs on the built-in `general`. A
+        call returns at once and the result arrives later as a `<background-result>`, so send the whole batch and
+        then wait. If `subagent` is denied, a task runs here; a denied review or demo stops the run: say which
+        permission to grant.
+      - **Read what came back, never the exit status.** Under `opencode run` a refused permission can print a
+        preamble and exit 0. A records home outside the repo needs a `permission.external_directory` entry: check
+        that each edit landed.
+      - **Waiting**: OpenCode wakes the session when a background result lands, and moves a shell command that
+        outlasts its timeout to the background itself. Never run that command again. Stop a job or an agent with
+        the `cancel` tool and the id its launch returned, or `kill <pid>`.
+      - **A server restart ends no agent.** After its notice, wait for the agents already sent. For one whose
+        result is lost, call `subagent` with its `sessionID` and ask it once to report; never send the task again
+        while it may still be running. If its id is gone, ask the user. A shell command was cut off: look at what
+        it left before running it again.
+      - **Stopping on purpose is a state change first.** Unless `OPENCODE_PLAN_CONTINUE=0`, the idle hook sends a
+        run that is still `working` back to work. So run `plan-state.py set-blocker` or `finish` before the report
+        that asks or ends (`references/plan-continue-hook.md`).
+      - **Asking** uses the `question` tool; `opencode run` denies it, so number the options in the
+        `ACTION NEEDED:` block there.
+      - **Skills are loaded by name** (`backlog`, `decisions`, a platform stage-verify skill): auto-trigger is
+        unreliable. Mirror the plan in `todowrite` when this session has it.
+
+      ---
+
+      \1
 # What the host matrix reports for OpenCode, from the probe facts above and the package's
 # own suite. A note says where a claim was not measured.
 features:
@@ -186,31 +197,22 @@ features:
     note: 'the plugin''s setup registers each skill the package ships through ctx.skill.transform, and the server''s skill list held every one (probe, 2.5.1); each is invoked by its bare name (the names ruling), since natural-language auto-trigger is unreliable on OpenCode; a permission evaluate hook allows reads across the package folder, which OpenCode otherwise asks about as an external directory'
   - id: agents
     status: equivalent
-    note: 'no plugin manifest ships agents: the plugin''s setup creates the four through ctx.agent.transform, each named by its file name, with mode subagent, a `permissions` list and no model; the server''s agent list held them with no model (probe, 2.5.1). Lost: the per-agent model and effort pins core agents carry, as setup sets neither; reopen if OpenCode gains a provider-neutral per-agent model or effort setting a package can ship'
+    note: 'no plugin manifest ships agents: the plugin''s setup creates the three through ctx.agent.transform, each named by its file name, with mode subagent, a `permissions` list and no model; the server''s agent list held them with no model (probe, 2.5.1). Lost: the per-agent model and effort pins core agents carry, as setup sets neither; reopen if OpenCode gains a provider-neutral per-agent model or effort setting a package can ship'
   - id: review-dispatch
     status: native
-    note: 'a review is a subagent-tool dispatch of code-reviewer and an evaluator runs on the built-in general agent; the review ledger reads the dispatch log''s agent_name rows. The reviewer''s shell is held by src/read-only-shell.ts: OpenCode matches an agent''s shell rules against the text of each command, the last match deciding and * crossing spaces, so a rule cannot tell a redirect or an option from an argument; the hook reads the whole call before it runs and lets only reads through (live, 2.6.4: its reads ran, an agent told to write was refused)'
+    note: 'a review is a subagent-tool dispatch of code-reviewer and an evaluator runs on the built-in general agent. The reviewer''s shell is held by src/read-only-shell.ts: OpenCode matches an agent''s shell rules against the text of each command, the last match deciding and * crossing spaces, so a rule cannot tell a redirect or an option from an argument; the hook reads the whole call before it runs and lets only reads through (live, 2.6.4: its reads ran, an agent told to write was refused)'
   - id: parallel-dispatch
     status: native
     note: 'every selected task is dispatched through the subagent tool before waiting on any; on 2.5.1 a subagent runs in the background and its call returns at once, so the dispatches overlap; not measured live. A server restart ends no child: OpenCode wakes each session again, so a run waits for the agents already sent (session store, 2.6.4)'
   - id: stop-continue
     status: equivalent
     note: 'plan-continue.ts answers OpenCode''s experimental.idle session hook: when a turn ends while the owned run is working or repairing, or is finished with only its master''s close-out left, it admits core''s classifier reason with ctx.session.synthetic and the session answers it in the same execution (probed on 2.6.4 and 2.6.7); the hook adds input and cannot veto a stop; on by default, off with OPENCODE_PLAN_CONTINUE=0 on the server, capped by OPENCODE_PLAN_CONTINUE_MAX (default 25), one session driving a run'
-  - id: proof-guard
-    status: equivalent
-    note: 'proof-guard.ts runs core''s proof-guard.sh from a permission evaluate hook on the shell action, fed the call''s full command from execute.before, and sets effect deny with the script''s reason, which the model sees; it fails open; the package''s node suite checks the deny, no live session has exercised it yet'
-  - id: dispatch-log
-    status: equivalent
-    note: 'dispatch-log.ts turns a subagent call (input.agent), its child session.created with a parentID and the child session''s own execution end into payloads for core''s dispatch-log.sh, each dispatch row naming the agent under agent_name; on 2.5.1 a subagent runs in the background, so the call''s end is not the child''s; it never throws'
-  - id: commit-check
-    status: equivalent
-    note: 'commit-check.ts runs core''s commit-check.sh from execute.after on the shell tool and adds what it says to the result the model reads (checked live on OpenCode 2.5.1)'
   - id: handoff-envelope
     status: native
     note: 'the writer learns its id from $PLANNING_SUPERVISOR_ID_CMD, as on every host'
   - id: plan-progress
     status: native
-    note: 'the state file is written as on every host, and the build ships core''s plan-progress.py with its budget, stage-order and dispatch checks'
+    note: 'the state file is written as on every host, and the build ships core''s plan-progress.py with its budget and stage-order checks'
   - id: statusline
     status: equivalent
     note: 'the package''s TUI part (src/tui.tsx, export ./tui) draws the bar on its own lines directly above the prompt (the session.composer.top slot, so in a session only, not on the home screen), each row the status line''s own text and colours (the tree glyph under a master, the names on one column, the 20-cell bar; a row longer than the slot is cut with …), refreshed every 2 seconds, from the package''s one opencode.json plugins entry; it needs no dependencies, as OpenCode 2.5.1 and 2.6.4 serve @opencode/plugin/tui and solid-js themselves. statusline-install.py and statusline-chain.sh do not ship'

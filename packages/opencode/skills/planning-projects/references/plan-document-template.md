@@ -39,14 +39,13 @@ above. An entry covers only the case it names; execution still stops on anything
 
 - **OD-1** — [the decision, in one line] — owner, YYYY-MM-DD: "[their words]" — applies to: [one place: Preflight, close-out, Stage N or Task N.M] (`[each command it covers]`)
 - **OD-2** — [the decision] — ask at execution — applies to: [the case]
-- **OD-3** — [the answer] — owner, YYYY-MM-DD: "[their words]" — applies to: Rule spent-rounds
+- **OD-3** — [the answer] — owner, YYYY-MM-DD: "[their words]" — applies to: Rule wrong-check
 
 ## Preflight
 
 - [ ] [Check 1]: [how to verify]
 - [ ] [Check 2]: [how to verify]
-- [ ] Review scope declared — `review-scope: <none|light|standard|high> — [why, in one clause]`. Emit it in exactly that form: it is the string the executor restates in every gate report, so a plan and its gates read the same. Undeclared means `standard`; a risk-listed area (security/auth, data-destructive, public API, schema/migration) sets `high` whatever the size (`planning/skills/executing-plans/references/review-scope.md`)
-- [ ] Dispatch roster — `<n> of <total> tasks`: every `Dispatch: YES` task below, with the agent it routes to (`planning/skills/executing-plans/references/stack-routing.md`) — `[Task N.M → <agent>, …]`, or `0 tasks` if the plan has none. The count is what `plan-progress.py --dispatch-check` checks each task's `Executor:` record against at close-out
+- [ ] Review scope — `review-scope: <none|light|standard> — [why, in one clause]` (`planning/skills/executing-plans/references/review-scope.md`)
 
 **Test-scope commands** (per test-scope-tiers.md — only when the full suite exceeds ~5 min):
 - stage-scope: [cheap checks in full + expensive suites for touched modules; no clean]
@@ -70,10 +69,9 @@ above. An entry covers only the case it names; execution still stops on anything
      changes it. A stage whose result only a later stage or the project's own tests consume
      omits Outcomes.
      An Outcome the session cannot show by its user's route, with what exists today,
-     ends with `*(needs: <what a person would need to show it>)*`: the demo sheet records
+     ends with `*(needs: <what a person would need to show it>)*`: the demo reports
      it as `not shown here` and the owner is asked about the merge while the plan is written.
-     Keep only Outcomes bullets under the field; indent a wrapped line. The commit hook
-     refuses any other line there rather than drop the bullets after it. -->
+     Keep only Outcomes bullets under the field; indent a wrapped line. -->
 **Depends on:** none
 **Blocks:** Stage 2
 **Risk:** LOW | MEDIUM | HIGH — [reason]
@@ -84,8 +82,7 @@ above. An entry covers only the case it names; execution still stops on anything
 **Early premise:** [actual artifact/route, concrete smoke invocation, evidence reference]
 **Evidence claim:** [synthetic / retrospective / prospective / live_local_protocol; claim limits]
 **Remaining authorized work:** [what proceeds if this premise or requested live claim is blocked]
-These stay on the stage; Step 3.0 runs the early premise's smoke as one of its premise
-checks and records it in the worksheet, never a second worksheet. A fixture cannot establish live AI usefulness. -->
+Step 3.0 runs the early premise's smoke with its premise checks. A fixture cannot establish live AI usefulness. -->
 
 ### Task 1.1: [description]
 - **Status:** [ ]
@@ -93,15 +90,8 @@ checks and records it in the worksheet, never a second worksheet. A fixture cann
 - **Blocks:** Task 1.2
 - **Dispatch:** YES
 - **Scope:** [the set this task sweeps — omit for a single-artifact task]
-- **Proof:** required  <!-- OPTIONAL: only on a task whose diff touches a risk-listed path or whose product is a checker that produces a verdict (task-fields.md § `Proof:`); omit on every other task -->
 - **Test:** `[exact command or criterion]`
 - **Red-Green max cycles:** 3
-
-<!-- Only for comparison experiments: name the original receipt and bound candidate,
-     baseline, evidence/split/rubric/dependency identities. Declare evidence class and
-     availability/schema/support/usefulness/preference separately, including unknown.
-     Follow executing-plans/references/evaluation-evidence-contract.md; reused evidence
-     keeps original experiment attribution and never becomes a fresh success. -->
 
 ### Task 1.2: [description]
 - **Status:** [ ]
@@ -126,11 +116,8 @@ checks and records it in the worksheet, never a second worksheet. A fixture cann
 - [ ] [Class predicate — the sweep that proves a set-wide property, e.g. `! grep -rl '<the stale claim>' <scope>`]
 - [ ] [No regressions in touched scope (stage-scope — see references/test-scope-tiers.md); a stage that changes no code names its validators, build check and the tests naming its files instead]
 - [ ] [Stage goal verified end-to-end]
-<!-- The plan's **Outcomes:** get one evaluator, at its last gate, at `standard` and `high`,
-     grading every stage's lines as their user, unless a recorded goal command decides it (below `high`, every
-     Outcome decided by a ticked gate command; executing-plans stage-gate.md § Skipped when
-     a recorded command decides the goal); do not restate them here. A `(judgment)` line also buys an
-     evaluator dispatch, and a fresh evaluator never returns empty-handed. Add one only where
+<!-- The plan's **Outcomes:** get one demo, at its last gate, at scope `standard`; do not
+     restate them here. A `(judgment)` line also buys an agent. Add one only where
      a reader decides something else no command can, and say what:
 - [ ] **(judgment)** [what a reader decides here that no command can] -->
 

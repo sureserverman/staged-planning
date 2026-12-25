@@ -29,7 +29,7 @@ every gate box is ticked). A finished stage is history: its old gate checks ran 
 and a migration keeps them as they are. Each gap ID names one format change since before
 1.0 (`gaps` lists them; references/format-generations.md says which version made each).
 The validators' failures over the open part pass through as `V-<CLASS>`:
-validate-gate-checks.py (and its TEST-COMMAND-AFTER-DASH note) and
+validate-gate-checks.py and
 validate-dispatch.py --cutover 0000-01-01, so an old plan is held to today's rules.
 
 snapshot copies a plan to .pre-migrate/<name>.orig before any write; verify checks a
@@ -77,7 +77,7 @@ GAPS = {
     "G-OUTCOMES": "no open stage carries `**Outcomes:**` (before 1.0)",
     "G-OWNER-MISSING": "no `## Owner decisions` section (1.1.0)",
     "G-OWNER-FORM": "`owner-decision.py check` refuses the section (1.1.1)",
-    "G-RULES": "fewer than the five `Rule <kind>` entries (four since 2.4.0, person-check since 5.6.0)",
+    "G-RULES": "fewer than the three `Rule <kind>` entries (wrong-check, unshown-outcome, person-check)",
     "G-GATE-HEADING": "an open stage's gate is not a `### Stage N Gate` heading (1.2.0)",
     "G-GOAL": "the final gate has no `(goal)` check, or every gate has one (2.3.0)",
     "G-ROUTING": "the open part cites the retired `dispatching-parallel-agents` path (2.0.0)",
@@ -414,8 +414,6 @@ def validator_gaps(text, path, s, open_entries):
                 out.add("V-SELECTOR-UNMATCHED")
         if "task-test-unscoped field(s)" in gate_out:
             out.add("V-TASK-TEST-UNSCOPED")
-        if ": TEST-COMMAND-AFTER-DASH" in gate_out:
-            out.add("V-TEST-COMMAND-AFTER-DASH")
         if "found 0 gate checks" in gate_out:
             out.add("V-NO-GATE-CHECKS")
         _, disp_out = _run(VALIDATE_DISPATCH, "--cutover", "0000-01-01", copy)

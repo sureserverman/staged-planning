@@ -58,7 +58,6 @@ try:
     gitenv = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
     subprocess.run(["git", "init", "-q", "-b", "main", "--template=", repo], check=True, env=gitenv)
     state_path = os.path.join(repo, ".claude", "plan-progress.json")
-    log_path = os.path.join(repo, ".claude", "dispatch-log.jsonl")
 
     def state(phase="task", task="2.1"):
         ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -101,82 +100,9 @@ try:
                        .replace("bash ", "").strip('"')) for c in cs)
     check(ships(commands("Stop")) and "plan-continue.sh" in " ".join(commands("Stop")),
           "Stop runs the shipped plan-continue.sh")
-    check(ships(commands("PreToolUse", "run_terminal_command"))
-          and "proof-guard.sh" in " ".join(commands("PreToolUse", "run_terminal_command")),
-          "PreToolUse on run_terminal_command runs the shipped proof-guard.sh")
-    check(ships(commands("PostToolUse", "run_terminal_command"))
-          and "commit-check.sh" in " ".join(commands("PostToolUse", "run_terminal_command")),
-          "PostToolUse on run_terminal_command runs the shipped commit-check.sh")
-    for ev, tool in (("PreToolUse", "spawn_subagent"), ("SubagentStart", None), ("SubagentStop", None)):
-        check(ships(commands(ev, tool)) and "dispatch-log.sh" in " ".join(commands(ev, tool)),
-              f"{ev}{' on ' + tool if tool else ''} runs the shipped dispatch-log.sh")
-    check(not any(commands(e, t) for e in ("PreToolUse", "PostToolUse") for t in ("Bash", "Agent", "Task")),
-          "no hook is wired to Claude Code's tool names")
+    check(set(config) <= {"Stop", "SessionStart", "PreCompact", "PostCompact"}, f"no hook on a tool call ({sorted(config)})")
 
-    # --- commits
     state()
-
-    def shell(cmd, event="PreToolUse", snake="pre_tool_use"):
-        p = base(snake, event)
-        p.update(toolName="run_terminal_command", tool_name="run_terminal_command",
-                 toolInput={"command": cmd, "description": "x"},
-                 tool_input={"command": cmd, "description": "x"}, toolUseId="t1", tool_use_id="t1")
-        return fire(event, p, tool="run_terminal_command")
-
-    def denied(res):
-        for _, so in res:
-            try:
-                d = json.loads(so)
-            except ValueError:
-                continue
-            h = d.get("hookSpecificOutput") or {}
-            if h.get("permissionDecision") == "deny" or d.get("decision") == "deny":
-                return True
-        return False
-    journal = os.path.join(repo, ".git", "prove-claim-journal.json")
-    open(journal, "w").write("{}")
-    check(denied(shell("git commit -a -m x")), "a commit while a proof may have the code broken is denied")
-    check(not denied(shell("git status")), "an ordinary git command is not denied")
-    os.remove(journal)
-    check(not denied(shell("git commit -a -m x")), "an ordinary commit is not denied")
-
-    def told(res):
-        return " ".join(json.loads(so)["hookSpecificOutput"]["additionalContext"] for _, so in res if so.strip())
-    after = lambda cmd: told(shell(cmd, "PostToolUse", "post_tool_use"))
-    plan_file = os.path.join(tmp, "p-plan.md")
-    open(plan_file, "w").write("# Plan\n\n### Task 9.1: calc\n- **Status:** [ ]\n- **Proof:** required\n- It adds.\n"
-                               "- **Test:** `python3 t.py` — it adds (red if it subtracts)\n")
-    after("git status")
-    subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
-                    "--allow-empty", "-m", "Stage 9 Task 9.1: calc"], check=True, env=gitenv)
-    check("Task 9.1 claim 1: no record" in after("git commit -m x"),
-          "an unproven task commit is named to the agent after the command")
-    check(after("git status") == "", "and once for that HEAD")
-    os.remove(plan_file)
-
-    # --- dispatch
-    if os.path.exists(log_path):
-        os.remove(log_path)
-    p = base("pre_tool_use", "PreToolUse")
-    ti = {"description": "Stage 2 Tier-2 review", "prompt": "go", "subagent_type": "planning:code-reviewer"}
-    p.update(toolName="spawn_subagent", tool_name="spawn_subagent", toolInput=ti, tool_input=ti)
-    fire("PreToolUse", p, tool="spawn_subagent")
-    p = base("subagent_start", "SubagentStart")
-    p.update(subagentId="child-1", subagentType="planning:code-reviewer", description="Stage 2 Tier-2 review")
-    fire("SubagentStart", p)
-    p = base("subagent_stop", "SubagentStop", sid="child-1")
-    p.update(phase="gate", subagentId="child-1", subagentType="planning:code-reviewer",
-             stopHookActive=False, stop_hook_active=False, lastAssistantMessage="done",
-             last_assistant_message="done")
-    fire("SubagentStop", p)
-    rows = [json.loads(l) for l in open(log_path)] if os.path.exists(log_path) else []
-    check(any(r.get("event") == "dispatch" and r.get("subagent_type") == "planning:code-reviewer"
-              and r.get("description") == "Stage 2 Tier-2 review" for r in rows),
-          "a spawn_subagent call writes its dispatch line")
-    check(any(r.get("event") == "start" and r.get("agent_id") == "child-1"
-              and r.get("agent_type") == "planning:code-reviewer" for r in rows)
-          and any(r.get("event") == "stop" and r.get("agent_id") == "child-1" for r in rows),
-          "SubagentStart and SubagentStop write start and stop lines with the agent's id")
 
     # --- stop
     def stop(message, active=False, reason="end_turn", opt="1", sid="a"):

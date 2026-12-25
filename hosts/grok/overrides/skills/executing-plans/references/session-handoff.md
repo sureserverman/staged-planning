@@ -158,10 +158,8 @@ the owner's request. A supervisor must resolve its project directory to the same
    (`../scripts/handoff-envelope.py`; it prints `h-` and 20 hex characters.)
 1. First, stop every background shell, monitor and agent this run started,
    whether or not its result was used, by the id each launch result and completion
-   notification carried (`TaskStop`). Then run `python3 <planning-plugin>/skills/executing-plans/scripts/review-ledger-check.py --unstopped --repo <repo root>`
-   and stop each agent it lists (exit 1) the same way. The notes' `running:` line then reads
-   `running: none`; with no log (exit 3), `running: NOT RUN` beside the ids noted at launch,
-   each stopped. Work that still has to finish is a reason not to hand off yet, never a
+   notification carried (`TaskStop`). The notes' `running:` line then reads
+   `running: none`. Work that still has to finish is a reason not to hand off yet, never a
    reason to leave it running.
 
    Then run `checkpoint`, which writes the `RESUME HERE` block; never write it by hand:
@@ -179,9 +177,8 @@ the owner's request. A supervisor must resolve its project directory to the same
    `cwd:`, `branch:`, `plan:`, `next:`), turns every older block heading into
    `**Earlier RESUME HERE (`, and reads the result back as the successor will before it
    writes: a successor's `handoff-envelope.py verify` reads the plan's last block and checks
-   its `handoff_id:`, `cwd:` and `branch:` against the handoff. The notes are the gate
-   report's `dispatch:`, `review:` and `residuals:` lines, verbatim, the `running:` line
-   above, and `**Decisions in force:** <IDs>`; a notes line that is a heading, a fence or one
+   its `handoff_id:`, `cwd:` and `branch:` against the handoff. The notes are the
+   stage handoff note's `**Left over:**` line, the `running:` line above, and `**Decisions in force:** <IDs>`; a notes line that is a heading, a fence or one
    of the six fields is refused (exit 2, as is an unreadable notes file or a `--reason` of
    more than one line). At a sub-plan boundary in this same root, the block goes in the next
    sub-plan: the plan the held run is on (`close-out.md` § Last step, every close-out). Run

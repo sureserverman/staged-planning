@@ -24,8 +24,7 @@ That install is a copy. After a `git pull`, run `grok plugin uninstall planning`
 it again: `grok plugin update` reports "already live" and leaves the old copy (Grok 2.0.15).
 
 Trust each project folder you plan in. In a folder you have not trusted, Grok asks, and
-holds the plugin's hooks back until you do; the planning hooks are what keep a run going
-and log its reviews. Run `/hooks-trust` once in the project, or start Grok there with
+holds the plugin's hooks back until you do; the planning hook is what keeps a run going. Run `/hooks-trust` once in the project, or start Grok there with
 `--trust`.
 
 ## Skills
@@ -44,8 +43,7 @@ and log its reviews. Run `/hooks-trust` once in the project, or start Grok there
 | `/project-maturity` | the ship-readiness checklist |
 | `/migrating-plans` | an old plan brought to the current format, done work kept |
 
-The agents are `planning:code-reviewer`, `planning:claim-verifier`,
-`planning:architecture-researcher` and `planning:design-handoff-reproducer`. They carry no
+The agents are `planning:code-reviewer`, `planning:architecture-researcher` and `planning:design-handoff-reproducer`. They carry no
 model, so each runs on the model of the session that spawns it.
 
 ## Hooks
@@ -54,15 +52,6 @@ model, so each runs on the model of the session that spawns it.
   record: a blocker recorded with `plan-state.py set-blocker`, a finished run (unless
   only its master plan's close-out is left), a measured handoff and stale state end the turn. It is opt-in per session: start Grok with
   `GROK_PLAN_CONTINUE=1`. `GROK_PLAN_CONTINUE_MAX` caps continuations with no movement.
-- **proof-guard** (PreToolUse, `run_terminal_command`). It denies a commit while a
-  `prove-claim.py` run has, or may have left, the code broken.
-- **commit-check** (PostToolUse, `run_terminal_command`). While a plan is in flight it looks at each new
-  commit after the command that made it. A task the plan marks `Proof: required` with no
-  valid proof, or a stage closed without its reports, is named to the agent, which fixes it
-  with a follow-up commit. Nothing is installed in your project.
-- **dispatch-log** (PreToolUse on `spawn_subagent`, SubagentStart, SubagentStop). Logs
-  each spawned agent, so `review-ledger-check.py` can check a gate's claimed reviews
-  against the agents that actually started.
 
 ## The progress bar
 

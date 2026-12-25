@@ -3,7 +3,7 @@
  *
  * Load it by listing the package's folder in the config's `plugins` array. The default
  * export is a plain definition {id, setup}, with no import from @opencode/plugin, so the
- * package loads with no dependencies installed. setup() does three things.
+ * package loads with no dependencies installed. setup() does two things.
  *
  * 1. REGISTERS the package's skills, agents and commands through the context's transforms:
  *      skills    each skills/<name>/SKILL.md is added by ctx.skill.transform, id and name
@@ -34,12 +34,6 @@
  *    for a configured deny (its permission hook rules), and the hook leaves a deny alone
  *    besides, so a user's deny still wins.
  *
- * 3. GUARDS AND LOGS through three adapters: proof-guard.ts (a commit while a proof has
- *    the code broken is denied, with the reason), commit-check.ts (a new task commit with
- *    no proof is named in the command's result) and dispatch-log.ts (a subagent's
- *    dispatch, start and stop are logged, and the logger never throws). The returned
- *    cleanup stops the log's event listener.
- *
  * setup() never throws: a failure in one step is reported on stderr and the others run.
  *
  * Frontmatter is read by a small YAML subset, enough for the files this package ships:
@@ -47,17 +41,14 @@
  * scalars, and a list or map written as one line of JSON. A block list, an anchor, an
  * alias, a tag or a tab indent is refused rather than guessed at.
  *
- * Erasable TypeScript only, as proof-guard.ts.
+ * Erasable TypeScript only: Node strips the types, so no enum, namespace or parameter property.
  */
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createDispatchLog } from "./dispatch-log.ts";
 import { createPlanContinue, createRunDriver } from "./plan-continue.ts";
 import { createRunCard } from "./run-card.ts";
 import { createReadOnlyShell, GUARDED } from "./read-only-shell.ts";
-import { createProofGuard } from "./proof-guard.ts";
-import { createCommitCheck } from "./commit-check.ts";
 
 type YamlMap = Record<string, unknown>;
 type Rule = { action: string; resource: string; effect: string };
@@ -516,9 +507,6 @@ export default {
       ["agents", registerAgents],
       ["commands", registerCommands],
       ["permission", allowPackageReads],
-      ["proof-guard", (c: any) => createProofGuard()(c)],
-      ["commit-check", (c: any) => createCommitCheck()(c)],
-      ["dispatch-log", (c: any) => createDispatchLog()(c)],
       ["run-driver", (c: any) => createRunDriver()(c)],
       ["plan-continue", (c: any) => createPlanContinue()(c)],
       ["run-card", (c: any) => createRunCard()(c)],

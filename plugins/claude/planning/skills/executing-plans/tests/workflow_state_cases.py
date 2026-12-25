@@ -549,35 +549,6 @@ class ProjectionReaders(Case):
         self.assertNotEqual(json.loads(result.stdout).get('decision'),'block')
         self.assertEqual(before,path.read_bytes())
 
-    def test_terminal_owned_state_releases_commit_check_and_dispatch_observer(self):
-        plan=self.repo/'fixture-plan.md'
-        plan.write_text('# Fixture plan\n### Task 1.1: Old task\n- **Status:** [x]\n- **Test:** `python3 test.py` — old claim (red if previous break)\n\n**Completed:** 2026-12-01 — commits: abc1234\n')
-        self.init()
-        hooks=SCRIPT.parents[3]/'hooks'
-        observer=['bash',str(hooks/'dispatch-log.sh')]
-        event=json.dumps({'hook_event_name':'PreToolUse','tool_name':'Agent',
-            'tool_input':{'description':'fixture dispatch','subagent_type':'general-purpose'}})
-        env={**os.environ,'CLAUDE_PROJECT_DIR':str(self.repo)}
-        subprocess.run(observer,input=event,text=True,env=env,check=True,timeout=10)
-        log=self.repo/'.claude/dispatch-log.jsonl';self.assertTrue(log.exists())
-        before=log.read_bytes()
-        self.call('finish',{'evidence':'fixture old plan complete'})
-        subprocess.run(observer,input=event,text=True,env=env,check=True,timeout=10)
-        self.assertEqual(log.read_bytes(),before)
-        log.unlink()
-        subprocess.run(observer,input=event,text=True,env=env,check=True,timeout=10)
-        self.assertFalse(log.exists())
-        (self.repo/'next.txt').write_text('unrelated next plan work')
-        self.git('add','next.txt')
-        result=subprocess.run(['git','-C',str(self.repo),'-c','user.name=Fixture',
-            '-c','user.email=fixture@example.invalid','commit','-qm','Task 1.1: next plan task'],
-            capture_output=True,text=True,timeout=10)
-        self.assertEqual(result.returncode,0,result.stderr)
-        result=subprocess.run(['bash',str(hooks/'commit-check.sh')],cwd=self.repo,
-            input=json.dumps({'cwd':str(self.repo),'tool_input':{'command':'git commit -qm x'}}),
-            text=True,capture_output=True,timeout=30)
-        self.assertEqual((result.returncode,result.stdout),(0,''),result.stderr)
-
     def test_owned_reader_uses_protocol_bound_above_legacy_read_limit(self):
         self.init(task_desc='fixture description '+('x'*300000))
         result=self.reader('plan_continue_classify.py','--inputs',stdin={'cwd':str(self.repo)})
@@ -611,21 +582,10 @@ class ProjectionReaders(Case):
                 env={**os.environ,'PLAN_CONTINUE':'1'})
             self.assertEqual(result.returncode,0)
             self.assertIn('state_error',result.stdout+result.stderr)
-            hooks=SCRIPT.parents[3]/'hooks'
             if broken is None:
                 self.assertFalse(path.exists())
             else:
                 self.assertEqual(path.read_text(),broken)
-            # The commit check says it cannot establish a plan, once for this HEAD, and
-            # names no finding.
-            marker=self.repo/'.git/planning-commit-check.json'
-            marker.unlink(missing_ok=True)
-            result=subprocess.run(['bash',str(hooks/'commit-check.sh')],cwd=self.repo,
-                input=json.dumps({'cwd':str(self.repo),'tool_input':{'command':'git commit -m x'}}),
-                text=True,capture_output=True,timeout=30)
-            self.assertEqual(result.returncode,0)
-            self.assertIn('state_error',result.stdout)
-            self.assertNotIn('NOT PROVEN',result.stdout)
 
 
 class Dispositions(Case):

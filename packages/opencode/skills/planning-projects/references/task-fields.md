@@ -3,58 +3,12 @@
 The per-field rules a plan's tasks carry. `planning-projects` Phase 2 sets the
 structure; this is the reference for each field's exact semantics.
 
-### `Review:` — an authored field, never an executor's
+### `Review: skip` — the owner's field
 
-**What the plan's declared review tier already decides, this field does not.**
-`executing-plans` scales its review machinery to the plan's cumulative diff
-(`../../executing-plans/references/review-scope.md`): at `none`, `light` and `standard`
-there is **no per-task review at all**, and at `high` each risk-listed task gets one. So the common
-case needs no annotation in either direction — the tier has already answered.
-
-The field exists for the two exceptions, and it takes two values:
-
-| Value | Means | Use when |
-|---|---|---|
-| `Review: skip` | do not review this task even though the tier would | the tier is `high` and this one task is non-code or throwaway |
-| `Review: required` | review this task even though the tier would not | the plan is `light`/`standard` overall but *this* task's `Scope:` names a risk-listed path |
-
-`Review: required` is what keeps a single dangerous task from dragging a whole plan up a
-tier — the cheaper and more honest move than declaring `high` for nine tasks because one
-of them touches auth.
-
-**Grant it by path, never by word.** Mark `Review: required` only on a task whose `Scope:`
-names a risk-listed path: the function that checks a credential, the statement that drops
-or migrates a table, the signature a downstream caller binds to. The list and its reading
-are in `../../executing-plans/references/review-scope.md` § Risk-listed names a path. A
-task whose text mentions identity, permission or protocol, and whose diff
-touches no such path, does not get it: the stage's Tier-2 pass reads that diff anyway.
-Granted by those words, the field landed on 8 of 17 tasks in one master plan
-(one owner's run, 2026-10-26), and each bought a review and a re-review that Tier-2 repeated.
-
-**Both values are the user's to author, never the executor's.** The field exists in this
-template precisely so the annotation has a provenance: it lands in the plan the user reads
-and approves, before execution starts. Do not add `skip` on your own judgment that a task
-looks trivial — `executing-plans` already auto-skips genuinely non-code diffs (docs-only,
-config-only, pure version bumps) without any annotation, so the field is not needed for
-that case. An executor that adds it mid-run is recording its own decision as the user's,
-which is why `executing-plans` snapshots these annotations at Preflight and honors only
-the ones present at the run's base commit (`../../executing-plans/SKILL.md` § Dispatch
-roster, and `../../executing-plans/references/integration.md` § Review opt-out).
-
-Omit the field entirely on every task the user did not name. An absent field means "let
-the tier decide", which is the right answer for almost every task; `Review: run` is not a
-thing.
-
-### `Proof:` — the one task in a plan that owes a mutation proof
-
-A task owes a `prove-claim.py` record only when the plan marks it `Proof: required`. Mark a
-task whose diff touches a risk-listed path (the same reading as `Review: required` above),
-or whose product is a checker that produces a verdict — a validator, an audit, a gate. That
-task pays one mutation proof, for its first claim and each claim marked `(red if …)`
-(`../../executing-plans/SKILL.md` Step 3.3 rule 4a). It buys the one check nothing else
-makes: that the test can fail. Any other task goes from green to its commit, and the record
-audit and the commit check ask nothing of it. The field takes one value; `Proof: skip` is not
-a thing, because an absent field already means no proof is owed.
+Marks a task the owner does not want reviewed. Only the owner's yes writes it, before execution
+starts; the run honors none it added itself
+(`../../executing-plans/references/review-scope.md` § Opting out). Diffs without code are skipped
+without it. Omit it on every other task.
 
 ### `Test:` — the outcome, and a way to go red
 
@@ -82,8 +36,6 @@ Suppose a field reads "`python3 tests/test_x.py` — it parses; the doc says so:
 `grep -q 'parses' docs/x.md`". The grep comes after the dash, so nothing runs it, and that
 claim cannot be proven. Chain a claim's own command into the one before the dash with `&&`:
 "`python3 tests/test_x.py && grep -q 'parses' docs/x.md` — it parses; the doc says so".
-`validate-gate-checks.py` notes a field with a command after the dash
-(TEST-COMMAND-AFTER-DASH, advisory).
 
 **It never checks what the task was for.** A task that exists to prepare something for later
 tasks — a scaffold that owns the build file so parallel siblings need not touch it — is done
@@ -101,7 +53,7 @@ and no scoped run can see it.
 
 **It runs only where its author does.** A task that reads or writes system files names, in
 its `Test:`, which lines of the **Environment checklist**
-(`../../executing-plans/references/stage-gate.md` § Deep code review (Tier 2)) its test bed
+(`../../executing-plans/references/stage-gate.md` § The code review) its test bed
 covers, or says why none applies. The variants a bed most often leaves out, from that list:
 a caller without the group, a root-owned or unreadable file, a missing file, a symlink, an
 older peer version. A bed that copies the
@@ -179,7 +131,7 @@ The retired spelling of this field is `Parallel:`; parsers accept both.
 > | `../SKILL.md` § Stage structure | the definition itself — the authority |
 > | `../SKILL.md`, load-bearing rules list | trunk summary of its own definition |
 > | here | how to mark the field when authoring |
-> | `../../executing-plans/references/dispatch-fidelity.md` | an inline task and a dispatched one leave the same diff, so the roster and the trailer record who ran it |
+> | `../../executing-plans/references/dispatch.md` | an inline task and a dispatched one leave the same diff |
 > | `../../executing-plans/references/task-execution.md` | a sibling touching the same file decides when a task runs, not who runs it |
 > | `../../executing-plans/references/dispatch.md` | approval came with the plan, so do not re-confirm; and `|S| = 1` runs inline unless it would crowd the context |
 >

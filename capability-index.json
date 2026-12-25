@@ -11,16 +11,6 @@
       "requires_enablement": true
     },
     {
-      "description": "Use to prove a task's Test claims and requirements with prove-claim.py from a clean context, breaking the code each claim is about and watching its test go red. Triggers include \"verify Task N.M\", \"prove this task's claims\", \"verify Stage N\", \"run the claim verifier\".",
-      "disable_model_invocation": false,
-      "kind": "agent",
-      "model": "sonnet",
-      "name": "claim-verifier",
-      "path": "core/agents/claim-verifier.md",
-      "plugin": "planning",
-      "requires_enablement": true
-    },
-    {
       "description": "Use this agent to review a completed plan task, a commit, a PR, or a set of changes against a plan and coding standards. Trigger phrases: \"review this\", \"code review please\", \"review this PR\", \"security review\". Review-only \u2014 reports findings; its read-only-contract block defines the boundary.",
       "disable_model_invocation": false,
       "kind": "agent",
@@ -71,7 +61,7 @@
       "requires_enablement": true
     },
     {
-      "description": "Use to read, append, or remove entries in docs/backlog.md \u2014 the register for deferred improvements and decisions, not defects. Triggers on \"add to backlog\", \"defer this\", \"what's in the backlog\", \"BL-NNN is done \u2014 remove it\". Append on defer, remove on implement, list on research.",
+      "description": "Use to read, append, or remove entries in docs/backlog.md \u2014 the register for deferred improvements, decisions and defects outside the work. Triggers on \"add to backlog\", \"defer this\", \"what's in the backlog\", \"BL-NNN is done \u2014 remove it\". Append on defer, remove on implement, list on research.",
       "disable_model_invocation": false,
       "kind": "skill",
       "model": null,

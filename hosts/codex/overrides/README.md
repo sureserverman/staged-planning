@@ -32,8 +32,7 @@ this release was built with. Start Codex once and run the install again.
 `<plugin folder>` is the installed copy under `$CODEX_HOME/plugins/cache/` (by default
 `~/.codex/plugins/cache/staged-planning/planning/<version>/`). The roles are
 `planning:code-reviewer`, `planning:architecture-researcher`,
-`planning:design-handoff-reproducer`, `planning:claim-verifier` and
-`planning:goal-evaluator`.
+`planning:design-handoff-reproducer` and `planning:goal-evaluator`.
 
 Trust the hooks. Plugin hooks start untrusted on Codex; review and trust each one
 in `/hooks` to turn them on, and again after an update that changes them.
@@ -62,18 +61,9 @@ in `/hooks` to turn them on, and again after an update that changes them.
   it), a finished run (unless only its master plan's close-out is left), a measured handoff, or stale state. A loop guard ends it after 25
   continuations with no movement (`CODEX_PLAN_CONTINUE_MAX`). It is opt-in per session:
   start the Codex session that executes a plan with `CODEX_PLAN_CONTINUE=1`.
-- **proof-guard** (PreToolUse, shell commands). It denies a commit while a
-  `prove-claim.py` run has, or may have left, the code broken.
-- **commit-check** (PostToolUse, shell commands). While a plan is in flight it looks at each new
-  commit after the command that made it. A task the plan marks `Proof: required` with no
-  valid proof, or a stage closed without its reports, is named to the agent, which fixes it
-  with a follow-up commit. Nothing is installed in your project.
 - **run-card** (SessionStart, after a compaction). It gives the session driving a plan its
   place back: the stage and task, and the calls it needs next; after a sub-plan's `finish`, what
   its master is still owed.
-- **dispatch-log** (SubagentStart, SubagentStop). Logs each spawned agent's role and id,
-  so `review-ledger-check.py` can check a gate's claimed reviews against the agents that
-  actually started.
 - **seen** (SessionStart). Leaves a mark for the session, with the plugin's version and the time,
   in `~/.cache/staged-planning/codex-hooks-seen/` (under `$XDG_CACHE_HOME` when set), so a run
   can tell that hooks run. A mark is removed after 180 days.
@@ -84,7 +74,7 @@ At Preflight a run executes `scripts/host-check.py` and repeats its three lines.
 stops the run.
 
 - **git folder: read-only.** Codex's `workspace-write` sandbox keeps a repo's git folder
-  read-only, so every commit, change of the run state and proof asks for approval. Approving
+  read-only, so every commit and change of the run state asks for approval. Approving
   them as they come is the safe choice. The other is to add the folders the line names to
   `writable_roots`, as below. A linked worktree has two, and a new worktree needs its own added.
 

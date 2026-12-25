@@ -1,6 +1,7 @@
 ---
 name: executing-plans
-description: Use when you have a planning-projects plan — Standard (staged), master (sub-plans), or light (single-stage) — and need to execute it, driving Red-Green loops and stage gates. Triggers on "execute this plan", "run the plan", "execute the master plan". On OpenCode, invoke this skill by name.
+description: Use when you have a planning-projects plan — Standard (staged), master (sub-plans), or light (single-stage) — and need to execute it, driving Red-Green loops and stage gates. Triggers on "execute this plan", "run the plan", "execute the master plan".
+  On OpenCode, invoke this skill by name.
 ---
 
 > On OpenCode, `<planning-plugin>` is this package's folder: the folder that holds `skills/`, `../..` from the base directory OpenCode prints with this skill. In a shell command use its absolute path, quoted.
@@ -40,33 +41,57 @@ the one you need rather than working from memory.
 |---|---|
 | `references/master-plans.md` | the plan file is a `*-master-plan.md` |
 | `references/light-plans.md` | the plan file is a `*-light-plan.md` |
-| `references/review-scope.md` | declaring the tier at Preflight, or resolving how format and tier compose — **the authority on both, and on the opt-out rules** |
-| `references/preflight-checks.md` | running Preflight — the procedure for each check, and the amendment protocol |
-| `references/dispatch-fidelity.md` | the roster or `Review: skip` snapshot needs justifying rather than just following |
-| `references/task-execution.md` | **every stage, before its first task** — splitting the ready tasks, the loop rules, Tier 1, the trailer |
-| `references/dispatch.md` | a `Dispatch: YES` task is ready — the procedure and the brief |
-| `references/bug-is-a-class.md` | a bug surfaced and the set it belongs to has to be named |
-| `references/stage-gate.md` | **every stage gate, before its first check** — the gate in full, report shapes, verify hooks, evaluator, Tier 2, dispositions |
+| `references/preflight-checks.md` | running Preflight — the procedure for each check |
+| `references/review-scope.md` | declaring the review scope, or skipping a review |
+| `references/stack-routing.md`, `references/dispatch.md` | handing a `Dispatch: YES` task to an agent |
+| `references/task-execution.md` | writing a task's test, waiting on background work |
+| `references/stage-gate.md` | running a stage gate |
 | `references/gate-failure-procedure.md` | a stage gate has failed |
-| `references/close-out.md` | every stage is green — the close-out procedure |
-| `references/progress-state-file.md` | writing `.claude/plan-progress.json`, or the bar |
-| `references/session-handoff.md` | a stage or sub-plan gate has passed — whether to continue or hand off; or runs with `--adopt-handoff <id>` |
-| `references/plan-continue-hook.md` | you need to stop on purpose, or to know when OpenCode continues a turn (the idle hook) |
-| `../planning-projects/references/owner-decisions.md` | an owner decision's scope is in doubt — what each catalog point asks |
-| `references/integration.md` | routing to another skill or agent, or citing the opt-out rules |
+| `references/close-out.md` | every stage is green |
+| `references/progress-state-file.md` | writing `.claude/plan-progress.json`, or wiring the statusline |
+| `references/session-handoff.md` | a gate has passed — continue or hand off; or `--adopt-handoff <id>` |
+| `../planning-projects/references/owner-decisions.md` | an owner decision's scope is in doubt |
 
 Paths are relative to this skill's directory; from a dispatch use
 `references/<file>`.
 
 ---
 
+## On OpenCode
+
+- **Dispatching** is the `subagent` tool with the agent's bare name; the calling agent needs the
+  `subagent` permission. The code review is `code-reviewer`, the demo runs on the built-in `general`. A
+  call returns at once and the result arrives later as a `<background-result>`, so send the whole batch and
+  then wait. If `subagent` is denied, a task runs here; a denied review or demo stops the run: say which
+  permission to grant.
+- **Read what came back, never the exit status.** Under `opencode run` a refused permission can print a
+  preamble and exit 0. A records home outside the repo needs a `permission.external_directory` entry: check
+  that each edit landed.
+- **Waiting**: OpenCode wakes the session when a background result lands, and moves a shell command that
+  outlasts its timeout to the background itself. Never run that command again. Stop a job or an agent with
+  the `cancel` tool and the id its launch returned, or `kill <pid>`.
+- **A server restart ends no agent.** After its notice, wait for the agents already sent. For one whose
+  result is lost, call `subagent` with its `sessionID` and ask it once to report; never send the task again
+  while it may still be running. If its id is gone, ask the user. A shell command was cut off: look at what
+  it left before running it again.
+- **Stopping on purpose is a state change first.** Unless `OPENCODE_PLAN_CONTINUE=0`, the idle hook sends a
+  run that is still `working` back to work. So run `plan-state.py set-blocker` or `finish` before the report
+  that asks or ends (`references/plan-continue-hook.md`).
+- **Asking** uses the `question` tool; `opencode run` denies it, so number the options in the
+  `ACTION NEEDED:` block there.
+- **Skills are loaded by name** (`backlog`, `decisions`, a platform stage-verify skill): auto-trigger is
+  unreliable. Mirror the plan in `todowrite` when this session has it.
+
+---
+
 ## Master plans
 
+
 A `*-master-plan.md` (or `# Master Plan:` heading) links 2–7 sub-plans through a
-`## Sub-plans` register. It deliberately has no Preflight, Stages or Tasks — do not reject
+`## Sub-plans` register. It has no Preflight, Stages or Tasks — do not reject
 it. Execute sub-plans in register dependency order; on each sub-plan's close-out flip its
 register `Status`, run that entry's `**Gate:**` checks, append a handoff note, commit
-`"Sub-plan N green"`, then hand off unless `context-usage.py --sub-plan-boundary` says
+`"Sub-plan N green"`, hand off unless `context-usage.py --sub-plan-boundary --plan <sub-plan>` says
 `continue`. **Version bumps defer to the master
 close-out** — one feature landing across five sub-plans is one release event, not five.
 
@@ -84,12 +109,8 @@ A `*-light-plan.md` (or `# Light Plan:` heading) is a single stage of 2–5 task
 gate. It deliberately has **no Research Summary, no Preflight section, and no Risk /
 Rollback / Blocks / Dispatch fields** — do not reject it for those. Execute it through the
 normal flow with four deltas: Preflight is git-bootstrap plus a green baseline only; every
-task runs **inline** (no fan-out); the format sets a **whole-diff** review shape in place of
-per-task passes — **that single pre-gate review IS the light plan's Tier-2, so do not also
-run a separate stage-gate Tier-2 pass**; and close-out applies a single stated version bump.
-**How many passes actually run is the declared tier's call, not the format's**
-(`references/review-scope.md`): `none` runs none, `light` and `standard` run that one, `high`
-adds a second pass and Tier-1 even here, on the risk-listed tasks its declaration names.
+task runs **inline**; the one code review reads the **whole plan diff**, once, before the
+gate; and close-out applies a single stated version bump.
 
 Everything else is unchanged.
 
@@ -99,8 +120,7 @@ Full deltas: `references/light-plans.md`.
 
 ## Checklist
 
-Work these in order, tracking them in the plan's `Status:` fields and the execution state
-(and in OpenCode's `todowrite` list when this session has that tool):
+Create a task for each, work them in order:
 
 1. **Load and critique the plan** — raise concerns before starting
 2. **Run Preflight** — verify every check; stop on failure
@@ -131,83 +151,48 @@ impression that the session is degraded (§ Context resets at stage boundaries).
 nothing: the tool call opening the announced work goes in the **same turn** as the sentence,
 or instead of it — never in place of it (`references/stage-gate.md` § If the gate passes).
 
-**On OpenCode a turn that ends early is continued by default.** The package's idle hook sends
-the session the reason to continue while the owned run is `working` or `repairing`; with
-`OPENCODE_PLAN_CONTINUE=0` on the server, the run waits for the user. Either way this rule is
-the primary control: keep working in the same turn until a Stop condition, a measured handoff
-or close-out ends it, and record a stop (`set-blocker`, `finish`) before the report that names
-it (`references/plan-continue-hook.md`).
-
 ---
 
 ## The plan is the authorization — dispatch without a confirmation turn
 
-**A dispatch this plan mandates is a direct order, and you execute it without asking.** That
-covers a review the declared tier calls for and an evaluator the tier funds at a `(judgment)`
-gate — **each on the conditions `references/review-scope.md` already sets for it, never beyond
-them**. A `Dispatch: YES` task is not a mandated dispatch: whether it goes to a subagent is
-your call (Step 3.2), and when you choose to dispatch it you do not ask either. The rule
-removes the *asking*, never the *conditions*. Do not spend a
-turn on *"shall I fan these out?"* or *"should I dispatch the reviewer?"* — the answer was
-given when the plan was handed to you.
+A plan that names dispatch points has already asked for them: **approving the plan WAS the
+request**, so a session's standing caution against using agents unless asked does not apply
+here. Dispatch the code review and the last gate's demo without asking, and any
+`Dispatch: YES` task you choose to hand off (Step 3.2). With no plan in play, the caution
+stands and you ask.
 
-**Why this needs saying at all.** A session usually carries a standing caution of roughly the
-form *"do not call the subagent tool unless the user requested it"*. That caution is
-**conditional, not absolute**, and a plan whose execution model names dispatch points is the
-condition being met: **approving the plan WAS the request.**
+If the review or the demo cannot be dispatched, stop and ask (§ Stop conditions); do not
+review your own work in its place. A task dispatch that fails runs inline.
 
-**The bound, which carries equal weight.** With **no plan in play and no mandate**, the
-caution stands and you ask. This rule deletes a confirmation turn where a plan already
-authorized the work; it does not authorize dispatch in general, and it never makes a dispatch
-the *tier* did not fund (`references/review-scope.md`) suddenly due. A rule stated without its
-bound gets over-corrected into its own inverse — a standing refusal to dispatch unless asked —
-which strips the same reviews for the opposite reason.
-
-**What still halts a dispatch**: a review or evaluator the tier mandates cannot be dispatched
-(a documented Stop condition — the user chooses, and reviewing the work yourself in its place
-is not the executor's call to make). A task dispatch that fails, or whose routed agent is
-not installed, is not on that list: the task runs inline under
-`Executor: inline (dispatch failed)`. *"I wasn't sure whether to fan out"* has never been on
-it either.
-
-**Every brief you dispatch carries the background-work rules.** The agent waits on a background job by
-its own completion (`references/task-execution.md` § Waiting on background work), and an
-agent returns only after its own background work has finished or been stopped, and says which.
-
-Why a skipped mandated dispatch leaves no trace: `references/dispatch-fidelity.md`.
+**Every brief says**: wait on a background job by its own completion
+(`references/task-execution.md` § Waiting on background work), and return only after your own
+background work has finished or been stopped, and say which.
 
 ---
 
-## A bug found during execution is a class — sweep it, fix every instance
+## Fixing
 
-**Any defect you find during a run is one sample of a class until a command proves
-otherwise.** This fires wherever a bug surfaces: a RED test inside a Red-Green loop, a
-finding from either review tier, an evaluator finding, a failed gate check, or something you
-simply notice while editing a file. It is **not** scoped to gates.
+These bind every fix in a run: a red test, a review finding, a failed gate, something you noticed.
 
-When you find one:
-
-1. **Diagnose evidence-first** before generalizing. A set derived
-   from a wrong root cause is a *wrong set*, swept confidently, reporting green.
-2. **Name the set, and enumerate it with a command** — grep the defect's distinguishing
-   string, list every sibling of the failing artifact's kind, list every caller of the changed
-   symbol. The task's `Scope:` field is a starting point, not an authority. **When no `Scope:`
-   exists, you still enumerate**; an undeclared set is still a set.
-3. **Fix every member the sweep returns, in the same change** — not the instance that
-   happened to surface.
-4. **Write the command down** — in the commit body, or in the gate report when a gate is what
-   surfaced the bug.
-
-**The whole project is the search space, not the plan's blast radius** — "out of scope"
-describes a plan's *subject matter*, never a defect's *reach*. **Where the sweep stops:** it covers the defect's
-own predicate — whatever makes an instance an instance — and nothing wider; it is not a licence
-to refactor whatever lives nearby. **A class you cannot express as a command is
-absence-shaped: assert the property rather than extend the list.** Disclose the limit.
-**It costs a command, never a dispatch**, so it belongs with the untiered
-mandates and runs at **every** review tier, including `none`.
-
-Both shapes, the repeat trigger, where the sweep stops, and the dispatch-shaped
-consequence when it widens the diff into a risk-listed area: `references/bug-is-a-class.md`.
+1. **Only a problem in the project counts.** Something fails when the project is built, run or
+   used, and you can name what someone does and what goes wrong. Anything else a reader
+   raises — wording, style, a case nobody can reach, the plan's own records — is noted in one
+   line and not worked on.
+2. **Fix the bug in front of you, and nothing wider.** The same mistake elsewhere in code this
+   stage wrote is the same bug. Anywhere else it goes to the `backlog`, one entry, and the run
+   goes on.
+3. **A fix that breaks something that worked comes out whole.** Do not patch it. Go back to the
+   last working version (`git revert`, or restore the files), then try one different, smaller
+   fix. If that breaks something too, take it out as well, stop, and say what does not work.
+4. **Your own test, check or script being wrong is not a bug in the project.** When the
+   project does the right thing and the check says otherwise, correct the check once. Still
+   wrong → drop it: a gate box becomes a plain bullet, `- dropped: <check> — <why>`, and the
+   report names it. A check that fails because the project is wrong is never dropped, and
+   never build a check of a check.
+5. **One fix round per gate.** After it, cut the work back to what works and say what is no
+   longer covered. Never cut an Outcome, and never leave anything Critical, without the owner:
+   ask. No recorded answer adds a round: `Rule spent-rounds` and `Rule outside-defect` entries
+   in older plans no longer count.
 
 ---
 
@@ -226,16 +211,12 @@ consequence when it widens the diff into a risk-listed area: `references/bug-is-
 4a. **Classify the plan's gate checks** — run
    `python3 <planning-plugin>/skills/planning-projects/scripts/validate-gate-checks.py <plan>`
    and surface the result with the other concerns. An **INSTANCE-SHAPED** check names one
-   artifact where the goal is a property of many, so it cannot fail on the siblings that make
-   the defect class — each survivor costs another remediation round, and catching it here is
-   the cheapest it will ever be.
+   artifact where the goal is a property of many.
 
    **Advisory on an existing plan, mandatory on a new one** — say which case you are in.
    `(judgment)` is the sanctioned escape hatch for a check that genuinely needs a reader.
-   Beside it run
-   `python3 <planning-plugin>/skills/planning-projects/scripts/validate-dispatch.py <plan>`
-   (the sibling skill's script, by the package path, not a path in the repo): a FAIL is a
-   wrong `Dispatch:` field, surfaced the same way — advisory on an existing plan too — before Preflight builds a roster from it.
+   Beside it run `validate-dispatch.py <plan>`: a FAIL is a wrong `Dispatch:` field, surfaced
+   the same way — advisory on an existing plan too.
 
 5. **Read the plan's `## Decisions in force`** — the constraints it was written under,
    carried into the file so a session that never reads the register still implements under
@@ -244,10 +225,7 @@ consequence when it widens the diff into a risk-listed area: `references/bug-is-
    decisions** — treat its absence as *"not recorded"*, never *"none apply"*, and run the
    Preflight scan.
 
-Keep a checklist mirroring the plan: one task per stage, sub-items per task — in OpenCode's
-`todowrite` list when this session has that tool, else in your working notes. Mark the
-current stage in progress only when Preflight passes. The plan file's `Status:` flips stay
-the authoritative record.
+When this session has a task-list tool (`TodoWrite` or the like), mirror the plan in it: one task per stage, sub-items per task, the current stage `in_progress` only when Preflight passes. The plan's `Status:` fields and the execution state are the record either way.
 
 ## Phase 2 — Preflight
 
@@ -261,10 +239,7 @@ Run every check in the Preflight section and report pass/fail:
 - **Version control is live** — see below
 - **Decisions in force are current** — see below
 - **Every gate selector collects something** — probed with `--collect-only`, not assumed; see below
-- **Calibration re-check** — review-scope, test-scope commands and roster recomputed from today's rules rather than trusted from the plan file; see below
-- **The dispatch roster is declared** — every `Dispatch: YES` task, with the agent it routes to; see below
-- **Pre-existing `Review: skip` annotations are recorded** — the list, at the commit the run starts from; see below
-- **Review scope is declared** — which tier the plan's diff warrants, and why; see below
+- **Test-scope and review-scope are today's** — recomputed rather than trusted from the plan file; see below
 
 **If any check fails, stop and report which check failed and how it failed.** Do not
 proceed to Stage 1.
@@ -282,22 +257,14 @@ invalidates a task, which returns the plan to `planning-projects`.
 
 ### Calibration re-check (the plan's ceremony can be stale)
 
-Recompute the review-scope tier, the test-scope commands and the roster from today's rules
-(`references/review-scope.md`, `../planning-projects/references/test-scope-tiers.md`, the
-plan's `Dispatch:` fields), **time the stage-scope command at the baseline run** (or take a cited pass's seconds), and diff
-against the plan's declarations. Unchanged → one line. Changed, or a stage-scope command over
-~5 minutes → amend under the protocol, stating both values.
-**What is never recomputed: the plan's facts** — tasks, `Test:` fields, gate checks'
-substance, `Scope:` sets; recalibration changes only what the run *costs*. Procedure:
-`references/preflight-checks.md`.
+Recompute the review scope and the test-scope commands from today's rules
+(`references/review-scope.md`, `../planning-projects/references/test-scope-tiers.md`) and use
+those. **Time the stage-scope command at the baseline run**; over ~5 minutes, narrow it to
+what the stages touch. Say in one line what changed. **What is never recomputed: the plan's
+facts** — tasks, `Test:` fields, gate checks' substance, `Scope:` sets.
 
-### Amending authored ceremony
-
-An amendment is legal only when all three hold: **unexecuted checks only** (never a passed
-gate's or an `[x]` task's — that edits the evidence), **the annotation cites the authorizing
-rule**, and **the was-value survives**. Amending a check to make a *failing* gate pass is the
-gate-failure procedure, not recalibration. Protocol:
-`references/preflight-checks.md`.
+A changed gate check keeps its old text and says why. A check that fails because the project is
+wrong is never changed; one that is wrong itself is § Fixing, rule 4.
 
 ### Gate-selector probe (a gate that cannot pass is a plan defect, not a gate failure)
 
@@ -306,8 +273,7 @@ For every gate check invoking pytest whose target file exists now, run
 no task creates that test** (or the target file does not exist and no task creates it) →
 **plan defect**: stop and return it to `planning-projects` (§ When to revisit earlier steps).
 **Collects 0 but a task's `Test:` builds toward it** → expected; record which task satisfies
-it. A **command, not a dispatch**, so it is not tier-gated; its position is once at
-Preflight, never per stage.
+it.
 
 ### Git bootstrap (hard prerequisite for commit-per-task)
 
@@ -319,67 +285,18 @@ rails). Dirty with unrelated changes → surface them; don't sweep them into the
 commit. A missing remote is **not** a stop condition; only an un-initializable repo blocks.
 Decision tree: `references/preflight-checks.md`.
 
-### Dispatch roster
+### Review scope
 
-1. **Enumerate the roster** — sweep **every task in the plan, across all stages**, and list
-   each one whose `Dispatch:` reads `YES` with the agent it routes to per
-   `references/stack-routing.md`:
+Declare it once, from the plan's cumulative diff (`review-scope: light — prose edits to 3
+skill files`); undeclared is `standard`:
 
-   ```
-   Dispatch roster (Dispatch: YES) — <n> of <total> tasks
-     Task <N.M> → <agent>
-   ```
+- **none** — docs, config, version bumps: no review, no demo.
+- **light** — under ~200 changed lines in ≤5 files, or no new behavior: one code review of the
+  whole plan diff, before close-out.
+- **standard** — everything else: one code review per stage, at its gate, and one demo at the
+  plan's last gate. An older plan's `high` runs as `standard`.
 
-   A roster covering only the first stage is not a roster. An empty roster is a legitimate
-   result — write `0 tasks`, so the absence is recorded as observed rather than as never
-   examined.
-
-   **Every roster row names an agent this session can dispatch.** On OpenCode that is one of
-   this package's agents (`code-reviewer`, `architecture-researcher`,
-   `design-handoff-reproducer`, `claim-verifier`), another installed subagent whose
-   description matches the task's stack, or OpenCode's built-in `general` — the routing
-   table's fallback — so no task routes to nothing. Write the agent's name without a
-   leading `@`. Routing reads it, and `--dispatch-check` counts against it.
-
-   **On OpenCode a dispatch is gated by the calling agent's `subagent` permission.** Judge a
-   dispatch by the text it returned, never by an exit status: under `opencode run` a refused
-   permission can print a preamble and still exit 0.
-
-2. **Snapshot the `Review: skip` annotations** against the commit the run starts from
-   (`Review: skip annotations at <base-sha> — <n> task(s): <Task N.M>, …`; `0 tasks` when
-   there are none). The executor writes to the plan file throughout the run, so only an
-   annotation in this snapshot is evidence the *user* authored it. Cite the snapshot when you
-   skip, not the task line.
-
-No dispatch is probed at Preflight: a `YES` task may run inline, so an unavailable task
-dispatch costs the run nothing it needs. An undispatchable review is still a Stop condition.
-
-Why the roster and the snapshot exist: `references/dispatch-fidelity.md`.
-
-### Review scope — the machinery scales to the change
-
-**Declare a tier at Preflight and restate it in every gate report** (`review-scope: light —
-prose edits to 3 skill files`). An undeclared run is `standard`. Pick it once, from the
-plan's **cumulative diff**, not per task. **The declaration is what makes the choice
-reviewable** — downgrading silently and openly produce the same diff.
-
-**What the tier gates** is both review tiers, the gate evaluator and `high`'s second pass. What it does **not** gate is the dispatch roster, the executor trailer,
-the dispatched-vs-inline reconciliation, honest-gates disclosure, the class sweep every
-surfaced bug requires, and the plan's own tests and gate checks: those run at every tier
-including `none`. The line is cost — a mandate costing an
-agent dispatch is tiered, a mandate costing a line of text is not.
-
-**The format decides the review's SHAPE. The tier decides its DEPTH.** **Resolve a
-disagreement by the risk floor**, not by taking the lighter or the heavier option: touching a
-risk-listed area sets `high` whatever the size, and **size alone never escalates**.
-**Risk-listed names a path a task's diff touches, never a project's subject matter**: a
-`high` declaration that would bind more than a third of the plan's tasks is re-derived per
-task (`references/review-scope.md` § Risk-listed names a path, not a project). A tier is
-a floor, not a ceiling — escalate mid-plan when the diff turns out riskier than it looked and
-say so in the gate report; never quietly de-escalate.
-
-`references/review-scope.md` is the authority — the tier table, which tasks a `high`
-declaration binds, the per-sub-plan rule for masters, and the opt-out rules.
+No diff is reviewed twice on schedule. Opting out: `references/review-scope.md`.
 
 ## Phase 3 — Stage execution
 
@@ -389,34 +306,21 @@ For each stage in order:
 
 A stage opens only when every stage in its `**Depends on:**` has a passed gate: run `python3 <planning-plugin>/skills/executing-plans/scripts/plan-progress.py --stage-order-check --stage <N>` from the repo root first; exit 2 is a Stop condition.
 
-Every check after this point — tests, proofs, reviews — compares the code with the plan.
-None of them can tell you the plan is wrong about the world. So before the first task, find
-out whether it is.
+Tests and reviews compare the code with the plan. None of them can tell you the plan is wrong
+about the world. So before the first task, find out whether it is.
 
 1. **Outcomes.** A stage that delivers something to a person or another program but has no
-   `**Outcomes:**` (a plan written before stages carried them) gets them now, from the Goal
-   and the Research Summary, under its `**Goal:**`, marked `*(added at execution, <date>)*`.
-2. **List what the stage assumes about things you do not control.** Read the Goal, the
-   Outcomes and the **Risk** line. Each names something outside the code that must hold:
-   the platform routes a request to this app, another app sends a certain input, a
-   permission exists, an API or service behaves a certain way, a device has a capability.
-   A HIGH Risk line is an assumption by definition.
+   `**Outcomes:**` gets them now, from the Goal and the Research Summary, under its
+   `**Goal:**`, marked `*(added at execution, <date>)*`.
+2. **List what the stage assumes about things you do not control** — the platform routes a
+   request to this app, another app sends a certain input, a permission exists, a service or
+   device behaves a certain way. A HIGH Risk line is an assumption by definition.
 3. **Check each one on the real environment, with what exists right now** — the attached
    device, the running service, the real CLI. Not the docs and not the code: one or two
-   commands each, run before any code is written for it. Record them in the worksheet
-   `python3 <planning-plugin>/skills/executing-plans/scripts/stage-brief.py premise --plan <plan> --repo <repo> --stage <N>` writes
-   (`proof/<plan>/stage-<N>/premise.md`): one entry per assumption — what was checked, the
-   command, what came back, and a verdict. Commit it with the stage's first task (with
-   `proof/` local, it stays on disk); the `Stage N green` commit is flagged without it.
-4. **If one is false, stop** (§ Stop conditions, "The plan's premise is false"). Report the
-   evidence and what it means for the Goal, and record the stop with `plan-state.py
-   set-blocker` (`awaiting_owner_decision`). Do not build around it, and do not record it as
-   a deviation: changing the plan is the owner's decision.
-5. **If one cannot be checked here** (no device attached, no access), its verdict is
-   `not checkable here — <why>`; carry on. The demo brief hands it to the evaluator.
-
-A stage with no `**Outcomes:**` — nobody outside the code meets its result — has no premise
-worksheet to write; steps 2–5 still apply to what its Risk line assumes.
+   commands each. Say what came back in the stage's first commit message.
+4. **If one is false, stop** (§ Stop conditions, "The plan's premise is false"). Do not build
+   around it: changing the plan is the owner's decision.
+5. **If one cannot be checked here**, say so and carry on; tell the demo about it.
 
 ### Step 3.1 — Identify what can run now
 
@@ -424,32 +328,56 @@ Scan the stage's tasks. A task is **dispatchable** when every task in its `Depen
 
 ### Step 3.2 — Split by parallelism
 
-**Read `references/task-execution.md` now, before the first task of this stage**: it holds
-this step and the next. A `Dispatch: NO` task runs in the main session, always. A
-`Dispatch: YES` task is safe to hand to a subagent, and the executor decides whether it goes
-to one. Two ready tasks that edit the same file never run at the same moment.
+- Tasks with `Dispatch: NO` → work in the main session, always
+- Tasks with `Dispatch: YES` → your call, made as they become ready:
+  - two or more ready together → dispatch them per `references/dispatch.md`, concurrently
+  - one task whose work would crowd this session's context (a wide sweep, long tool output) → dispatch it
+  - otherwise → run it inline
+
+A `YES` task run inline is an ordinary outcome and owes no reason. A `Dispatch: NO` task is
+never handed off. No confirmation turn either way.
+
+**File-conflict check:** two ready tasks that edit the same file never run at the same moment;
+run them one after the other.
+
+**If a dispatch you chose fails**, run the task in the main session. Which agent and stack
+skill a task gets: `references/stack-routing.md`.
 
 ### Step 3.3 — Red-Green loop (per task)
 
 Every task follows this loop. **The test is written first and must go RED for the right
-reason before any implementation is attempted.** Then implement, test, and on a failure
-diagnose, fix one thing and retest, within the task's `Red-Green max cycles`; a spent budget
-is a Stop condition. No task is "done" until its test is green.
-
-**Read `references/task-execution.md` now, unless this stage already has**: it holds loop
-rules 1–7, which other files cite by number.
-
-A task carrying `Proof: required` is proven, with its work staged, before its Status flips:
+reason before any implementation is attempted.** No task is "done" until its test is green.
 
 ```
-python3 <planning-plugin>/skills/executing-plans/scripts/prove-claim.py claim --repo <repo> --plan <plan> --task <N.M> --claim 1 --break <patch> --test "<a command from the task's Test:>" --build "<the project's build command>"
+ Write the test → Run it → RED for the named reason?
+                              │              │
+                              no            yes
+                              ↓              ↓
+              the TEST is wrong,        Implement → Test → Pass? ──yes──► Next task
+              not the code —                        │
+              repair and re-run                     no
+              (not an implementation                ↓
+               cycle)                            Diagnose → Fix → Retest
+                                                    (max `Red-Green max cycles` per task)
 ```
 
-Every green task flips its `Status: [x]` and gets its own commit (`"Stage 2 Task 2.3: parse
-config entries"`), whose last line, on one physical line, is `Executor: inline`,
-`Executor: dispatched — <agent>` or `Executor: inline (dispatch failed)`. A
-`Review: required` task, and at `high` a risk-listed one, is reviewed before that commit
-(rule 6).
+**Repairing a wrong RED is not an implementation cycle.** Never weaken an assertion to reach
+green (`honest-gates`). **When the plan names a `pytest <file> -k <expr>` selector, name the
+tests to match it as you write them.**
+
+**Loop rules:**
+
+1. **One fix per cycle.** Don't shotgun. Isolate, fix that one thing, retest.
+2. **Diagnose before fixing.** Read the error, form a hypothesis, confirm it against the code, then write the fix. On the **second** RED cycle for a task, stop improvising: two failed fixes say the hypothesis is wrong rather than the patch. § Fixing binds here too.
+3. **Respect the cycle budget** (plan-set, default 3). On exhaustion stop and escalate — three failed targeted fixes means the approach is wrong, not the implementation. If the user skips rather than re-plans, `backlog add` the task; don't silently drop it.
+4. **Never skip the test — and never widen it into a regression sweep.** The task's Test field is the gate; "it looks right" is not green. **Do not run the plan's `stage-scope:` command inside a task**: the stage gate runs it once. The whole test file instead of one filter is fine.
+5. **One test per promised behavior.** The task's `Test:` is the evidence it needs. Extra `Proof:`, `Cases:` or `Decides:` fields in an older plan add nothing to do beyond the test the task names.
+6. **Flip the task's Status to `[x]` the moment its test is green.** Downstream tools read it rather than guessing from gates or git.
+7. **Commit after each green task** (`"Stage 2 Task 2.3: parse config entries"`), with the flipped `Status: [x]` where this repo contains the plan. A passed gate adds its own `"Stage N green"` commit: keep both.
+
+   **The plan file may sit outside the repo it plans**: edit it at its absolute path and run
+   every git command from the repo root, never `cd` to the plan's directory first. Its
+   `Status: [x]` flip then rides no commit.
 
 ### Step 3.4 — Propagate unblock
 
@@ -457,47 +385,46 @@ When a task finishes green, scan its `Blocks` field. For each blocked task, chec
 
 ### Step 3.5 — Stage gate
 
-**Read `references/stage-gate.md` now, before this gate's first check**: it opens with
-this step in full, and takes two reads. When every task in the stage is green:
-
 > **A gate is green only when its real command ran in the current environment and actually
-> passed.** If the real check cannot run here, the gate is BLOCKED, not green: write the item
-> `- [~]`, never a tick with a note, name the blocker and escalate, `person-check` aside.
-> **Never collapse BLOCKED into GREEN.** Commit first, then run it.
+> passed.** One that cannot run here is **BLOCKED**, one that ran and failed is **RED**; neither
+> is ever reported green. **Commit first, then run it**: a gate run over uncommitted edits proves
+> nothing about the branch. Write a blocked check as `- [~]`, never `- [x]` with a note
+> explaining it away; name the blocker, try to unblock it, and escalate. A `person-check` one
+> halts nothing (`references/stage-gate.md`). Prohibitions: `honest-gates`.
 
-1. **Run each check against its pass criterion**, in order; stop at the first failure. The
-   regressions check runs at stage-scope, at plan-scope on the final stage (not on a master's
-   last sub-plan: the master close-out runs that pass), and a fix re-runs at fix-scope only.
-2. **Run the record audit**; exit 1 fails the gate:
-   `python3 <planning-plugin>/skills/executing-plans/scripts/plan-flip-audit.py <plan> --repo <repo-root> --require-all-checks`
-3. **Dispatch every review the declared tier mandates, in one batch**
-   (`references/review-scope.md`, which also says when a recorded goal command stands in):
-   `code-reviewer` over the stage diff, a second pass at `high`, and `general` as the evaluator
-   at a `(judgment)` gate and at the plan's last gate, where `stage-brief.py demo` writes its
-   brief. A review you ran yourself is a substitution, not a review; one that cannot be dispatched is a Stop condition.
-4. **Write the gate report**: its `dispatch:` line (dispatched-vs-inline counts, from the
-   trailers) and its `review:` line (each review, the agent that ran it, the diff it saw),
-   held to the dispatch log by `review-ledger-check.py`, whose exit 1 fails the gate.
-   The final gate adds the decisions-conformance check, and a platform's stage-verify skill,
-   where one is installed, is the last step of every gate.
-5. **Apply the exit criterion.** It governs every gate pass:
+When every task in the stage is green:
 
-> A gate passes when **no Critical finding remains** and **every Important finding is
-> fixed**, its class swept. Suggestions are recorded in the gate report and the handoff note,
-> never blocking.
+1. **Run each check** against its pass criterion, in order. The regression check runs at
+   stage-scope on intermediate gates — the declared `stage-scope:` command, or the full suite
+   where it is cheap (<~5 min), never `clean` — and at plan-scope on the final one. A stage that
+   changes no code has none. Policy: `../planning-projects/references/test-scope-tiers.md`.
+2. **Dispatch the code review** the review scope calls for: `code-reviewer` (read-only)
+   over the stage diff. At the last gate, dispatch **the demo** with it: a fresh agent that uses
+   the built product as its user would and reports each Outcome (`references/stage-gate.md`).
+3. **Run the platform's own stage-verify skill** if one is installed for this project type; on a
+   redesign stage, the design-fidelity loop. Both: `references/stage-gate.md`.
+4. **At the final gate, check the diff against the decisions in force.** A contradiction is a
+   gate failure: re-scope the change, or record a deliberate supersede (`decisions`) and cite
+   `Supersedes DEC-NNN — <why>` on the task. "It seems outdated" is not a third option.
 
-A defect is fixed; the backlog is for what is not a defect. One that cannot be fixed here
-escalates with its blocker named.
+**What "the gate passed" means:**
 
-**If the gate fails**, classify every finding, diagnose evidence-first, sweep the class, and
-re-verify narrowly. The budget is **1 round per gate** by default; then the owner's `spent-rounds` answer decides. Before a further round run
-`python3 <planning-plugin>/skills/executing-plans/scripts/plan-progress.py --budget-check`
-from the repo root: `budget_exhausted` is a Stop condition, and the printed token decides,
-never the exit status alone.
+> Every check that could run here passed, and no **Critical** or **Important** problem in the
+> project remains from the review or the demo. Suggestions go in the report and block nothing.
 
-**If the gate passes**, mark the stage complete, append its handoff note to the plan, commit
-`"Stage N green"` with the gate report in its body, run `context-usage.py`, and unless it says
-`handoff` start Step 3.0 for the next stage in the same turn.
+A fresh reader always finds something, so "nothing was found" is never the condition.
+
+**If the gate fails**, do one fix round (§ Fixing) and re-run what failed plus the tests of the
+code the fix touched — never the full suite again. The reviewer is sent back only for a Critical
+fix, over the fix diff. Then the gate passes, or the work is cut back, or you ask. Before a round,
+run `python3 <planning-plugin>/skills/executing-plans/scripts/plan-progress.py --budget-check`
+from the repo root. Procedure: `references/gate-failure-procedure.md`.
+
+**If the gate passes**, append the stage's handoff note to the plan, commit `"Stage N green"`
+with the gate report in its body — what ran, at what scope, who reviewed which diff, the fix
+round if there was one, anything dropped, cut or not shown — and start Step 3.0 for the next
+stage in the same turn. **One `ACTION NEEDED:` block, or none**: a report that carries one does
+not also say it is proceeding.
 
 ---
 
@@ -507,21 +434,12 @@ Long executions degrade and compaction loses unpredictable detail; structured re
 degraded context, and the plan file is already the handoff artifact.
 
 - **Stage gates are the reset points.** After each gate passes, append a handoff note to the
-  plan file under the stage: the deviations, surprises and decisions a fresh context needs
-  that the Status flips don't capture, plus — copied verbatim from the gate report, not
-  re-derived — its `dispatch:`, `review:` and `residuals:` lines and the **Decisions in
-  force** still binding. **The dispatch and review lines are carried here for the same
-  reason**, and they earn the space: the dispatch counts can be rebuilt from the trailers, but
-  **the review ledger cannot** — which agent saw which diff exists only in the gate report.
-  Committed with the `"Stage N green"` commit. **The plan file gets the handoff note only
-  (~15 lines); the gate report itself goes in the `"Stage N green"` commit body, never into
-  the plan**
-  (`references/stage-gate.md` § The plan file is read whole; exact shape there too).
+  plan file under the stage: the deviations, surprises and decisions a fresh context needs that
+  the Status flips don't capture, and what is left over (`references/stage-gate.md`). About 15
+  lines; the gate report itself goes in the commit body, never into the plan.
 - **Stop on a measured reason, never by eye.** After each gate commit, in a separate call, run
-  `python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py` from the repo root;
-  on OpenCode it reads this session's context from OpenCode's own session store. Its rules —
-  **requested**, **context**, **dead weight**, **sub-plan boundary** —
-  decide `handoff`, which writes `RESUME HERE` and
+  `python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py` from the repo root. Its rules — **requested**, **context**, **dead weight**,
+  **sub-plan boundary** — decide `handoff`, which writes `RESUME HERE` and
   `phase: "handoff"`; a **dated wait** stops. `unknown` never stops, no rule fires before a gate, and a stop without
   the script's `reason:` is not a legal stop (`references/session-handoff.md`).
 - **Resuming fresh:** a new session reads the Research Summary, `Status:` flips, handoff
@@ -529,7 +447,7 @@ degraded context, and the plan file is already the handoff artifact.
 
 ---
 
-## Progress state file
+## Progress state file (live statusline bar)
 
 **Every run is owned: `scripts/plan-state.py` alone writes
 `<repo-root>/.claude/plan-progress.json`, and only `init` starts a run.** Call `init` when
@@ -551,12 +469,6 @@ Never edit counters or delete the snapshot by hand: `finish` retains terminal ev
 Readers do not grant authority. Explicit migration needs original legacy evidence.
 Keep these private files gitignored.
 
-OpenCode draws the bar over the prompt from this file, once the package is in
-`opencode.json` `plugins`; it has no band. The file is the recoverable execution state, and its
-readers here are that bar, the gate checks of
-`scripts/plan-progress.py` (`--budget-check`, `--stage-order-check`, `--dispatch-check`),
-the next session and any human (`references/progress-state-file.md`).
-
 ---
 
 ## Stop conditions
@@ -565,12 +477,13 @@ Stop immediately and escalate to the user when:
 
 - Preflight fails
 - A task exhausts its Red-Green cycle budget
-- A stage gate's remediation budget is exhausted — the responsible task(s), or the defect class they belong to, were re-run and Critical findings remain (escalate with the residual list)
+- A stage gate's fix round is spent and what is left cannot be cut back without dropping an Outcome or leaving something Critical (say what does not work)
+- Two fixes in a row broke something that worked, and both are out again (§ Fixing)
 - The plan contains an instruction you don't understand
 - A test cannot be run (missing fixture, unreachable service, unclear invocation)
-- **A mandated verification cannot be performed** — a review the gate requires, or the gate evaluator, cannot be dispatched. Reviewing the work yourself in its place, or proceeding unreviewed, is not a documented resolution; asking is. An execution dispatch that fails is not a stop: the task runs inline under `Executor: inline (dispatch failed)`
+- **A mandated verification cannot be performed** — the code review or the demo cannot be dispatched. Reviewing the work yourself in its place, or proceeding unreviewed, is not a resolution; asking is
 - Verifying the test requires modifying shared infrastructure (production DB, live service) — see Safety rails
-- **An Outcome cannot be met as written** — a task or the demo finds it wrong (one it cannot show here is a residual, no stop). Report it (`ACTION NEEDED:`) with the evidence and the options, and record it with `plan-state.py set-blocker` (`awaiting_owner_decision`): the next reader reads the snapshot, not prose. Do not drop or reword it yourself: `Stage N green` is checked against the Outcomes recorded in the Step 3.0 worksheet, and a change stands only with the owner's words quoted in its amendment note (`owner, <date>: "<their words>"`)
+- **An Outcome cannot be met as written** — a task or the demo finds it wrong (one it cannot show here is a residual, no stop). Report it (`ACTION NEEDED:`) with the evidence and the options, and record it with `plan-state.py set-blocker` (`awaiting_owner_decision`): the Stop hook reads the snapshot, not prose. Do not drop or reword it yourself: a change stands only with the owner's words quoted beside it (`owner, <date>: "<their words>"`)
 - **The plan's premise is false** — Step 3.0, a task or the gate's demo shows that something the stage's Goal, Outcomes or Risk relies on does not hold in the real environment. Report the evidence (`ACTION NEEDED:`), what it means for the Goal, and the options you can see, and record it with `plan-state.py set-blocker` (`awaiting_owner_decision`). Building around it, or recording it as a deviation, is not a resolution: the plan is the owner's to change
 
 **Read the plan's `## Owner decisions` before you ask** — a sub-plan's, and its master's.
@@ -588,10 +501,10 @@ one: it applies only when every qualifier of its `applies to:` holds. One naming
 task, stage or command, or one the plan does not have, does not apply; never reinterpret it
 to fit. `ask at execution` is no answer. A case no entry names stops and asks.
 
-**Five kinds of event take a standing answer**, one per plan
+**Three kinds of event take a standing answer**, one per plan
 (`Rule <kind>`): an Outcome `not shown here`, before the merge
-(`unshown-outcome`); a defect outside the tasks (`outside-defect`); a gate out of fix
-rounds (`spent-rounds`); a check that cannot run as written (`wrong-check`), or only a
+(`unshown-outcome`); a check that is itself wrong (`wrong-check`; with no
+entry, § Fixing rule 4 is the answer), or only a
 person can do (`person-check`, at close-out). At each, run
 `python3 <planning-plugin>/skills/executing-plans/scripts/owner-decision.py match --plan <plan> --rule <kind>`;
 an entry it lists is the owner's answer: act on it, cite its `OD-N`, and do not ask. It
@@ -600,15 +513,7 @@ mid-run answer to one as a `Rule` entry, editing the kind's existing
 entry rather than adding a second, in the master's section naming the sub-plan it was asked
 in, unless the owner said for all.
 
-**Never guess through a stop condition.** Ask — with OpenCode's `question` tool where this
-session allows it (`opencode run` denies it), else as a numbered prose question in the
-`ACTION NEEDED:` form, after recording the stop with `plan-state.py set-blocker`; then end
-the turn and wait for the reply.
-
-**Equally: never ask through a dispatch the plan mandated.** These conditions fire when a
-mandated dispatch *cannot be performed*, never when you are merely unsure — the plan answers
-that (§ The plan is the authorization — dispatch without a confirmation turn). Why the choice
-is the user's: `references/dispatch-fidelity.md`.
+**Never guess through a stop condition.** Ask.
 
 ## When to revisit earlier steps
 
@@ -623,7 +528,7 @@ Return to Phase 1 (critique) when:
 ## Phase Close-out — After the last stage
 
 When every stage is green: run the plan's **sole plan-scope pass** (the only `clean` in the
-whole execution; cited when only code-free commits followed a recorded pass; on a master's last sub-plan, deferred to the master close-out), the tier's remaining review passes, the version bumps and
+whole execution; cited when only code-free commits followed a recorded pass; on a master's last sub-plan, deferred to the master close-out), the review if the scope puts it here, the version bumps and
 their mirrors, the plan's closing note, the backlog and decisions reconciliation, the
 decisions-conformance sweep, and the workflow-spec audit — then report, and carry out the
 merge steps owner decisions cover (`match --at closeout --require-command`, per step) or offer
@@ -650,54 +555,10 @@ Ordered procedure, and what the report must contain: `references/close-out.md`.
 
 ## Integration
 
-This skill routes to `planning-projects` (which produced the plan), `backlog` and `decisions` (at
-close-out), `workflow-spec` (the close-out audit), the `code-reviewer` agent (both
-review tiers) and a fresh `general` agent in the goal-evaluator role (the last gate's demo).
-What each is for, on what condition it fires, and the **Review opt-out** rules:
-`references/integration.md`.
-
----
-
-## Host notes (OpenCode)
-
-What OpenCode does where this skill dispatches, asks, tracks or stops.
-
-- **Dispatch** is the `subagent` tool with the agent's name; the calling
-  agent needs the `subagent` permission. Dispatch the whole ready set before waiting on any
-  result. This package's agents — `code-reviewer`, `architecture-researcher`,
-  `design-handoff-reproducer`, `claim-verifier` — are registered by file name, and OpenCode's
-  built-in `general` agent is the fallback and the goal-evaluator role's agent.
-- **No table-routed inline route.** Every routing-table row names an agent this session can
-  dispatch, so a `Dispatch: YES` task the executor dispatches always names one, and the
-  gate's dispatch line keeps its two terms.
-- **When `subagent` is denied for this session**, a `Dispatch: YES` task runs inline under
-  `Executor: inline (dispatch failed)`, never reported as dispatched. A review or the gate
-  evaluator that cannot be dispatched still stops the run: say which permission to grant
-  (§ Stop conditions).
-- **Both review tiers dispatch `code-reviewer`**; the gate evaluator (the last gate's demo)
-  dispatches `general` in the goal-evaluator role. Nothing is reviewed in-session by the executor.
-- **The executor trailer names the agent**, without `@`: `Executor: dispatched —
-  code-reviewer`, one physical line.
-- **Exit status is not evidence.** Under `opencode run` a refused permission — an
-  `external_directory` read or write outside the repo is the known case — prints a preamble
-  and still exits 0. Every check here that confirms something asserts on the returned
-  content or on the file that should have been written, never on a zero exit.
-- **A server restart ends no child.** After its notice, wait for the agents already sent;
-  never send them again (`references/dispatch.md` § After a server restart).
-- **Continuing at a turn's end is on by default.** OpenCode has no Stop hook; the package's
-  idle hook continues a run whose owned state is in flight. With `OPENCODE_PLAN_CONTINUE=0`,
-  § Run to completion — don't stop until you have to is the whole control. Either way a state
-  write is what marks a stop as on purpose (`references/plan-continue-hook.md`).
-- **Progress.** The package's bar is drawn over the prompt; no band.
-  The plan's `Status:` fields and the execution state are the record, mirrored in the `todowrite` list where this session has it.
-- **Asking the user.** OpenCode's `question` tool asks a structured question in an
-  interactive session; `opencode run` denies it, so there ask in prose, options numbered, in
-  the one `ACTION NEEDED:` block, and end the turn.
-- **Hooks.** The package's TypeScript adapters drive the core shell hooks: the proof guard
-  checks each `shell` call before it runs, and the dispatch logger writes
-  `.claude/dispatch-log.jsonl` from task-tool and child-session events, so both modes of
-  `review-ledger-check.py` run here. Its dispatch rows name the agent under `agent_name`.
-- **Context.** `context-usage.py` reads OpenCode's session store and its config, not a
-  transcript (`references/session-handoff.md`).
-- **Skills are invoked by name.** OpenCode's natural-language auto-trigger is unreliable, so
-  load a skill this one routes to by its name (`backlog`, `decisions`, …).
+- `planning-projects` wrote the plan; a gap found in it goes back there.
+- `backlog` — `add` what the run leaves (§ Fixing, rule 2) or a task the user skipped; `remove`
+  what the plan closed.
+- `decisions` — `relevant` at Preflight, `supersede` and `add` at close-out.
+- `workflow-spec` — `audit` at close-out, when `docs/workflows/` exists.
+- `applying-design-handoff` — drives a redesign task and its fidelity loop.
+- `code-reviewer` — the code review (read-only).

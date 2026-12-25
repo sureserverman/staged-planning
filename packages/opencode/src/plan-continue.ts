@@ -47,7 +47,7 @@
  * stored, or any error of its own admits nothing, and the hook never throws. (An unreadable
  * count file counts from 0; the cap still bounds the run from there.)
  *
- * Erasable TypeScript only, as in proof-guard.ts.
+ * Erasable TypeScript only, as index.ts.
  */
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";

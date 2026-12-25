@@ -25,8 +25,7 @@
       "mentions": ["without asking", "confirmation turn"],
       "strip": [
         {"path": "skills/executing-plans/SKILL.md", "section": "## The plan is the authorization — dispatch without a confirmation turn"},
-        {"path": "skills/executing-plans/references/dispatch.md", "paragraph": "**These five preconditions are the whole check.**"},
-        {"path": "skills/executing-plans/references/dispatch.md", "paragraph": "Tasks that cleared the preconditions are already authorized.", "in_section": "## Dispatch"}
+        {"path": "skills/executing-plans/references/dispatch.md", "paragraph": "Then dispatch without asking,"}
       ]
     }
   ]
