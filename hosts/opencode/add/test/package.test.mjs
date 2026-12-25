@@ -24,6 +24,12 @@ test("name, licence, module type, and the two parts a version 2 plugin exports",
   assert.match(manifest.engines?.opencode ?? "", /^>=2\./);
 });
 
+test("npm can show who made it and where its source is", () => {
+  assert.ok(manifest.author);
+  assert.match(manifest.repository?.url ?? "", /^git\+https:\/\/github\.com\/.+\.git$/);
+  assert.equal(manifest.repository.directory, "packages/opencode");
+});
+
 test("no shipped source returns a version 1 hook", () => {
   const dir = join(SHIPPED, "src");
   const sources = readdirSync(dir).filter((n) => /\.tsx?$/.test(n));

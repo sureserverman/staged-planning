@@ -72,7 +72,7 @@ its source with the corpus and the date, in the form
 `measured <date> over <corpus>: <n> hits, <t> true`. A blocking finding is one whose measured hits were all true defects, over at least one hit.
 Anything less is advisory: it is reported and named in the gate report, and it never exits 1
 and never fails a gate (`plan-flip-audit.py` exits 4 on advisory findings alone). Not every
-check meets this yet: `plan-flip-audit.py`'s blocking findings 1, 3, 4, 5, 6 and 8 state no
+check meets this yet: `plan-flip-audit.py`'s blocking findings 1, 4, 5, 6 and 8 state no
 measured trigger rate in its source, and `check-trunk-retention.py`'s NEGATED-RULE blocks
 on 0 hits, 0 true, by the owner's decision. They are open gaps against this rule, not
 exemptions from it.

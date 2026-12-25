@@ -1,5 +1,16 @@
 # Changelog
 
+## 5.6.1 — 2026-12-25
+
+- **A run no longer stops because its Preflight output was not committed.** The record audit
+  still names each such box (finding 3), as advice. Finding 1 no longer counts Preflight boxes,
+  so they cannot stop the run that way either. Where a repo ignores `evidence/`, the file stays
+  on disk; nothing asks for a forced add.
+- **The OpenCode package is ready for npm, and not published yet.** `scripts/pack-opencode.sh`
+  builds it from committed sources and prints the publish commands; it publishes nothing. The
+  package names its author and repository, and its README says where `opencode.json` lives.
+- **The handoff protocol says that version 1's `ready` and `accept` do not check for a held run.**
+
 ## 5.6.0 — 2026-12-25
 
 - **The checking loop of 5.5.0 is gone.** The attack on each check, the case sheets, the forced

@@ -119,6 +119,10 @@ reads `request.json` first and runs the command only when a valid request is the
    (`--handoff-root`) never gets this answer: only its frozen envelope holds the checks.
 4. Only after `accepted` does the supervisor stop the old session.
 
+Version 1's `ready` and `accept` do not check that a run is held or runnable, as version 2's
+do: they rely on the steps of § The sequence, and stay so because supervisors in use read
+that contract.
+
 To ask for a rollover, the supervisor writes `request.json`. The session reads it at its
 next stage gate and hands off there.
 

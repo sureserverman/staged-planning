@@ -1276,8 +1276,8 @@ plan.write_text(preflight_plan(ticked=True))
 commit(repo, env, "Preflight green")
 _, doc = run_json(str(plan), "--since", base, cwd=repo)
 f3 = findings_of(doc, 3) if doc else []
-if f3 and all(f.get("severity") == "blocking" for f in f3):
-    ok("finding 3 (device box, no probe) is blocking")
+if f3 and all(f.get("severity") == "advisory" for f in f3):
+    ok("finding 3 (device box, no probe) is advisory")
 else:
     bad("M10 SURVIVES: finding 3 severity unpinned", json.dumps(f3, indent=2)[:300])
 
@@ -1700,7 +1700,7 @@ def baseline_world(label):
     lines = ["# Plan", "", "## Preflight", ""]
     lines += [f"- [ ] Tool {i} installed: `tool{i} --version`" for i in range(4)]
     lines += ["", "## Stage 1", ""]
-    for i in range(1, 5):
+    for i in range(1, 7):
         lines += [f"### Task 1.{i}: thing {i}", "- **Status:** [ ]", ""]
     lines += ["### Stage 1 Gate", "", "- [ ] **(judgment)** reads well", ""]
     plan.write_text("\n".join(lines))
@@ -2135,71 +2135,10 @@ for label, green, want in (("hist-gate-green", True, False), ("hist-gate-nogreen
         bad("history mode must back gate boxes by the green commit alone", json.dumps(f1)[:400])
 
 
-# Finding 1 counts a Preflight box only while no probe artefact backs it. Six Preflight
-# boxes and three task ticks, after three task commits, is an honest Stage 1 gate once
-# the Preflight output is committed — counting those boxes would make it 9 > 6, a blocking
-# bulk flip at the first gate of every plan with six Preflight checks. With no probe it is still a bulk flip.
-def preflight_heavy_plan(label):
-    plans_dir = newdir(f"{label}-plans")
-    lines = ["# Plan", "", "## Preflight", ""]
-    lines += [f"- [ ] Check {i}: `tool{i} --version` exits 0" for i in range(6)]
-    lines += ["", "## Stage 1", ""]
-    for i in range(1, 4):
-        lines += [f"### Task 1.{i}: thing {i}", "- **Status:** [ ]", ""]
-    plan = plans_dir / "plan.md"
-    plan.write_text("\n".join(lines))
-    return plan
-
-
-for label, probed, want in (("bl-pre-probed", True, False), ("bl-pre-unprobed", False, True)):
-    plan = preflight_heavy_plan(label)
-    proj, env = newrepo(f"{label}-proj")
-    (proj / "README").write_text("x\n"); commit(proj, env, "chore: initial commit")
-    snap(plan, proj)
-    for i in range(1, 4):
-        (proj / f"f{i}.txt").write_text(f"{i}\n"); commit(proj, env, f"Stage 1 Task 1.{i}: work")
-    if probed:
-        (proj / "evidence").mkdir()
-        (proj / "evidence" / "preflight-probe.txt").write_text("tool0 1.0\n")
-        commit(proj, env, "Preflight probe output")
-    tick_all(plan)
-    r, doc = run_json(str(plan), "--repo", str(proj))
-    f1 = findings_of(doc, 1) if doc else []
-    if bool(f1) == want:
-        ok("baseline: 6 Preflight + 3 task ticks after 3 task commits "
-           + ("with a committed probe is not a bulk flip" if probed
-              else "with no probe still fires finding 1"))
-    else:
-        bad("Preflight boxes join finding 1's count only when no probe backs them (red if a "
-            "probe is ignored, or its absence is)", json.dumps(f1)[:400])
-
-for label, probed, want in (("hist-pre-probed", True, False), ("hist-pre-unprobed", False, True)):
-    repo, env = newrepo(label)
-    plan = repo / "p.md"
-    plan.write_text(preflight_heavy_plan(f"{label}-src").read_text())
-    base = commit(repo, env, "authored")
-    for i in range(1, 4):
-        (repo / f"f{i}.txt").write_text(f"{i}\n"); commit(repo, env, f"Stage 1 Task 1.{i}: work")
-    tick_all(plan)
-    if probed:
-        (repo / "evidence").mkdir()
-        (repo / "evidence" / "preflight-probe.txt").write_text("tool0 1.0\n")
-    commit(repo, env, "Preflight green" if probed else "progress")
-    r, doc = run_json(str(plan), "--since", base, cwd=repo)
-    f1 = findings_of(doc, 1) if doc else []
-    if bool(f1) == want:
-        ok("history: 6 Preflight + 3 task ticks in one commit "
-           + ("carrying a probe artefact is not a bulk flip" if probed
-              else "with no probe still fires finding 1"))
-    else:
-        bad("history mode must back Preflight boxes by a probe in their own commit",
-            json.dumps(f1)[:400])
-
-# The exemption's bounds. A probe file clears Preflight boxes, however many; it never
-# touches a non-Preflight box, even one repeating a Preflight line's text; and in history mode a probe counts
-# from the commit that adds it onward, never backwards.
-def bounds_plan(label, n_pre, n_tasks, gate_dupes=0):
-    plans_dir = newdir(f"{label}-plans")
+# Finding 1 never counts a Preflight box, by line: a gate box repeating a Preflight line's
+# text still counts. The Preflight ticks with no recorded output are finding 3, advisory,
+# so a first gate with nine Preflight checks and no committed output is not blocked.
+def preflight_case(label, mode, n_pre, n_tasks, task_commits, gate_dupes=0):
     lines = ["# Plan", "", "## Preflight", ""]
     lines += [f"- [ ] Check {i}: `tool{i} --version` exits 0" for i in range(n_pre)]
     lines += ["", "## Stage 1", ""]
@@ -2208,108 +2147,38 @@ def bounds_plan(label, n_pre, n_tasks, gate_dupes=0):
     if gate_dupes:
         lines += ["### Stage 1 Gate", ""]
         lines += ["- [ ] Check 0: `tool0 --version` exits 0"] * gate_dupes
-    plan = plans_dir / "plan.md"
-    plan.write_text("\n".join(lines) + "\n")
-    return plan
-
-
-def bounds_case(label, n_pre, n_tasks, gate_dupes=0):
-    plan = bounds_plan(label, n_pre, n_tasks, gate_dupes)
     proj, env = newrepo(f"{label}-proj")
-    (proj / "README").write_text("x\n"); commit(proj, env, "chore: initial commit")
-    snap(plan, proj)
-    (proj / "f1.txt").write_text("1\n"); commit(proj, env, "Stage 1 Task 1.1: work")
-    (proj / "evidence").mkdir()
-    (proj / "evidence" / "preflight-probe.txt").write_text("tool0 1.0\n")
-    commit(proj, env, "Preflight probe output")
-    tick_all(plan)
-    r, doc = run_json(str(plan), "--repo", str(proj))
-    return findings_of(doc, 1) if doc else []
-
-
-# A probe file backs a Preflight of any length: no cap (2.4.0). Nine Preflight boxes and
-# four task ticks over a probe and four task commits is an honest first gate (real plans
-# carry seven- and nine-item Preflights); the same ticks with no probe,
-# and seven task ticks behind two task commits, are still bulk flips.
-def long_preflight(label, mode, n_pre, n_tasks, task_commits, probed):
+    plan = (newdir(f"{label}-plans") if mode == "snapshot" else proj) / "plan.md"
+    plan.write_text("\n".join(lines) + "\n")
+    (proj / "README").write_text("x\n")
+    base = commit(proj, env, "authored")
     if mode == "snapshot":
-        plan = bounds_plan(label, n_pre, n_tasks)
-        proj, env = newrepo(f"{label}-proj")
-        (proj / "README").write_text("x\n"); commit(proj, env, "chore: initial commit")
         snap(plan, proj)
-        cwd, args = None, (str(plan), "--repo", str(proj))
-    else:
-        proj, env = newrepo(label)
-        plan = proj / "p.md"
-        plan.write_text(bounds_plan(f"{label}-src", n_pre, n_tasks).read_text())
-        base = commit(proj, env, "authored")
-        cwd, args = proj, (str(plan), "--since", base)
     for i in range(1, task_commits + 1):
         (proj / f"f{i}.txt").write_text(f"{i}\n"); commit(proj, env, f"Stage 1 Task 1.{i}: work")
-    if probed:
-        (proj / "evidence").mkdir()
-        (proj / "evidence" / "preflight-probe.txt").write_text("tool0 1.0\n")
-        commit(proj, env, "Preflight probe output")
     tick_all(plan)
-    if mode == "history":
-        commit(proj, env, "progress")
-    r, doc = run_json(*args, cwd=cwd)
-    return findings_of(doc, 1) if doc else ["no json"]
+    if mode == "snapshot":
+        return run_json(str(plan), "--repo", str(proj))
+    commit(proj, env, "progress")
+    return run_json(str(plan), "--since", base, cwd=proj)
 
 
 for mode in ("snapshot", "history"):
-    for label, args, want, why in (
-            ("long-probed", (9, 4, 4, True), False,
-             "9 Preflight + 4 task ticks over a probe file and 4 task commits is not a bulk flip"),
-            ("long-unprobed", (9, 4, 4, False), True,
-             "the same ticks with no probe file still fire finding 1"),
-            ("tasks7-probed", (0, 7, 2, True), True,
-             "7 task ticks in one commit behind 2 task commits fire finding 1, probe or not"),
-            ("tasks7-unprobed", (0, 7, 2, False), True,
-             "7 task ticks in one commit behind 2 task commits fire finding 1 with no probe")):
-        f1 = long_preflight(f"{label}-{mode[:4]}", mode, *args)
-        if bool(f1) == want:
-            ok(f"{mode}: {why}")
+    r, doc = preflight_case(f"pre-heavy-{mode[:4]}", mode, 9, 4, 4)
+    found = [(f["finding"], f["severity"]) for f in (doc or {}).get("findings", [])]
+    if found == [(3, "advisory")] * 9 and r.returncode == 4:
+        ok(f"{mode}: 9 Preflight + 4 task ticks with no committed output: 9 advisory findings, no block")
+    else:
+        bad(f"{mode}: Preflight ticks with no committed output must not block (red if finding 1 "
+            f"counts them or finding 3 blocks); exit {r.returncode}", str(found)[:400])
+    for label, args, why in (
+            ("tasks7", (0, 7, 2), "7 task ticks in one edit behind 2 task commits"),
+            ("dupe", (1, 0, 0, 7), "7 gate boxes repeating a Preflight line")):
+        r, doc = preflight_case(f"{label}-{mode[:4]}", mode, *args)
+        if doc and findings_of(doc, 1):
+            ok(f"{mode}: finding 1 still fires on {why}")
         else:
-            bad(f"{mode}: {why} (red if the cap is restored)", json.dumps(f1)[:300])
-
-for label, args, why in (
-        ("bl-nonpre", (2, 7), "7 task ticks are not cleared by a Preflight probe"),
-        ("bl-dupe", (1, 0, 7), "7 gate boxes repeating a Preflight line are not Preflight boxes")):
-    f1 = bounds_case(label, *args)
-    if f1:
-        ok(f"baseline: finding 1 still fires — {why}")
-    else:
-        bad(f"a probe clears only up to N Preflight boxes, by line (red if {why} is exempted)",
-            json.dumps(f1)[:300])
-
-for label, order, want in (("hist-probe-first", "before", False),
-                           ("hist-probe-after", "after", True)):
-    repo, env = newrepo(label)
-    plan = repo / "p.md"
-    plan.write_text(preflight_heavy_plan(f"{label}-src").read_text())
-    base = commit(repo, env, "authored")
-    for i in range(1, 4):
-        (repo / f"f{i}.txt").write_text(f"{i}\n"); commit(repo, env, f"Stage 1 Task 1.{i}: work")
-
-    def probe():
-        (repo / "evidence").mkdir()
-        (repo / "evidence" / "preflight-probe.txt").write_text("tool0 1.0\n")
-        commit(repo, env, "Preflight probe output")
-    if order == "before":
-        probe()
-    tick_all(plan)
-    commit(repo, env, "progress")
-    if order == "after":
-        probe()
-    r, doc = run_json(str(plan), "--since", base, cwd=repo)
-    f1 = findings_of(doc, 1) if doc else []
-    if bool(f1) == want:
-        ok("history: a probe committed " + order + " the Preflight ticks "
-           + ("does not back them" if want else "backs them, as in baseline mode"))
-    else:
-        bad("history mode backs Preflight boxes by a probe in that commit or earlier, "
-            "never a later one", json.dumps(f1)[:400])
+            bad(f"{mode}: finding 1 must fire on {why}", json.dumps(doc)[:400])
 
 # ------------------------------- findings 8 and 9: proof is a record, not a line
 # An executor can write `mutation:` and `req:` lines that are false (a

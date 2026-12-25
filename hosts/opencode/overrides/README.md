@@ -8,7 +8,9 @@ backlog and decisions. This is the OpenCode build of the planning plugin, one np
 ## Installation
 
 This package needs OpenCode 2. Clone the repository and name this package's folder in the
-`plugins` array of your `opencode.json`, by its absolute path:
+`plugins` array of your `opencode.json`, by its absolute path. That file is
+`~/.config/opencode/opencode.json` for every project, or `opencode.json` at a project's
+root for that project alone:
 ```json
 { "plugins": ["/absolute/path/to/staged-planning/packages/opencode"] }
 ```

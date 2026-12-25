@@ -9,9 +9,9 @@ you are actually running.
 
 Write each check's command and what it printed to `evidence/<plan>-preflight.txt` as it runs,
 and commit that file before Stage 1. The first gate's record audit (`plan-flip-audit.py`,
-finding 3) blocks on ticked Preflight boxes that no committed probe record backs. Take private
-paths, host names, secrets and other projects' names out first. Where the repo ignores
-`evidence/`, commit the one file with `git add -f`.
+finding 3, advisory) names each ticked Preflight box that no committed record backs; it does
+not block. Take private paths, host names, secrets and other projects' names out first. Where
+the repo ignores `evidence/`, the file stays on disk: never force it into git.
 
 ## Baseline: once, and never on a proven tree
 
