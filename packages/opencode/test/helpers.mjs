@@ -23,6 +23,8 @@ export const REPO = BUILT ? null : resolve(PKG, "../../..");
 
 const SCRATCH = mkdtempSync(join(tmpdir(), "oc-staged-planning-"));
 process.on("exit", () => rmSync(SCRATCH, { recursive: true, force: true }));
+// What the scripts under test write to the temporary folder (the bar's reader locks) goes too.
+process.env.TMPDIR = SCRATCH;
 
 function buildHost() {
   const out = join(SCRATCH, "build");
