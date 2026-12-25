@@ -1,15 +1,15 @@
 README.md:
-  base_sha256: 12f5b763fe5d07bc438f1ccb83abfaf0d21095468b467f5c445482d8d727d441
+  base_sha256: ff8a95d93980d39cdccffde8a54b77ca0f774b9fd4869bb425b1cebf015aaea3
 hooks/dispatch-log.sh:
   base_sha256: 954760feb1e0484770ca2ac5b1e1068b691458af48ba1a0e6322b0d10737a388
   host_fact: Codex sets no project-folder variable in a hook's environment and its spawn call carries no description or agent type a tool-use hook could log, so the fork takes the project from the payload's cwd, reading the payload once from stdin, and logs SubagentStart and SubagentStop only.
   depends_on:
-    hooks/plan_continue_classify.py: 2c1182a3ffb3d73430d82de7ceaf6cb14265f6245ccc00c43ddd6e5eb41bd209
+    hooks/plan_continue_classify.py: 559363ef80e04072038f2b968eddaec0ff42432dd87430a2d2fd2c2bc8111845
 hooks/plan-continue.sh:
-  base_sha256: faad5a7de1e4b551406aa7c5afc3301787220cdaaeb3f3a6a79fe0f7c8bd422c
+  base_sha256: 9172eded495360cd2aa6a16c95be0df24c717cbadbc4226de64bb4fa8c632776
   host_fact: A final message ends a Codex turn and nothing resumes it (there is no task notification), so the Stop fork, opt-in per session with CODEX_PLAN_CONTINUE=1, continues every final stop of a plan in flight that the state does not record as a stop, reading Codex's last_assistant_message.
   depends_on:
-    hooks/plan_continue_classify.py: 2c1182a3ffb3d73430d82de7ceaf6cb14265f6245ccc00c43ddd6e5eb41bd209
+    hooks/plan_continue_classify.py: 559363ef80e04072038f2b968eddaec0ff42432dd87430a2d2fd2c2bc8111845
 skills/applying-design-handoff/SKILL.md:
   base_sha256: 2bd8792276c2b5a6307fdea17f87ba39d523fcda5ab391d4f2b126a0b9ab3310
 skills/applying-design-handoff/references/handoff-pack-format.md:
@@ -22,44 +22,44 @@ skills/applying-design-handoff/scripts/validate-handoff-pack.py:
 skills/architecting-projects/SKILL.md:
   base_sha256: ed3ebb1b9a9b8f98802f1c5722aa1b45c0d46aafe2fe1329bbce35fcb1c3cbb5
 skills/executing-plans/SKILL.md:
-  base_sha256: 7229004005f2eec64e192ed5a685a7864241b28988c836297d0e3a6a90567d32
+  base_sha256: 224b73ca0c0c523f3309b9b9c066a0c0e9019d2ded1f6fa7d53e2ee90c8f54aa
 skills/executing-plans/references/close-out.md:
-  base_sha256: 780f3a027474e2efbc0d5d369f84756fca6a9199084148bb397a24e37dac248e
+  base_sha256: 008f59e0f6f1a1c89e1b755448105358ab73f288b373b99e6c0fb40e4e89bbfe
 skills/executing-plans/references/dispatch-fidelity.md:
   base_sha256: 173690694f0efeccf1b929ba4f5821f503912e45a9031505e9129071356df538
 skills/executing-plans/references/dispatch.md:
   base_sha256: 90c0d2d1927635b66dc2395bd7df00a1a06ec0fcf0735180154e2657499a1512
 skills/executing-plans/references/extraction-classification.md:
-  base_sha256: 7fd8cefa0bb97843bb9a35580ee7f296f8f44d6a0718f4cb0a1d22c6e6c55100
+  base_sha256: be304f0963a1e7fb409797c55e4eb424fb40b4a6fceddb6c372b35cd66cbfa13
 skills/executing-plans/references/gate-failure-procedure.md:
-  base_sha256: 1cf14134daaa6c7c4cec76e14adedfa695800b754d6c22212365f1dd13b1b5c2
+  base_sha256: b7f1c1da7d3324a9f05d1597eb8249abd839e57a759d41f47f27c4e77d841664
 skills/executing-plans/references/integration.md:
-  base_sha256: 55e83f47e94f313c93c73c256a02bd0aafdbafbb41a09fddafdf0ee6adb3eeac
+  base_sha256: 2a2568da9eccea44531bb979ef6a8aa29d6c7798ff4f3b20988283f82c6c3116
 skills/executing-plans/references/plan-continue-hook.md:
-  base_sha256: 0541f7d8e1817bd4bb00418fc1cdd347698a753a0063a6322e6a670dafc253f5
+  base_sha256: 01d9caef17b3e0338ac8761d021c50abdb3f09b55054dbacacf9f5801ad73b1c
 skills/executing-plans/references/progress-state-file.md:
-  base_sha256: a0d60b4df588434cd0fc081a110932c3fb609d1e0fcbc0bfdb3936f078610c65
+  base_sha256: 20487ebad41aaa5f7a6770e799c2c171fa4706fb9384042d54961d0473e80338
 skills/executing-plans/references/session-handoff.md:
-  base_sha256: 3d7932faefeed41bf42884fc7267b8b8a4f02ca0a32c8c488e24d90d0f3823e4
+  base_sha256: 9ef6b0354c04c1e6472cb9c70411035ab0cfce107414d278a2962979ca03b906
 skills/executing-plans/references/stack-routing.md:
   base_sha256: 388352abe5176adfca594472192dfdc0705f1d9cdefe8d133a961c80bc6f3f43
 skills/executing-plans/references/stage-gate.md:
-  base_sha256: 7b00a6dfcf98a206cd76cd1ce8b03829be5f3a3e95c20976c241263b35692f3a
+  base_sha256: 81beefa8e1cb0c09492ca9fdab8065c78d1ee24f3729f7f564aae9392b00780a
 skills/executing-plans/references/task-execution.md:
-  base_sha256: fc786bba478255f7933c179608498f91e3eaf4ab7fe4295feddc6eda07a5482d
+  base_sha256: 03e806eedf47de2c3b33b44290627f89586a494fb19d87fded4bb7dc2f8411a6
 skills/executing-plans/scripts/context-usage.py:
-  base_sha256: ac59f9805a0faed544df0f5b48720011bbaf91a711ff27b720f13c422c9a2eee
+  base_sha256: 54ec7151392624d7030671076a98b87b5bb537d6be6b46dbb8efa52bb747c7a4
   host_fact: Codex records each turn's token use and the context window in its session rollout under $CODEX_HOME/sessions, not in a Claude Code transcript, so the fork reads the rollout.
   depends_on:
-    hooks/plan_continue_classify.py: 2c1182a3ffb3d73430d82de7ceaf6cb14265f6245ccc00c43ddd6e5eb41bd209
+    hooks/plan_continue_classify.py: 559363ef80e04072038f2b968eddaec0ff42432dd87430a2d2fd2c2bc8111845
     skills/executing-plans/scripts/handoff-envelope.py: 69c426c737ef5c6f688a53c2fc1a61c1c9e3340a9dab83c4ea8aea6164f58819
-    skills/executing-plans/scripts/handoff_destination.py: f848b68f2230f25c547ce597dd02e581b5a8f863bb26b7af2dad892527eb3dda
+    skills/executing-plans/scripts/handoff_destination.py: 5005cbb1d2efde52ef402cca1d8d523f1787caa6751d676c580f23736773ca82
 skills/executing-plans/scripts/review-ledger-check.py:
-  base_sha256: 0d671f863e2a45e2629508592bb0cf72822e0a8175553519bb981176c0ce110a
+  base_sha256: c02b0815a239c253e54b870039715a4be0b6ed476e9a7df29a37b8b03f9d7620
   host_fact: Codex hooks see a spawned agent only at SubagentStart and SubagentStop, with its role and id but no description, so gate mode matches each claimed review against a start row of the claimed role.
   depends_on:
     lib/staleness.py: fb4e58f7e56fd36e0b1c63d097cd7837bd938263da6db6e1d5268a43a83a486c
-    skills/executing-plans/scripts/run_record.py: bb954c325b651bbc991b61acc81f313e2e2a58f2560a799fb8fdb439530a9278
+    skills/executing-plans/scripts/run_record.py: 65e000d1e53dead0111a44f4abc9c3c2a40fd6386da56eba737887a0045a37a8
 skills/executing-plans/scripts/validate-stack-routing.py:
   base_sha256: 25b8f76e828df535a7e1270559709e367fec4068668665e8886cdaf9581d7bb2
   host_fact: A Codex plugin's agents are TOML role files (name = "<plugin>:<role>") that its installer copies under $CODEX_HOME/agents, and Claude's Markdown agents do not ship, so the validator reads the shipped roles from agents/*.toml.

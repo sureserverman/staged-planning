@@ -5,8 +5,7 @@ The `planning` plugin for coding agents. It turns a vague idea into executed wor
 - **brainstorming** asks only what it cannot infer, in batches, until the design holds;
 - **architecting-projects** compares researched architecture options;
 - **planning-projects** writes a staged plan, and every stage ends in a gate of runnable checks;
-- **executing-plans** drives each task Red-Green, runs the gates, dispatches reviews, and at
-  every tier has another agent try each check it builds: an attack on it;
+- **executing-plans** drives each task Red-Green, runs the gates, and dispatches reviews;
 - **honest-gates** keeps a "green" claim tied to a command that really ran.
 
 Around those, `backlog`, `decisions`, `workflow-spec` and `project-maturity` keep each

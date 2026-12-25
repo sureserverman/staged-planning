@@ -125,7 +125,7 @@ TEST_PATH = re.compile(
 # ledger keeps no lock file, and a temp it leaves (a leading dot) never matches.
 _LEDGER_ID = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"
 RECORD_PATH = re.compile(rf"^{PROOF_DIR}/[^/]+/(\d+\.\d+/(claim|req|deviation)-[1-9]\d*\.json"
-                         r"|stage-[1-9]\d*/(demo|premise|checks|attack)\.md"
+                         r"|stage-[1-9]\d*/(demo|premise|checks|attack)\.md"   # the last two: 5.5.0 wrote them
                          rf"|evaluation/{_LEDGER_ID}\.jsonl|originals/{_LEDGER_ID}\.json)$")
 NAMED_BREAK = re.compile(r"\(red if (.+?)\)\s*$", re.S)
 TRIVIAL_BUILD = {"", "true", ":", "exit 0", "/bin/true", "/usr/bin/true"}

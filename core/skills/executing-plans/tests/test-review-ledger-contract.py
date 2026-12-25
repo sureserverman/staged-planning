@@ -204,8 +204,8 @@ def main():
     # --- 4b. the description convention, at the check and at every dispatch site ---------
     #     Stated only at check time, the description is chosen before the check exists,
     #     and a wrong one costs a second paid dispatch.
-    check("stage-gate ledger: the description says which stage it reviews or evaluates",
-          affirms_claim(ledger, ws(r"Write the dispatch's description so it says which stage it reviews or evaluates")),
+    check("stage-gate ledger: the description names the stage and the role",
+          affirms_claim(ledger, ws(r"Write the dispatch's description so it names the stage and the role")),
           "the description convention is absent from the ledger section")
     evaluator = section(stagegate, r"^## Independent evaluator for non-command checks", r"^## ")
     tier2 = section(stagegate, r"^## Deep code review \(Tier 2\)", r"^## ")

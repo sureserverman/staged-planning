@@ -64,10 +64,9 @@ fails. Text may follow the range ("over a..b
 line. A stage with no ledger line at all is NOT CHECKED (exit 3): a gate report
 states every review, run or not.
 
-Each claim needs its own `dispatch` line of that subagent_type whose description says it
-reviewed (or evaluated) Stage N, as `Stage N Tier-2 review` or `Tier-2 review of Stages 1-2`,
-and names no `Task N.M` and no other sub-plan; a stage that is only mentioned (`… before Stage
-N starts`) does not count (run_record.py stages_of). It is logged at or after the newest `Stage N-1 green` commit (for Stage 1, the log's start).
+Each claim needs its own `dispatch` line of that subagent_type whose description names
+`Stage N` and the claim's role (the word review or pass, or evaluator) and names no `Task N.M`,
+logged at or after the newest `Stage N-1 green` commit (for Stage 1, the log's start).
 So the executor writes the dispatch description as `Stage N Tier-2 review` or
 `Stage N gate evaluator`. Two claimed passes need two dispatches. A claim whose head names
 `Task N.M` (a Tier-1 line, "review: Tier-1 <type> over the Task 2.1 diff — …") is that
@@ -476,7 +475,7 @@ def gate(args):
             t = TASK_ID.search(VERDICT_SEP.split(line, maxsplit=1)[0])
             task = (int(t.group(1)), int(t.group(2))) if t else None
             hit = next((r for r in pool if r.get("subagent_type") == stype
-                        and counts_for(r, args.stage, role, task, rr.own_sub_plan(args.plan))), None)
+                        and counts_for(r, args.stage, role, task)), None)
             if hit is not None:
                 pool.remove(hit)
                 print(f"  matched      {stype} ({hit.get('description')}): {line[:90]}")

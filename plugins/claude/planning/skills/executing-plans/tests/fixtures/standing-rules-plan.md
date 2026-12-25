@@ -1,7 +1,7 @@
 # Project Plan: standing rules fixture
 Date: 2026-11-17
 
-A synthetic plan for `owner-decision.py`: one standing answer for each of the four kinds,
+A synthetic plan for `owner-decision.py`: one standing answer for each of the five kinds,
 beside one position entry. `check` passes it with no `note:` line, and
 `match --plan <this file> --rule <kind>` lists the entry for that kind.
 
@@ -12,6 +12,7 @@ beside one position entry. `check` passes it with no `note:` line, and
 - **OD-3** — one more round when the cause of what remains is known, then stop if anything Critical is open — owner, 2026-11-17: "One more round (Recommended)" — applies to: Rule spent-rounds
 - **OD-4** — amend the command, keep the old one beside it and go on — owner, 2026-11-17: "Amend and go on (Recommended)" — applies to: Rule wrong-check
 - **OD-5** — the run works on a new branch — owner, 2026-11-17: "New branch here (Recommended)" — applies to: Preflight (`git switch -c feat/x`)
+- **OD-6** — list the check in the close-out report and close over it — owner, 2026-11-17: "List it and close (Recommended)" — applies to: Rule person-check
 
 ## Stage 1: one stage
 

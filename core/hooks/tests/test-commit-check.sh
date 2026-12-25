@@ -19,8 +19,7 @@ T="$(mktemp -d)"
 trap 'chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
 pass=0; fail=0
 ok()  { pass=$((pass+1)); echo "  ok    $1"; }
-bad() { fail=$((fail+1)); echo "  FAIL  $1"; [ -n "${2:-}" ] && printf '        | %s\n' "${2:0:700}"
-        [ "${SUITE_FAIL_FAST:-}" = 1 ] && exit 1; }   # the battery needs only the first FAIL
+bad() { fail=$((fail+1)); echo "  FAIL  $1"; [ -n "${2:-}" ] && printf '        | %s\n' "${2:0:700}"; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
@@ -35,24 +34,18 @@ cat > "$PLAN" <<'EOF'
 
 ### Task 1.1: calc
 - **Status:** [ ]
-- **Decides:** nothing — a function
-- **Cases:** one — a function
 - **Proof:** required
 - `add` returns the sum.
 - **Test:** `python3 tests/test_calc.py` — add returns the sum (red if add subtracts); add stays a plain function
 
 ### Task 1.2: calc again
 - **Status:** [ ]
-- **Decides:** nothing — a function
-- **Cases:** one — a function
 - **Proof:** required
 - `add` returns the sum.
 - **Test:** `python3 tests/test_calc.py` — add returns the sum (red if add subtracts); add keeps its sign (red if add drops the sign)
 
 ### Task 1.3: calc, unmarked
 - **Status:** [ ]
-- **Decides:** nothing — a function
-- **Cases:** one — a function
 - **Test:** `python3 tests/test_calc.py` — add returns the sum (red if add subtracts)
 EOF
 
@@ -476,8 +469,6 @@ cat > "$OPLAN" <<'EOF'
 
 ### Task 1.1: calc
 - **Status:** [x]
-- **Decides:** nothing — a function
-- **Cases:** one — a function
 - `add` returns the sum.
 - **Test:** `python3 tests/test_calc.py` — add returns the sum (red if add subtracts)
 
@@ -595,8 +586,6 @@ cat > "$REPO/plans/$TSTEM.md" <<'EOF'
 
 ### Task 2.1: calc
 - **Status:** [x]
-- **Decides:** nothing — a function
-- **Cases:** one — a function
 - **Test:** `python3 tests/test_calc.py` — add returns the sum (red if add subtracts)
 
 ### Stage 2 Gate
@@ -789,12 +778,15 @@ REPO="$SAVED_REPO"
 echo
 echo "a finished execution snapshot"
 PS="$HERE/../../skills/executing-plans/scripts/plan-state.py"
+closed() {  # $1 = plan: give it the closing line `finish` asks for, once
+    grep -q '^\*\*Completed:\*\*' "$1" || printf '\n**Completed:** 2026-12-01 - commits: abc1234\n' >> "$1"
+}
 v2_finish() {  # $1 = repo, $2 = plan: init then finish an owned snapshot naming the plan
     local out rev
     out="$(printf '{"plan": "%s", "scope": "fixture", "source": "owner: run the fixture"}' "$2" \
         | python3 "$PS" init --repo "$1" --expected-revision 0 --operation-id op-1)" || return 1
     rev="$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["revision"])')"
-    printf '{"evidence": "fixture finished"}' \
+    closed "$2"; printf '{"evidence": "fixture finished"}' \
         | python3 "$PS" finish --repo "$1" --expected-revision "$rev" --operation-id op-2 >/dev/null
 }
 SAVED_REPO="$REPO"; REPO="$T/finished-early"; mkrepo "$REPO"
@@ -1142,6 +1134,7 @@ if [ -z "$out" ]; then ok "a Cursor payload gets no answer"; else bad "a Cursor 
 REPO="$T/last"; mkrepo "$REPO"; rm "$REPO/.claude/plan-progress.json"
 v2_init "$REPO" "$DONE"; run_hook "plan-state.py init" "$REPO" >/dev/null
 change; git -C "$REPO" commit -q -m "Stage 1 Task 1.1: last"
+closed "$DONE"
 printf '{"evidence": "fixture finished"}' | python3 "$PS" finish --repo "$REPO" --expected-revision 1 --operation-id op-2 >/dev/null 2>&1
 out="$(run_hook "plan-state.py finish" "$REPO")"
 change; git -C "$REPO" commit -q -m "Stage 1 Task 1.1: after the run"; after="$(run_hook "git commit" "$REPO")"
@@ -1217,7 +1210,9 @@ else bad "a stale record must stay a finding" "$p3"; fi
 git -C "$REPO" reset -q --hard HEAD~5
 # Catches: the memory kept per repo. Another run's reader has not seen any of it.
 git -C "$REPO" reset -q --hard HEAD~3
+cp "$PLAN" "$T/plan.open"; closed "$PLAN"
 printf '{"evidence": "fixture finished"}' | python3 "$PS" finish --repo "$REPO" --expected-revision 1 --operation-id op-2 >/dev/null
+cp "$T/plan.open" "$PLAN"   # reopened for the second run
 printf '{"plan": "%s", "scope": "fixture", "source": "owner: run the fixture"}' "$PLAN" \
     | python3 "$PS" init --repo "$REPO" --expected-revision 0 --operation-id op-3 >/dev/null || bad "fixture: the second run did not start"
 # The first look counts too: a commit made in the second the run starts is the run's to judge.
@@ -1355,103 +1350,6 @@ else bad "a project with no plan must be left alone (rc=$rc)" "$err"; fi
 REPO="$SAVED_REPO"
 if [ -z "$(find "$T" -path '*/hooks/reference-transaction')" ]; then ok "no repo in this suite was given a git hook"
 else bad "nothing may be written into a git hooks directory"; fi
-
-# ---- the stage's sheet: every stage, sheet, run and place of the plan, each in its own repo.
-# The expected answers are the rule's, written before the code. This check reads the run's own
-# plan alone: with a run on another plan it has nothing to say of this one (the audit's note
-# does), and with none it reports the green commit itself.
-echo
-echo "the stage's sheet at Stage N green"
-sheets="$(python3 - "$T/sheets" "$HOOK" <<'PY'
-import itertools, json, os, subprocess, sys, time
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
-base, hook = Path(sys.argv[1]), sys.argv[2]
-LINES = ("- **Decides:** whether it is late — from its date — cannot tell: a moved clock → a note\n"
-         "- **Cases:** log: open | closed\n")
-PLAN = "# Plan\n\n## Stage 1: one\n\n### Task 1.1: a\n- **Status:** [x]\n" + LINES + "\n### Stage 1 Gate\n\n- [ ] `true`\n"
-SHEET = "## Task 1.1: a\n" + LINES + "- log: open — expected: late — test: {0}\n- log: closed — expected: in time — test: {0}\n"
-KINDS = {"absent": None, "ready to start": SHEET.format(""), "ready to close": SHEET.format("t.py::a"), "unreadable": 0,
-         "a symlink": SHEET.format("t.py::a"), "not attacked": SHEET.format("t.py::a")}
-
-
-def case(n, stage, kind, whose, where, proof):
-    repo = base / str(n)
-    (repo / ".claude").mkdir(parents=True)
-
-    def git(*args, ago=0):
-        when = f"{int(time.time()) - ago} +0000"
-        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,
-                       env={**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
-
-    def said(command):
-        payload = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(repo)}
-        r = subprocess.run(["bash", hook], input=json.dumps(payload), capture_output=True, text=True)
-        return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout.strip() else ""
-
-    def commit(subject, ago=0):
-        with (repo / "m.py").open("a") as f:
-            f.write(f"x = {subject!r}\n")
-        git("add", "-A")
-        git("commit", "-q", "-m", subject, ago=ago)
-    home = repo / "plans" if where == "in git" else base / f"{n}-records"
-    home.mkdir()
-    plan, other = home / "2026-10-05-x-plan.md", home / "2026-10-05-y-plan.md"
-    plan.write_text(PLAN)
-    other.write_text(PLAN.replace(LINES, "- **Decides:** nothing — a page\n- **Cases:** one — a page\n"))
-    (repo / ".gitignore").write_text(".claude/\n" + ("proof/\n" if proof == "local" else ""))
-    git("init", "-q", "-b", "main", "--template=")
-    commit("base", 3600)
-    if stage == "already green":     # from before this run was first seen
-        commit("Stage 1 Task 1.1: a", 3500)
-        commit("Stage 1 green", 3400)
-    if whose != "none":
-        (repo / ".claude" / "plan-progress.json").write_text(json.dumps(
-            {"plan": str(plan if whose == "on this plan" else other), "phase": "gate", "stage": 1}))
-    said("git status")
-    sheet = repo / "proof" / plan.stem / "stage-1" / "checks.md"
-    if KINDS[kind] is not None:
-        sheet.parent.mkdir(parents=True)
-        # Unreadable: no read bit where it is read from disk, no text where git holds it.
-        sheet.write_bytes(b"\xff\xfe\x00" if kind == "unreadable" else KINDS[kind].encode())
-        if kind == "unreadable" and proof == "local":
-            sheet.chmod(0)
-        if kind == "ready to close":    # ready also means that somebody else tried the check
-            sheet.with_name("attack.md").write_text(
-                "## Attack\nAgent: a friend — owner, 2026-10-02: \"they tried it\"\nCommit: abc1234\n\n### Task 1.1: a\n"
-                "- Case: the log is a folder\n  Came back: exit 0\n  Verdict: holds\n")
-        if kind == "a symlink":
-            sheet.rename(sheet.with_name("elsewhere.md"))
-            sheet.symlink_to("elsewhere.md")
-    if stage == "under test":       # the task and its green are often judged together, by one call
-        commit("Stage 1 Task 1.1: a")
-    commit("Stage 1 Task 1.1: a" if stage == "not begun" else "Stage 1 green")
-    text = said("git commit")
-    sheet.exists() and sheet.chmod(0o600)
-    named, refused = ("Stage 1 attack" if kind == "not attacked" else "Stage 1 sheet") in text, "NOT PROVEN" in text
-    if kind == "a symlink" and named:
-        named = "symlink" in text      # the reason is said, not only the refusal
-    if stage == "not begun" or whose == "on another":
-        want = (False, False)
-    elif whose == "none":
-        want = (False, True)
-        refused = "names a plan in flight" in text
-    elif kind == "ready to close":
-        want = (False, False)
-    else:
-        want = (True, stage == "under test")
-    return None if (named, refused) == want else f"{stage}, {kind}, {whose}, {where}, proof {proof}: {(named, refused)} not {want}: {text[:200]}"
-
-
-rows = list(itertools.product(("under test", "already green", "not begun"), KINDS, ("on this plan", "on another", "none"),
-                              ("in git", "outside git"), ("local", "tracked")))
-with ThreadPoolExecutor(8) as pool:
-    wrong = [w for w in pool.map(lambda a: case(a[0], *a[1]), enumerate(rows)) if w]
-print(f"{len(rows)} forms, {len(wrong)} wrong", *wrong[:5], sep="\n")
-PY
-)"
-if [ "$(head -1 <<<"$sheets")" = "216 forms, 0 wrong" ]; then ok "refused under test, named once green before, silent elsewhere (216 forms)"
-else bad "a sheet not ready to close" "$sheets"; fi
 
 echo
 echo "passed: $pass   failed: $fail"

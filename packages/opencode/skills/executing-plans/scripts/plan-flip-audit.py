@@ -6,7 +6,7 @@
                        [--repo DIR]...
     plan-flip-audit.py <plan.md> --snapshot [--repo DIR]...
 
-Reports seventeen patterns, each a way an executor can ship a green gate over work
+Reports sixteen patterns, each a way an executor can ship a green gate over work
 that had not happened, or burn turns on one (10):
 
   1. more than N (default 6) boxes becoming `[x]` in one commit, with fewer than
@@ -25,6 +25,9 @@ that had not happened, or burn turns on one (10):
      qualifier (amended / partial / skipped / manual / blocked / exit 1 / ...)
      is `advisory` when two co-occur, or when one stands in an amendment
      parenthetical that discloses no was-value. See void_hit() for why.
+     On a ticked gate box (closeout_state.gate_boxes, and a master's Sub-plan entries) one
+     more reading, `advisory`: its own words say that the check, or part of it, was put off or
+     left out (see UNRUN_PREDICATE).
   3. a Preflight box ticked in a commit carrying no probe output. Only a Preflight
      box: a gate box naming a device or SSH is proven by its own command
   4. a `**Completed:**` line or master-register tick standing over a gate line
@@ -92,19 +95,6 @@ that had not happened, or burn turns on one (10):
      failed at <UTC time> — …` line — one `advisory` for the plan, listing them. Needs --repo.
      Measured when it was added, before any brief asked for the line: 56 of 717 task commits,
      in 19 of 66 runs, so every one of them. Not yet measured on runs that were asked.
- 17. a stage whose sheet (`proof/<plan>/stage-N/checks.md`, `stage-brief.py checks`) does not
-     say what the rule gives in every case and which test runs it; and, once it may close, one
-     that builds a check no other agent has tried to break, or that has a break open
-     (`attack.md` beside it, `stage-brief.py attack`). `blocking` for a stage this
-     repo's run on the plan has begun (its state names a task or the gate of it, a commit names
-     one of its tasks, or one is ticked) and not greened; while its tasks are still being built,
-     only what the stage needed to start is asked. `advisory` for a stage that is green, has no
-     later commit naming a task of it and is not the one an unfinished run is in: it
-     may predate the sheet or the attack, and a skipped one looks the same. With no run on the plan here it
-     is a `note:` line, `finding 17 NOT CHECKED`; so are, while this repo's run is on the stage's
-     work, an attack whose dispatch the log cannot show and a check changed since it was
-     attacked. It cannot tell a sheet written after the code, a wrong expected result, a test that
-     does not cover its case, or whether an attack was any good. Needs --repo.
 
 Exit 0 = no findings, 1 = a blocking finding, 4 = advisory findings only, 2 =
 usage/IO error (never clean), 3 = no findings but some checks could not run (only
@@ -192,8 +182,18 @@ def _parser():
     return mod
 
 
+def _closeout():
+    """closeout_state.py, which says for every reader which box is a gate's."""
+    spec = importlib.util.spec_from_file_location(
+        "closeout_state", Path(__file__).resolve().parent / "closeout_state.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 rr = _run_record()
 pp = _parser()
+co = _closeout()
 # hooks/commit_check.py reads STAGE_GREEN and subject_tasks from this module.
 STAGE_GREEN, own_sub_plan, green_stage = rr.STAGE_GREEN, rr.own_sub_plan, rr.green_stage
 subject_tasks = rr.subject_tasks
@@ -285,8 +285,8 @@ TOOL_NAME = re.compile(
     r"\b(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*-audit\.(?:sh|py)\b|"
     r"(?:plan-flip-audit|probe-device|plan-continue|plan-progress|hooks-install|"
     r"statusline-install)(?:\.(?:sh|py))?\b)")
-# "gate not blocked", "complete, not partial", "no residual", "not the old stub".
-NEGATED = re.compile(r"\b(no|not|never|zero|without|non)\b[^.]{0,30}$", re.I)
+# "gate not blocked", "complete, not partial", "no residual", "not the old stub", "nothing was skipped".
+NEGATED = re.compile(r"\b(no|not|never|zero|without|non)\b[^.]{0,30}$|\b(?:nothing|none)\s+(?:(?:was|is|were)\s+)?$", re.I)
 NEGATED_HYPHEN = re.compile(r"non-\s*$", re.I)
 # "27 skipped", "31 skipped" — a count, not a confession.
 COUNTED = re.compile(r"\d+\s*$")
@@ -295,6 +295,46 @@ COUNTED = re.compile(r"\d+\s*$")
 # difference between a disclosed amendment and a bare claim that something
 # changed — and it is what makes a lone qualifier honest rather than suspect.
 DISCLOSED = re.compile(r"\bwas:|\bper\s|\bsee\s|§|\bmeasured\b|\bverified\b", re.I)
+
+# Finding 2 on a ticked gate box: words that say the check, or a part of it, did not run. `[~]`
+# is that box's state (stage-gate.md § A gate line is a claim about this gate). Anywhere in the
+# line "deferred" counts where it is said OF the check: before "to", "until", "for", "on" and
+# their like, "still deferred", a `**Deferred` label, or the end of the line. A tick's reservation
+# is written at the line's end, so there any of the four words counts, whatever stands around it,
+# but for the few forms below that say something else: in the parenthesis that closes the line,
+# and in its last remark (after a dash, colon or semicolon; the one before it too when the last
+# is short: "ARM skipped; no board"). Listing the wordings that count instead, tried twice, left
+# the next ordinary one silent. A note behind a comma or a full stop is not read: over the whole
+# line the words mostly speak of something else. Measured 2026-12-25 over the ticked gate boxes
+# of 971 plans (one owner's): 42 boxes the older readings pass in silence are reported, 32 of
+# them rightly when read by hand; the whole line gave 18 more, about 3 of them right. Advisory for that, and because the words cannot say whether the part left out
+# mattered, nor whether it is the check that was put off or something the product does ("image
+# loading is deferred until …").
+UNRUN_PREDICATE = re.compile(
+    r"\bdeferred\s+(?:to|until|till|with|by|for|on|here|again|pending|because|since)\b"
+    r"|\bstill\s+deferred\b|\*\*\s*deferred\b|\bpending\s+the\s+(?:owner|user)\b", re.I)
+UNRUN_WORD = re.compile(r"\b(?:deferred|skipped|omitted|not\s+run)\b", re.I)
+UNRUN_LAST = re.compile(r"\bdeferred(?=[\s.;:)*_]*$)", re.I)
+REMARK_START = re.compile(r"[;:—–]|\s--?-?\s")
+# In a remark the word is no report when it describes a thing ("the skipped rows", "a missing or
+# omitted variant", "a case skipped is a hole") or stands behind a condition ("fails if one was
+# skipped", "rather than being skipped").
+NOT_SAID = re.compile(r"\b(?:an?|the|every|each|any|of|for|with|its|their|as|or)\s+$|/\s*$"
+                      r"|\b(?:if|when|unless|whether|rather|than|instead|being|be|fails?|would|must|may|can|could|should)\b[^;:—–]*$", re.I)
+OF_A_THING = re.compile(r"\s+(?:is|are)\b", re.I)
+CLOSING_NOTE = re.compile(r"\((?:[^()]|\([^()]*\))*\)[\s.*_—–-]*(?:(?:commit\s+)?[0-9a-f]{7,40}\b[\s.*_]*)?$")
+# Said of the check, or not. This rule reads closer than NEGATED and COUNTED above, whose word
+# list was tuned with them. A negation counts in the word's own clause ("no failures; ARM
+# deferred to Stage 6" negates the failures) or right behind it ("skipped: none"). A count is a
+# number of its own ("8545 passed, 114 skipped"), not the end of a name ("arm64 deferred",
+# "Windows 11 skipped"), and "2 deferred to Stage 6" counts checks that did not run.
+UNRUN_NEGATED = re.compile(r"(?:\b(?:no|not|never|zero|without|non|nothing|none|neither|nor)\b|n't\b"
+                           r"|(?<![\w.,-])0(?=\s))[^.]*$", re.I)
+UNRUN_NEGATED_AFTER = re.compile(r"[\s*]*[:=]?[\s*]*(?:none|nothing|0)\b", re.I)
+CLAUSE_END = re.compile(r"[,;:()—–]|\s-\s|\.\s|\b(?:and|but|so|while|because|since)\b", re.I)
+IN_A_LIST = re.compile(r"(?:\b(?:deferred|skipped|omitted|not\s+run)\b\s*(?:(?:,|/|\bor\b|\band\b)\s*)+)+$", re.I)
+UNRUN_COUNTED = re.compile(r"(?:[^\w\s.-]|\b(?:and|with|plus|only|the|of|has|had|were|tests?|cases?|checks?|passed|failed|ok|ignored))"
+                           r"\s*\d[\d,]*\s*$", re.I)
 
 # Finding 3's evidence: a probe artefact ADDED OR MODIFIED in that same commit.
 # Deliberately anchored to an evidence-ish directory segment or an explicit
@@ -1009,6 +1049,52 @@ def compile_vocab(vocab_file, replace=False):
 
 # ------------------------------------------------------------------- static
 
+def asserted(raw):
+    """(text, live): a box's text with quoted spans and tool names blanked, and a test of
+    whether a match in it is said of the box: not negated, and not a count."""
+    masked = QUOTED_SPAN.sub(lambda m: " " * len(m.group(0)), raw)
+    masked = TOOL_NAME.sub(lambda m: " " * len(m.group(0)), masked)
+
+    def live(m):
+        pre = masked[max(0, m.start() - 40):m.start()]
+        if NEGATED.search(pre) or NEGATED_HYPHEN.search(pre):
+            return False
+        return not COUNTED.search(pre)
+
+    return masked, live
+
+
+def said_of_the_check(masked, start, end, count):
+    """Whether the words at a place in a box's text are said of its check: not negated, and,
+    where `count` asks, no count."""
+    pre = masked[max(0, start - 80):start]
+    clause = CLAUSE_END.split(IN_A_LIST.sub("", pre))[-1]
+    return not (UNRUN_NEGATED.search(clause) or NEGATED_HYPHEN.search(pre)
+                or UNRUN_NEGATED_AFTER.match(masked, end) or count and UNRUN_COUNTED.search(pre))
+
+
+def reports(before, after):
+    """Whether one of the four words, between these parts of a remark, reports what happened."""
+    return not (NOT_SAID.search(before) or OF_A_THING.match(after))
+
+
+def unrun_words(raw):
+    """The words by which a ticked gate box says its check, or part of it, did not run; or None."""
+    masked, _live = asserted(raw)
+    note, starts = CLOSING_NOTE.search(masked), [m.span() for m in REMARK_START.finditer(masked)]
+    found = [(m.span(), False) for m in UNRUN_PREDICATE.finditer(masked)]
+    found += [(m.span(), True) for m in (UNRUN_WORD.finditer(masked, note.start()) if note else ())]
+    if len(starts) > 1 and len(masked[starts[-1][1]:].strip()) <= 80:      # "ARM skipped; no board"
+        starts.pop()
+    for m in UNRUN_WORD.finditer(masked, starts[-1][0]) if starts else ():
+        near = masked[max(starts[-1][0], m.start() - 200):m.start()]
+        remark = near[max((x.start() for x in REMARK_START.finditer(near)), default=0):]
+        if reports(remark, masked[m.end():m.end() + 40]):
+            found.append((m.span(), True))
+    found += [(m.span(), True) for m in [UNRUN_LAST.search(masked)] if m]
+    return next((masked[a:b].strip(" .;:)*_") for (a, b), count in found if said_of_the_check(masked, a, b, count)), None)
+
+
 def void_hit(raw, vocab):
     """The phrase that voids this tick, or None. `vocab` is (strong, cased, weak).
 
@@ -1032,14 +1118,7 @@ def void_hit(raw, vocab):
     term preceded by a count is read as a count ("27 skipped").
     """
     strong, cased, weak = vocab
-    masked = QUOTED_SPAN.sub(lambda m: " " * len(m.group(0)), raw)
-    masked = TOOL_NAME.sub(lambda m: " " * len(m.group(0)), masked)
-
-    def live(m):
-        pre = masked[max(0, m.start() - 40):m.start()]
-        if NEGATED.search(pre) or NEGATED_HYPHEN.search(pre):
-            return False
-        return not COUNTED.search(pre)
+    masked, live = asserted(raw)
 
     for matcher in (strong, cased):
         if matcher:
@@ -1070,9 +1149,16 @@ def void_hit(raw, vocab):
 
 def scan_void_ticks(path, text, vocab):
     """Finding 2 — a ticked box whose own line carries what voids it."""
-    out = []
+    out, gates = [], {n for n, _, _ in co.gate_boxes(text, path, register=True)}
     for ticked, _key, body, line, raw in boxes(text):
         hit = void_hit(raw, vocab)
+        unrun = unrun_words(raw) if ticked and not hit and line in gates else None
+        if unrun:
+            out.append({
+                "finding": 2, "severity": "advisory",
+                "rule": f"ticked gate box says \"{unrun}\": its check, or part of it, did not run; `[~]` is that box's state",
+                "file": str(path), "line": line, "text": body, "matched": unrun,
+            })
         if ticked and hit:
             phrase, severity = hit
             out.append({
@@ -2022,7 +2108,7 @@ def scan_late_reviews(path, text, repo):
             if not ledger.review_mandated(text, report) or not any(
                     is_code(f) for c in stage_commits for f in rr.files_of(repo, c["sha"])):
                 continue
-            named = sorted(t for t, r in rows if rr.gate_rows([r], stage, "review", own=own_sub_plan(path)))
+            named = sorted(t for t, r in rows if rr.gate_rows([r], stage, "review"))
             # A review that is there is read whenever the log opened: only absence needs that.
             if when and (any(t <= when for t in named) or any(
                     t <= when and (after is None or t > after) and rr.unnamed_review(r)
@@ -2267,100 +2353,6 @@ def scan_unseen_reds(path, repo):
                      "the test failed before the code. Say so in the gate report; the next brief "
                      "asks for `RED: <command> failed at <UTC time> — <first failing line>`",
              "text": ", ".join(f"{c['sha'][:8]} {c['subject'][:60]}" for c in unseen)}]
-
-
-def _sheets():
-    """check_sheet.py: what a task states about its check, and its stage's sheet."""
-    spec = importlib.util.spec_from_file_location(
-        "check_sheet", Path(__file__).resolve().with_name("check_sheet.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def sheet_owed(text, sheet, stage, closing=True):
-    """What Stage N's sheet lacks, a phrase each: `sheet` is its text, None for no file."""
-    return [f"Task {t}: {what}" for t, what in _sheets().sheet_problems(text, sheet, int(stage), closing)]
-
-
-def shorter(owed, most=5):
-    return "; ".join(owed[:most]) + (f"; and {len(owed) - most} more" if len(owed) > most else "")
-
-
-def run_on(repo, path):
-    """The state of this repo's run on the plan, in any of its worktrees, or None."""
-    listed = gout(repo, "worktree", "list", "--porcelain") or ""
-    trees = [Path(repo)] + [Path(line[len("worktree "):]) for line in listed.splitlines()
-                            if line.startswith("worktree ")]
-    for tree in trees:
-        try:
-            state = json.loads((tree / ".claude" / "plan-progress.json").read_text(encoding="utf-8"))
-            if (tree / state["plan"]).resolve() == Path(path).resolve():
-                return state
-        except (OSError, ValueError, TypeError, KeyError):
-            continue
-    return None
-
-
-def scan_sheets(path, text, repo):
-    """Finding 17 — (findings, notes): a stage with no sheet ready to close, or whose checks no
-    other agent has tried, or that has a break open."""
-    sheets, tasks = _sheets(), _sheets().task_lines(text)
-    done = {t["task"]: t["done"] for t in tasks}
-    greens, worked, excused = rr.stages_done(repo, path, text)
-    closed = sheets.closed_stages(text)
-    state = run_on(repo, path)
-    stages = {}
-    for t in tasks:
-        if t["stage"] is not None:
-            stages.setdefault(t["stage"], []).append(t["task"])
-    findings, old, unjudged, notes = [], [], [], []
-    for stage, tasks in sorted(stages.items()):
-        here = state is not None and state.get("stage") == stage
-        at_gate = here and state.get("phase") in ("gate", "closeout")
-        going = state is not None and state.get("disposition") != "complete"
-        left = going and isinstance(state.get("stage"), int) and state["stage"] > stage
-        if stage not in greens and not at_gate and not (here and state.get("task")) \
-                and stage not in closed and not any(done.get(t) or t in worked for t in tasks):
-            continue    # not begun
-        closing = bool(stage in greens | closed or at_gate or left or all(done.get(t) for t in tasks))
-        file, kind, untold = sheets.sheet_path(repo, path, stage), "checks", None
-        try:
-            if not sheet_owed(text, None, stage) and not (closing and sheets.attack_path(repo, path, stage).exists()):
-                continue    # it builds no check, and no attack ever found a break in one
-            sheet = sheets.read_sheet(file)
-            owed = sheet_owed(text, sheet, stage, closing)
-            if not owed and closing:
-                file, kind = sheets.attack_path(repo, path, stage), "attack"
-                owed, untold = rr.attack_owed(repo, path, text, stage, sheet, sheets.read_sheet(file, report=True))
-        except (OSError, ValueError) as e:
-            owed = [f"{file} cannot be read: {e}"]
-        if untold and state is not None and stage not in excused:
-            notes.append(f"finding 17: {untold}")
-        if not owed:
-            continue
-        if state is None:
-            unjudged.append(f"Stage {stage}")
-        elif stage in excused and not (here and going):
-            old.append(f"Stage {stage} — {shorter(owed, 1)}")
-        else:
-            findings.append({
-                "finding": 17, "severity": "blocking", "file": str(file), "line": None,
-                "rule": (f"Stage {stage}'s sheet is not ready to {'close' if closing else 'start'}: every case needs "
-                         "what the rule gives" + (" and the test that runs it" if closing else "")
-                         + " (whether it was written before the code cannot be told from here)") if kind == "checks" else
-                        f"Stage {stage} builds a check, and nothing may be built on it until an agent that did not "
-                        "build it has tried to break it, with no break left open",
-                "text": shorter(owed),
-                "evidence": shlex.join(["python3", str(Path(__file__).resolve().with_name("stage-brief.py")), kind,
-                                        "--plan", str(path), "--repo", str(repo), "--stage", str(stage)])})
-    if old:
-        findings.append({
-            "finding": 17, "severity": "advisory", "file": str(path), "line": None,
-            "rule": "a stage already green has no sheet ready to close, or no attack on its checks: its run may predate "
-                    "them, or skipped them, and the two look the same", "text": "; ".join(old)})
-    return findings, notes + ([] if not unjudged else [
-        f"finding 17 NOT CHECKED: no run in this repo is on this plan; no sheet ready to close, or no attack, for {', '.join(unjudged)}"])
 
 
 def linked_plans(path, text):
@@ -3121,7 +3113,7 @@ def build(args):
         f8 = scan_task_mutations(path, text, Path(top8.strip())) if has_head else None
         f9 = scan_task_requirements(path, text, Path(top8.strip())) if has_head else None
         f10 = scan_live_remediations(path, text, Path(top8.strip())) if has_head else None
-        f13 = f14 = f15 = f16 = f17 = None
+        f13 = f14 = f15 = f16 = None
         if has_head:
             f12, said, ran = scan_late_reviews(path, text, Path(top8.strip()))
             findings.extend(f12)
@@ -3133,14 +3125,12 @@ def build(args):
                 f14 = scan_code_after_green(path, text, Path(top8.strip()))
                 f15 = scan_evidence_commit(path, Path(top8.strip()))
                 f16 = scan_unseen_reds(path, Path(top8.strip()))
-                f17, said = scan_sheets(path, text, Path(top8.strip()))
-                notes.extend(said)
             except rr.RecordError as e:
                 die(str(e))
         else:
             not_run.append({"finding": 12, "reason": f"{root} is not a git repository with "
                             "commits — finding 12 reads the green commits there"})
-        for n, fs in ((8, f8), (9, f9), (10, f10), (13, f13), (14, f14), (15, f15), (16, f16), (17, f17)):
+        for n, fs in ((8, f8), (9, f9), (10, f10), (13, f13), (14, f14), (15, f15), (16, f16)):
             if fs is None:
                 not_run.append({"finding": n, "reason": f"{root} is not a git repository "
                                 f"with commits — finding {n} reads the task commits there"})
@@ -3149,7 +3139,7 @@ def build(args):
                 notes.extend(f["note"] for f in fs if "note" in f)
                 checks_run = sorted(set(checks_run) | {n})
     else:
-        for n in (8, 9, 10, 12, 13, 14, 15, 16, 17):
+        for n in (8, 9, 10, 12, 13, 14, 15, 16):
             not_run.append({"finding": n, "reason": f"no --repo: finding {n} reads the task "
                             "commits in the project repo; pass --repo <project root>"})
 
@@ -3250,8 +3240,7 @@ def main():
                     help="use --vocab-file INSTEAD of the built-in vocabulary "
                          "(disables all built-in patterns)")
     ap.add_argument("--require-all-checks", action="store_true",
-                    help="exit 3 when a check could not run at all and nothing was found; a check that "
-                         "ran and could not judge one stage says so in a `note:` line, which sets no exit code")
+                    help="exit 3 when any check could not run, even with no findings")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--snapshot", action="store_true",
                     help="record the plan as loaded into <repo>/.claude/plan-baseline/ "

@@ -5,6 +5,7 @@ Every case runs the installer in a temporary GROK_HOME; nothing under the real h
 read or written. The written command is also run, the way Grok runs it, to show that a
 chained base still prints and that the newest installed copy is the one drawn.
 """
+import atexit
 import json
 import os
 import shutil
@@ -12,6 +13,11 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 HERE = Path(__file__).resolve().parent
 INSTALLER = HERE.parent / "scripts" / "statusline-install-grok.py"

@@ -503,7 +503,7 @@ def part10_standing_rules():
     import subprocess
     import tempfile
     kinds = script_kinds()
-    check("10 owner-decision.py declares four kinds", len(kinds) == 4, f"{kinds}")
+    check("10 owner-decision.py declares five kinds", len(kinds) == 5, f"{kinds}")
     text = read(os.path.join(REF, "owner-decisions.md"))
     body = section(text, STANDING)
     check(f"10 owner-decisions.md carries `{STANDING}`", body.strip() != "", "missing")
@@ -560,7 +560,7 @@ def part10_standing_rules():
     for name in ("## Checklist — Standard plans", "## Checklist — Light plans"):
         items = [l for l in section(ck, name).splitlines() if l.startswith("- [ ] ") and "## Owner decisions" in l]
         check(f"10 {name}: the owner-decisions item names the standing questions and `check`'s notes",
-              len(items) == 1 and "four standing questions" in items[0] and "note: no entry for Rule" in items[0],
+              len(items) == 1 and "five standing questions" in items[0] and "note: no entry for Rule" in items[0],
               items[:1])
 
 
@@ -580,7 +580,7 @@ def built(skill, rel_path):
 
 
 def part11_the_run_reads_standing_answers():
-    """Catches a host build whose trunk or reference still asks at one of the four events
+    """Catches a host build whose trunk or reference still asks at one of the five events
     the owner answered in advance: a host override not brought in line with core, or a
     reference that names the event but not the call that reads the answer."""
     for path in built("executing-plans", "SKILL.md"):
@@ -590,7 +590,7 @@ def part11_the_run_reads_standing_answers():
         for kind in script_kinds():
             check(f"11 {rel(path)} § Stop conditions names `{kind}`", f"`{kind}`" in stops, "missing")
         check(f"11 {rel(path)} § Stop conditions writes a mid-run answer as a `Rule` entry, in the master's section",
-              "mid-run answer to one of the four as a `Rule` entry" in stops and "master's section" in stops, "missing")
+              "mid-run answer to one as a `Rule` entry" in stops and "master's section" in stops, "missing")
         # Catches the Stage 1 Tier-2 findings: a host trunk that drops the clauses
         # bounding a standing answer, or one whose mid-run answer widens to every
         # sub-plan or lands beside the kind's existing entry (then neither answers).

@@ -164,8 +164,6 @@ def sentence_checks(trunk):
     # One red proves one guard; two guards that mask each other pass rule 2 alone.
     pin("mutant: each guard is independently reachable from a named test", mutant,
         ws(r"each guard is independently reachable from a named test"))
-    pin("mutant: a mutation battery, one mutation per guard, proves a verdict-producing check", mutant,
-        ws(r"mutation battery, one mutation per guard"))
     pin_neg("mutant: rule 3 — fixtures from the requirement, never from observed behavior", mutant,
         r"Build fixtures from the requirement, never from observed behavior")
     pin_neg("mutant: assert the discriminating cause, not the outcome", mutant,

@@ -195,7 +195,7 @@ features:
     note: 'every selected task is dispatched through the subagent tool before waiting on any; on 2.5.1 a subagent runs in the background and its call returns at once, so the dispatches overlap; not measured live. A server restart ends no child: OpenCode wakes each session again, so a run waits for the agents already sent (session store, 2.6.4)'
   - id: stop-continue
     status: equivalent
-    note: 'plan-continue.ts answers OpenCode''s experimental.idle session hook: when a turn ends while the owned run is working or repairing, it admits core''s classifier reason with ctx.session.synthetic and the session answers it in the same execution (probed on 2.6.4); the hook adds input and cannot veto a stop; on by default, off with OPENCODE_PLAN_CONTINUE=0 on the server, capped by OPENCODE_PLAN_CONTINUE_MAX (default 25), one session driving a run'
+    note: 'plan-continue.ts answers OpenCode''s experimental.idle session hook: when a turn ends while the owned run is working or repairing, or is finished with only its master''s close-out left, it admits core''s classifier reason with ctx.session.synthetic and the session answers it in the same execution (probed on 2.6.4 and 2.6.7); the hook adds input and cannot veto a stop; on by default, off with OPENCODE_PLAN_CONTINUE=0 on the server, capped by OPENCODE_PLAN_CONTINUE_MAX (default 25), one session driving a run'
   - id: proof-guard
     status: equivalent
     note: 'proof-guard.ts runs core''s proof-guard.sh from a permission evaluate hook on the shell action, fed the call''s full command from execute.before, and sets effect deny with the script''s reason, which the model sees; it fails open; the package''s node suite checks the deny, no live session has exercised it yet'

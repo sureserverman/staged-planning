@@ -222,7 +222,7 @@ class Recovery(Case):
     def test_unresolved_history_still_lets_a_run_verify_and_stop_cleanly(self):
         self.recover()
         self.call('record-verification', {'gate_id': 'stage-1', 'repair_revision': 'sha-1',
-                  'evidence': 'fresh run', 'checks': {'task-test': 'passed', 'review': 'failed'}, 'failed': ['review: one Critical']})
+                  'evidence': 'fresh run', 'checks': {'task-test': 'passed', 'review': 'failed'}})
         self.call('authorize', {'source': 'owner: same ceiling', 'scope': 'fixture', 'budget': 2})
         self.call('set-blocker', self.blocker('handoff', reason='measured 50%'))
         state = self.state()
@@ -246,7 +246,7 @@ class Recovery(Case):
         self.call('set-blocker', self.blocker('repairing'))
         self.call('begin-round', {'gate_id': 'stage-1'}, status='conflict')
         self.call('record-verification', {'gate_id': 'stage-1', 'repair_revision': 'sha-1',
-                  'evidence': 'fresh run', 'checks': {'task-test': 'failed', 'review': 'passed'}, 'failed': ['task-test: exit 1']})
+                  'evidence': 'fresh run', 'checks': {'task-test': 'failed', 'review': 'passed'}})
         self.call('complete-round', {'gate_id': 'stage-1'})
         state = self.state()
         self.assertEqual((state['rounds']['completed'], state['rounds']['active']), (2, None))

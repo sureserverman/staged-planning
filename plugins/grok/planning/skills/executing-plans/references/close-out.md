@@ -67,7 +67,14 @@ procedure. Work the steps in order.
    <list>` at the end. **If any gate check in this plan is `[~]`, read
    § Closing a plan whose gate could not be run before you write this line** — a bare
    `**Completed:**` over a blocked gate is the one form of this line that is wrong, and this
-   step is where it gets written. Also confirm every task's `- **Status:**` is `[x]` (any remaining `[ ]`
+   step is where it gets written. **A `[~]` marked `*(person-check: …)*` waits for a person.**
+   List each in the report's `ACTION NEEDED:` block, with who has to do what, and run
+   `python3 <planning-plugin>/skills/executing-plans/scripts/owner-decision.py match --plan <plan> --rule person-check`.
+   An entry it lists is the owner's answer, cited by its `OD-N`: close over the check with a
+   `**Blocked-accepted:**` line that quotes it, or hold this line until the person has done it. Holding is a stop:
+   record it with `plan-state.py set-blocker` (`waiting_external`, the check as its
+   `dependency`), and on a sub-plan leave the register entry `[ ]`. With none listed, ask now,
+   in this session, before you write the line (`awaiting_owner_decision`). Also confirm every task's `- **Status:**` is `[x]` (any remaining `[ ]`
    task was not executed — either finish it or note it as deferred). The close-out line +
    all-`[x]` statuses make the plan's done-state unambiguous for any downstream reader.
    Close-out writes no `RESUME HERE` block and runs no `context-usage.py` stop rule — there is
@@ -241,7 +248,8 @@ stays true and the plan stays on the in-flight board, having done everything rig
 master's precondition. That makes deferring it a different act here than on a standalone plan:
 a sub-plan whose close-out is postponed leaves the master with no legal way to advance.
 
-**So when the gate is blocked, write both markers now rather than deferring the close-out.**
+**So when the gate is blocked, write both markers now rather than deferring the close-out**, unless
+the owner's `person-check` answer is to hold it (step 5).
 The pairing — `**Completed:**` plus `**Blocked-accepted:**` — is the whole point: it lets the
 register flip on an honest record instead of forcing the choice between an unearned `[x]` and a
 sub-plan that cannot unblock its dependents. Deferring "until the gate can be run" fails in a
@@ -276,6 +284,11 @@ then `set-blocker` it with disposition handoff and publish `ready` (without
 finished run into `.claude/plan-state-archive/`. Holding the finished run instead is refused: `set-blocker` exits 4,
 "terminal run cannot be mutated".
 
+**`finish` ends the run, not the master.** Its receipt's `next` says what is left there, and so does
+the run card, before `finish` and after it: the sub-plan's register entry and its gate (`master-plans.md` step 3), then
+the next sub-plan, or, when no sub-plan is left, the master's own close-out (`master-plans.md`
+step 5). Go on to it in the same turn: the master is not over until its own closing line is written.
+
 
 ## Answering a pending request after completion
 
@@ -283,7 +296,8 @@ After `plan-state.py finish`, run `python3 <planning-plugin>/skills/executing-pl
 It writes a v2 `HANDOFF_FINISHED` only for this session's pending v2 request and a
 terminal owned run whose whole single/master workflow has green tasks, gates and
 close-out markers. A sub-plan closing while its master has more work writes no
-success signal: continue the master's normal boundary procedure instead.
+success signal: continue the master's normal boundary procedure instead, and run the call again
+once the master's own closing line is written.
 `no-request` (exit 0) includes no request, another session's request and a legacy v1
 request; it creates no file. A refusal (exit 3) names the unmet condition and leaves
 state and existing outcomes intact. Retrying the same successful request reuses the

@@ -51,7 +51,7 @@ class Destinations(unittest.TestCase):
     def subplan(self, root=None, done=False):
         return ('# Project Plan: synthetic work\nMaster: ./journey-master-plan.md\n'
                 + (f'Execution root: `{root}`\nExecution branch: `feature`\n' if root else '')
-                + '## Stage 1: Work\n### Task 1.1: Work\n- **Status:** [' + ('x' if done else ' ') + ']\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n'
+                + '## Stage 1: Work\n### Task 1.1: Work\n- **Status:** [' + ('x' if done else ' ') + ']\n'
                 + '### Stage 1 Gate\n- [' + ('x' if done else ' ') + '] synthetic check\n'
                 + ('**Completed:** 2026-01-01 — synthetic\n' if done else ''))
 
@@ -75,6 +75,77 @@ class Destinations(unittest.TestCase):
         with self.assertRaises(load().DestinationError) as ctx:
             fn()
         self.assertEqual(ctx.exception.code, code)
+
+    def test_person_check(self):
+        """A run handed off after a `[~]` that waits for a person goes on; over any other `[~]` it does not."""
+        notes = {'a person looks *(person-check: the owner looks at the screen)*': True,
+                 'a person taps (person-check: Ann (or Bo) taps it)': True,
+                 'a *(person-check: )*': False, 'a *(person-check: <who does what>)*': False,
+                 '*(person-check: the owner looks)* and more': False, 'a `*(person-check: the owner looks)*`': False,
+                 'a\n  *(person-check: the owner looks)*': False, 'a person looks': False,
+                 'x' * 130 + ' *(person-check: the owner looks)*': True}
+        for box in ('[x]', '[ ]', '[~]', '[~ N/A]'):
+            for note, marked in notes.items():
+                with self.subTest(box=box, note=note):
+                    text = (self.subplan(self.b).replace('- [ ] synthetic check\n', f'- [x] ran\n- {box} {note}\n')
+                            + '\n## Stage 2: More\n### Task 2.1: More\n- **Status:** [ ]\n### Stage 2 Gate\n- [ ] synthetic check\n')
+                    self.plans[1].write_text(text)
+                    go = lambda: load().resolve_destination(self.plans[1], self.b, 'Task 2.1')
+                    if '~' in box and not marked:
+                        self.refused('run-not-runnable', go)
+                    else:
+                        self.assertEqual(go()['locator'], 'Task 2.1')
+
+    def test_a_box_of_any_marker_is_read(self):
+        """A sub-plan's and a register entry's boxes are read by closeout_state's rule."""
+        good, master = self.plans[0].read_text(), self.master.read_text()
+        for box, done in (('* [x]', True), ('1. [x]', True), ('+ [x]', True), ('1. [ ]', False), ('+ [~]', False), ('* [ ]', False), ('2) [~ N/A]', False)):
+            with self.subTest(box=box):
+                self.plans[0].write_text(good.replace('- [x] synthetic check', f'- [x] synthetic check\n{box} another'))
+                self.assertEqual(load().plan_done(self.plans[0].read_text()), done)
+                self.plans[0].write_text(good)
+                self.master.write_text(master.replace('- [x] integration', f'- [x] integration\n{box} another', 1))
+                if done:
+                    self.assertEqual(self.resolve(boundary=True)['root'], str(self.b))
+                else:
+                    self.refused('pending-master-gate', lambda: self.resolve(boundary=True))
+                self.master.write_text(master)
+
+    def test_a_person_s_check_in_the_register_lets_the_run_go_on(self):
+        master = self.master.read_text()
+        for note, goes in (('*(person-check: the owner looks)*', True), ('*(person-check: the owner looks)* <!-- wk 3 -->', True), ('no board', False)):
+            self.master.write_text(master.replace('- [x] integration', '- [~] integration ' + note, 1))
+            for go in (lambda: self.resolve(boundary=True), lambda: load().resolve_destination(self.plans[1], self.b, 'Task 1.1')):
+                with self.subTest(note=note):
+                    if goes:
+                        self.assertEqual(go()['root'], str(self.b))
+                    else:
+                        self.refused('pending-master-gate', go)
+
+    def test_a_master_accepts_a_check_of_its_register_while_it_runs(self):
+        """Its `**Blocked-accepted:**` line lets the run go on, inside a sub-plan and to the next one."""
+        self.master.write_text(self.master.read_text().replace('- [x] integration', '- [~] integration, no board', 1)
+                               + '**Blocked-accepted:** 2026-01-01 — no board here\n')
+        self.assertEqual(self.resolve(boundary=True)['root'], str(self.b))
+        self.assertEqual(load().resolve_destination(self.plans[1], self.b, 'Task 1.1')['root'], str(self.b))
+
+    def test_an_open_register_check_stops_the_next_sub_plan_only(self):
+        self.write_master(overrides={1: ' '})
+        self.refused('pending-master-gate', lambda: self.resolve(boundary=True))
+        self.assertEqual(load().resolve_destination(self.plans[1], self.b, 'Task 1.1')['root'], str(self.b))
+
+    def test_a_sub_plan_closed_over_an_accepted_check_is_done(self):
+        """Closed as `**Completed:**` with `**Blocked-accepted:**`, it hands off; one line alone does not."""
+        good, accepted = self.plans[0].read_text(), '**Blocked-accepted:** 2026-01-01 — the owner looks later\n'
+        for box, lines, code in (('- [~]', accepted, None), ('- [~]', '', 'run-not-runnable'), ('- [ ]', accepted, 'pending-subplan'),
+                                 ('- [~] *(person-check: the owner looks)*', '', 'pending-subplan')):
+            with self.subTest(box=box, lines=lines):
+                text = good.replace('- [x] synthetic check', '- [x] synthetic check\n' + (box if 'person' in box else box + ' another')) + lines
+                self.plans[0].write_text(text)
+                go = lambda: self.resolve(boundary=True)
+                self.assertEqual(go()['root'], str(self.b)) if code is None else self.refused(code, go)
+        self.plans[0].write_text(good.replace('**Completed:** 2026-01-01 — synthetic\n', accepted))
+        self.refused('run-not-runnable', lambda: self.resolve(boundary=True))
 
     def test_external_records_select_next_dependency_not_markdown_folder(self):
         d = self.resolve(boundary=True)
@@ -119,7 +190,7 @@ class Destinations(unittest.TestCase):
     def test_invalid_gate_rows_and_empty_gates_are_not_green(self):
         good = self.plans[0].read_text()
         master_good = self.master.read_text()
-        for marker in ('- [!] invalid', '- [] empty', '* [x] unsupported marker', '- unmarked criterion'):
+        for marker in ('- [!] invalid', '- [] empty', '- unmarked criterion'):
             self.plans[0].write_text(good.replace('- [x] synthetic check', '- [x] synthetic check\n' + marker))
             self.refused('pending-subplan', lambda: self.resolve(boundary=True))
             self.plans[0].write_text(good)
@@ -664,9 +735,9 @@ class EnvelopeDestinations(unittest.TestCase):
         plan = self.records / 'two-stage-plan.md'
         plan.write_text(
             '# Project Plan: synthetic work\n## Stage 1: Work\n### Task 1.1: Work\n'
-            '- **Status:** [x]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n### Stage 1 Gate\n- [x] synthetic check\n'
+            '- **Status:** [x]\n### Stage 1 Gate\n- [x] synthetic check\n'
             '## Stage 2: More\n**Depends on:** Stage 1 gate passing\n### Task 2.1: More\n'
-            '- **Status:** [ ]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n### Stage 2 Gate\n- [ ] synthetic check\n'
+            '- **Status:** [ ]\n### Stage 2 Gate\n- [ ] synthetic check\n'
             f'\n**RESUME HERE (2026-01-01):**\nhandoff_id: {self.hid}\ncwd: {root}\n'
             f'branch: feature\nplan: {plan}\nnext: Task 2.1\n')
         resume = {'disposition': 'working', 'prevented_operation': 'synthetic task',

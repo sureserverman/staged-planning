@@ -74,10 +74,8 @@ running at full weight:
    explicitly (that pair) rather than running the full mirror-grep ritual. State your call
    so the user can override.
 
-**Everything else is unchanged from a Standard plan:** Stage 1's sheet, filled before the
-first task and naming each case's test before the gate (Steps 3.0 and 3.3; none owed when every
-task says it builds no check), the attack on those checks before the gate closes, at every tier
-(`stage-gate.md` § The attack on the stage's checks), Status flips the moment a test is green, a commit per green task, the Red-Green cycle budget and all Stop conditions,
+**Everything else is unchanged from a Standard plan:** Status flips the moment a test is
+green, a commit per green task, the Red-Green cycle budget and all Stop conditions,
 run-to-completion (don't pause at the gate to ask permission), one handoff note at the
 single gate, and the honest-gates integrity contract. A light plan is a small plan, not a
 sloppy one.

@@ -19,6 +19,9 @@ _SPEC = importlib.util.spec_from_file_location(
     'handoff_plan_parser', Path(__file__).resolve().parents[3] / 'lib' / 'plan_parser.py')
 PARSER = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(PARSER)
+_SPEC = importlib.util.spec_from_file_location('closeout_state', Path(__file__).resolve().with_name('closeout_state.py'))
+CLOSEOUT = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(CLOSEOUT)
 
 
 class DestinationError(ValueError):
@@ -148,10 +151,11 @@ def master_path(plan, text):
     return (Path(plan).parent / target).resolve()
 
 
-def gates_done(text, master=False):
+def gates_done(text, master=False, passes=lambda state, line: state == 'done'):
     """A gate's checklist, a stage's or a master entry's, ends at the first unindented line
     that is not a bullet (a `**Stage N handoff:**` lead-in, a paragraph). Inside it every bullet must be a gate
-    item; after it only note bullets may follow, and a gate item there still counts."""
+    item; after it only note bullets may follow, and a gate item there still counts. Which line is an
+    item, and its state, is closeout_state's to say; `passes` says which states are green."""
     active, listing, groups = False, False, []
     for line in visible_lines(text):
         if master:
@@ -168,16 +172,14 @@ def gates_done(text, master=False):
             continue
         if not active:
             continue
-        if re.match(r'^\s*[-*]\s+', line):
-            m = PARSER.GATE_ITEM_RE.match(line)
-            if m is None:
-                if listing or re.match(r'^\s*[-*]\s*\[.?\]', line):
-                    return False
-                continue
-            groups[-1].append(PARSER.gate_item_state(m[1]))
+        if state := CLOSEOUT.box_state(line):
+            groups[-1].append(passes(state, line))
+        elif re.match(r'^\s*[-*]\s+', line):
+            if listing:
+                return False
         elif line.strip() and not line[0].isspace():
             listing = False
-    return bool(groups) and all(g and all(s == 'done' for s in g) for g in groups)
+    return bool(groups) and all(g and all(g) for g in groups)
 
 
 def task_states(text):
@@ -198,25 +200,38 @@ def task_states(text):
     return {task: s[0] for task, s in states.items()}
 
 
+def or_accepted(text):
+    """What passes a gate of a plan that is over: a `[~]` too, once the plan accepts it."""
+    accepted = CLOSEOUT.stands('accepted', text)
+    return lambda state, line: state == 'done' or accepted and state == 'blocked'
+
+
 def plan_done(text):
     visible = '\n'.join(visible_lines(text))
     try:
         states = task_states(visible)
     except DestinationError:
         return False
-    return (bool(PARSER.COMPLETED_RE.search(visible)) and not PARSER.contract_warnings(visible)
-            and all(s == 'done' for s in states.values()) and gates_done(visible))
+    return (CLOSEOUT.stands('completed', text) and not PARSER.contract_warnings(visible)
+            and all(s == 'done' for s in states.values()) and gates_done(visible, passes=or_accepted(text)))
 
 
-def runnable(text):
-    require(not PARSER.ABANDONED_RE.search(text) and not PARSER.BLOCKED_ACCEPTED_RE.search(text)
-            and not PARSER.plan_has_blocked_gate(text)
+def runnable(text, master=False):
+    """Refuse a plan its own text stops. One closed over a check it accepts as not run is over,
+    not stopped; the same acceptance with no `**Completed:**` line beside it is unfinished,
+    except in a `master`, which accepts a check of its register while its sub-plans go on."""
+    accepted = CLOSEOUT.stands('accepted', text)
+    require(not CLOSEOUT.stands('abandoned', text)
+            and (master or CLOSEOUT.stands('completed', text) if accepted else not CLOSEOUT.holds_the_run(text))
             and not re.search(r'^Status:\s*(?:cancelled|failed|blocked)\b', header(text), re.I | re.M),
             'run-not-runnable')
 
 
 def entries(master, text):
-    result, current = {}, None
+    """{number: entry} of a master's register. An entry's `gates` pass over a `[~]` that waits
+    for a person, as a stage's do; whether the master itself is over is `workflow_done`'s."""
+    result, current, over = {}, None, or_accepted(text)
+    passes = lambda state, line: over(state, line) or CLOSEOUT.waits_for_a_person(line)
     for line in visible_lines(text):
         match = PARSER.SUBPLAN_RE.match(line)
         if match:
@@ -241,7 +256,7 @@ def entries(master, text):
         require(n not in dep_ids and dep_ids <= result.keys(), 'master-metadata')
         result[n] = {'path': (master.parent / link).resolve(),
                      'status': PARSER.status_state(statuses[0]), 'deps': dep_ids,
-                     'gates': gates_done(block, master=True), 'metadata': metadata(block, entry=True)}
+                     'gates': gates_done(block, master=True, passes=passes), 'metadata': metadata(block, entry=True)}
     paths = [x['path'] for x in result.values()]
     require(len(set(paths)) == len(paths), 'master-metadata')
     return result
@@ -268,7 +283,7 @@ def resolve_destination(plan, source_root, locator, *, boundary=False, selection
     if boundary:
         require(master is not None, 'master-metadata')
         mt = read_plan(master)
-        runnable(mt)
+        runnable(mt, master=True)
         register = entries(master, mt)
         require(plan == master or plan in [e['path'] for e in register.values()], 'master-metadata')
         if plan == master:
@@ -300,6 +315,7 @@ def resolve_destination(plan, source_root, locator, *, boundary=False, selection
         require(master_path(plan, text) == master, 'master-metadata')
     else:
         require(selection is None and current_subplan is None, 'not-executable')
+        require(all(state == 'open' for _, _, state, _ in CLOSEOUT.held_by_master(text, plan)), 'pending-master-gate')
     declared = metadata(header(text))
     require(not declared or not entry_meta or declared == entry_meta, 'destination-metadata')
     declared = declared or entry_meta

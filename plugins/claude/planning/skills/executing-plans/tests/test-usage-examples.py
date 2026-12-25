@@ -26,14 +26,21 @@ first version of this suite passed an example `prove-claim.py claim` then refuse
 (Stage 1 gate, 2026-11-14). A refusal that depends on the run's state or on a file
 cannot be judged while parsing; those few are run for real, in a scratch directory.
 """
+import atexit
 import concurrent.futures
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
@@ -274,8 +281,6 @@ PLAN_FIXTURE = """# Project Plan: fixture
 **Depends on:** none
 ### Task 1.1: a task
 - **Status:** [ ]
-- **Decides:** nothing — a page
-- **Cases:** one — a page
 - **Dispatch:** NO
 ### Stage 1 Gate
 - [ ] a check: `true`

@@ -41,10 +41,6 @@ def bad(msg, detail=""):
     print(f"  FAIL  {msg}")
     for line in str(detail).splitlines()[:12]:
         print(f"        | {line}")
-    if os.environ.get("SUITE_FAIL_FAST") == "1":   # the battery needs only the first FAIL
-        for d_ in _tmp:
-            shutil.rmtree(d_, ignore_errors=True)
-        sys.exit(1)
 
 
 def run(*args, cwd=None):
@@ -450,10 +446,10 @@ for what, pat in (("the 300 s default", r"300\s+s\s+by\s+default"),
         ok(f"task-execution.md § A task test has a time budget names {what}")
     else:
         bad(f"the task-test budget rule must name {what} (red if it is missing)")
-# The mutation battery runs this suite in a copy holding only the executing-plans skill and
+# This suite may run in a copy holding only the executing-plans skill and
 # the hooks, so test-scope-tiers.md is absent there; in the repo it is always present.
 if not TIERS.is_file():
-    print("  note  test-scope-tiers.md not in this tree (a battery copy) — checked in the repo")
+    print("  note  test-scope-tiers.md not in this tree (a partial copy) — checked in the repo")
 elif "`task-test budget: N s`" in TIERS.read_text(encoding="utf-8"):
     ok("test-scope-tiers.md documents the `task-test budget: N s` override line")
 else:
@@ -778,15 +774,13 @@ else:
 # Catches: the evaluation ledger's committed files refused as "not a proof record"
 # (a tracked proof/ would make every commit carrying them unmergeable), or its lock
 # and temporary files admitted.
-ledger_paths = ["proof/p/evaluation/exp-a.jsonl", "proof/p/originals/result-1.json",
-                *(f"proof/p/stage-2/{f}.md" for f in ("premise", "checks", "attack", "demo"))]
+ledger_paths = ["proof/p/evaluation/exp-a.jsonl", "proof/p/originals/result-1.json"]
 never = ["proof/p/evaluation/exp-a.lock", "proof/p/evaluation/.evaluation-0123abcd",
          "proof/p/evaluation/exp-a.json", "proof/p/originals/result-1.jsonl",
-         "proof/p/evaluation/sub/exp-a.jsonl", "proof/p/originals/.hidden.json",
-         "proof/p/stage-0/attack.md", "proof/p/stage-1/notes.md"]
+         "proof/p/evaluation/sub/exp-a.jsonl", "proof/p/originals/.hidden.json"]
 if all(_pcp.RECORD_PATH.match(p) for p in ledger_paths) and \
         not any(_pcp.RECORD_PATH.match(p) for p in never):
-    ok("the evaluation ledger, its original receipts and a stage's four reports are records; its lock and temps are not")
+    ok("the evaluation ledger and its original receipts are records; its lock and temps are not")
 else:
     bad("RECORD_PATH must admit the ledger's committed files and nothing else beside them",
         [p for p in ledger_paths if not _pcp.RECORD_PATH.match(p)]

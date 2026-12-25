@@ -34,12 +34,15 @@ reread against it.
   For an owned run it reads the state through the execution-state contract's dispositions
   (`execution-state-contract.md`): working and repairing continue; an external wait, an
   owner decision, a measured handoff and completion allow the stop.
+  A finished run ends the turn too, but for one case: no sub-plan of its master is left and
+  the master has no closing line. That turn is sent back with `master close-out owed`, unless its last message
+  carries `ACTION NEEDED`: a finished run cannot be recorded as waiting.
 - On a legacy state file (no `schema_version`) it allows the stop on `blocked`, `closeout`
   and `handoff`. On any state it allows the stop on state older than 12 h or with an
   unparseable `updated`, and once it has continued too many times while the run's
   position did not move. The hook's own header names its switch and its limits.
 - On a legacy state file it reads the Stop payload's last assistant message for one thing
-  only: a `RESUME HERE` block (an owned run's message is never read). One carrying `context-usage.py`'s `reason:` line is a measured handoff and is
+  only: a `RESUME HERE` block (an owned run's message is read for `ACTION NEEDED` alone, once the run is finished). One carrying `context-usage.py`'s `reason:` line is a measured handoff and is
   allowed. One without it is the eyeball stop `session-handoff.md` forbids: the hook
   continues the run and names the script to run.
 

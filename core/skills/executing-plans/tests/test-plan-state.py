@@ -1,25 +1,20 @@
 #!/usr/bin/env python3
 """Protocol corpus and subprocess acceptance. Run bare for all implemented groups."""
 import argparse
-import importlib.util
-from concurrent.futures import ThreadPoolExecutor
-import datetime
 import itertools
 import json
 import os
 from pathlib import Path
 import re
 import shlex
-import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE.parent / 'scripts' / 'plan-state.py'
-GROUPS = ('contract', 'storage', 'rounds', 'dispositions', 'strategy')
+GROUPS = ('contract', 'storage', 'finish', 'rounds', 'dispositions', 'strategy')
 
 
 class Contract(unittest.TestCase):
@@ -81,406 +76,12 @@ def handoff_id_cases(Case):
 
 PROGRESS = HERE.parent / 'scripts' / 'plan-progress.py'
 STAGE_PLAN = ('# Plan: fixture\n\n## Stage 1: first\n\n'
-              + ''.join(f'### Task 1.{n}: step {n}\n- **Status:** [x]\n'
-                        '- **Decides:** nothing — a page\n- **Cases:** one — a page\n\n' for n in range(1, 5))
-              + '## Stage 2: second\n\n### Task 2.1: next step\n- **Status:** [ ]\n'
-                '- **Decides:** nothing — a page\n- **Cases:** one — a page\n')
+              + ''.join(f'### Task 1.{n}: step {n}\n- **Status:** [x]\n\n' for n in range(1, 5))
+              + '## Stage 2: second\n\n### Task 2.1: next step\n- **Status:** [ ]\n')
+
+CLOSED = '\n**Completed:** 2026-12-01 — commits: abc1234\n'    # what `finish` asks of a plan
 
 
-RULE = '- **Decides:** whether it is late — from its date — cannot tell: a moved clock → NOT CHECKED\n'
-LINES = RULE + '- **Cases:** log: open | closed\n'
-SHEETS = {   # what the sheet of one stage holds, by the name the sheet's cases use
-    'absent': None,
-    'ready to start': ('late', ''), 'ready to close': ('late', 't.py::a'),
-    'not attacked': ('late', 't.py::a'),
-    'unreadable': b'\xff\xfe\x00'}
-# A report no log has to vouch for: the owner says who ran it.
-ATTACKED = ('# Stage 1 attack — x\n\n## Attack\nAgent: {agent}\nCommit: {commit}\n\n### Task {task}: one\n'
-            '- Case: the log is a folder\n  Came back: exit 0\n  Verdict: {verdict}\n')
-OWNER = 'a friend — owner, 2026-10-02: "they tried it"'
-
-
-def sheet_cases(Case):
-    class Sheet(Case):
-        """A stage starts with a sheet that says what each case should give, and is left
-        when each case has its test. The answers below are the sheet of the plan that
-        brought this in, case by case; a refused move leaves the state as it was."""
-        PLAN = ('# Plan: fixture\n\n## Stage 1: first\n\n### Task 1.1: one\n- **Status:** [ ]\n' + LINES
-                + '\n### Task 1.2: two\n- **Status:** [ ]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n'
-                + '\n## Stage 2: second\n\n### Task 2.1: next\n- **Status:** [ ]\n' + LINES)
-        MOVES = {'first task': ('transition', {'phase': 'task', 'stage': 1, 'task': '1.1'}),
-                 'later task': ('transition', {'phase': 'task', 'stage': 1, 'task': '1.2'}),
-                 'next stage': ('transition', {'phase': 'task', 'stage': 2}),
-                 'close-out': ('transition', {'phase': 'closeout', 'stage': 1}),
-                 'finish': ('finish', {'evidence': 'Completed: today'})}
-
-        def put(self, kind, plan, stage=1, task='1.1'):
-            path = self.repo/'proof'/plan.stem/f'stage-{stage}'/'checks.md'
-            body = SHEETS[kind]
-            report = path.with_name('attack.md')
-            report.unlink(missing_ok=True)
-            if kind == 'ready to close':    # ready also means that somebody else tried the check
-                path.parent.mkdir(parents=True, exist_ok=True)
-                report.write_text(ATTACKED.format(agent=OWNER, commit='abc1234', task=task, verdict='holds'))
-            if body is None:
-                path.unlink(missing_ok=True)
-                return
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(body if isinstance(body, bytes) else (
-                f'## Task {task}: one\n' + LINES + ''.join(f'- log: {v} — expected: {body[0]} — test: {body[1]}\n'
-                                                       for v in ('open', 'closed'))).encode())
-
-        def fresh(self, where, text=None):
-            Case.setUp(self)        # a repository of its own for each combination
-            folder = self.repo if where == 'in git' else Path(tempfile.mkdtemp(dir=self.repo.parent))
-            plan = folder/'x-plan.md'
-            plan.write_text(text or self.PLAN)
-            self.call('init', {'plan': str(plan), 'scope': 'fixture', 'source': 'owner: run it'})
-            return plan
-
-        def one(self, move, kind, run, where):
-            """One combination, in a repository of its own."""
-            plan = self.fresh(where)
-            if move != 'first task':
-                # "already inside": the first task was started with no sheet, by a version
-                # that did not ask, which left this same snapshot.
-                self.put('ready to start', plan)
-                self.call('transition', {'phase': 'task', 'stage': 1, 'task': '1.1'})
-            self.put(kind, plan)
-            if move in ('close-out', 'finish'):
-                self.put('ready to close', plan, stage=2, task='2.1')   # Stage 1's sheet is the one asked about
-            before = self.state()
-            if move == 'later task' or kind == 'ready to close' or (move, kind) == ('first task', 'ready to start'):
-                want = 'allowed'
-            elif kind == 'unreadable':
-                want = 'noted'
-            else:
-                want = 'refused'
-            operation, payload = self.MOVES[move]
-            got = self.call(operation, payload, status='conflict' if want == 'refused' else 'ok')
-            said = json.dumps(got, ensure_ascii=False)
-            self.assertEqual('note' in got, want == 'noted', said)
-            if want == 'refused':
-                self.assertIn('Task 1.1', said)
-                self.assertIn("the stage's sheet" if kind == 'absent' else 'the test of `log: open`', said)
-                self.assertIn(f'stage-brief.py checks --plan {plan}', said)
-                self.assertIn('--stage 1', said)
-                self.assertEqual(self.state(), before)
-            elif want == 'noted':
-                self.assertIn('checks.md', got['note'])
-
-        def test_every_move_sheet_run_and_place(self):
-            # impossible: a run already inside a stage has had its first task
-            combos = [c for c in itertools.product(self.MOVES, [k for k in SHEETS if k != 'not attacked'], ('started now', 'already inside'),
-                                                   ('in git', 'outside git')) if (c[0], c[2]) != ('first task', 'already inside')]
-            self.assertEqual(len(combos), 72)
-
-            def judge(combo):
-                case = type(self)('test_every_move_sheet_run_and_place')
-                try:
-                    case.one(*combo)
-                except AssertionError as e:
-                    return combo, e
-                finally:
-                    case.doCleanups()
-            with ThreadPoolExecutor(8) as pool:
-                for wrong in filter(None, pool.map(judge, combos)):
-                    with self.subTest(combination=wrong[0]):
-                        raise wrong[1]
-
-        def test_the_moves_the_table_does_not_name(self):
-            plan = self.fresh('in git')
-            self.call('transition', {'phase': 'task', 'stage': 1})          # opening it: the sheet is written now
-            self.call('transition', {'phase': 'task', 'stage': 1, 'task': '1.1'}, status='conflict')
-            self.put('ready to start', plan)
-            self.call('transition', {'phase': 'task', 'stage': 1, 'task': '1.1'})
-            self.call('transition', {'phase': 'gate', 'stage': 1})          # the gate itself is not a way out
-            self.call('transition', {'phase': 'task', 'stage': 2, 'task': '2.1'}, status='conflict')
-            self.put('ready to close', plan)
-            got = self.call('transition', {'phase': 'task', 'stage': 2, 'task': '2.1'}, status='conflict')
-            self.assertIn('--stage 2', json.dumps(got))                     # both ends of the move are asked
-            self.put('ready to close', plan, stage=2, task='2.1')
-            self.call('transition', {'phase': 'task', 'stage': 2, 'task': '2.1'})
-            self.put('absent', plan)
-            self.call('transition', {'phase': 'task', 'stage': 1, 'task': '1.1'}, status='conflict')
-            open_plan = plan.read_text()
-            plan.write_text(open_plan.replace('\n## Stage 2', '\n### Stage 1 Gate\n\n- [x] `true`\n\n## Stage 2'))
-            self.call('transition', {'phase': 'task', 'stage': 1, 'task': '1.1'})   # back to repair a green stage
-            plan.write_text(open_plan)
-            self.put('ready to close', plan)
-            self.call('transition', {'phase': 'closeout', 'stage': 2})
-            self.put('absent', plan)
-            self.put('absent', plan, stage=2)
-            self.call('finish', {'evidence': 'Completed: today'})           # asked at the move into close-out
-
-        def test_no_road_leads_round_the_sheet(self):
-            """Every state a run can get into, by every payload the tool accepts: what holds is
-            asked of the state reached, so a move of a shape nobody listed is caught too."""
-            sys.path.insert(0, str(HERE.parent/'scripts'))
-            import plan_state as ps
-            plan = self.fresh('in git')
-            module = ps.check_sheet()
-            loads, ps.check_sheet = ps.check_sheet, lambda: module
-            self.addCleanup(setattr, ps, 'check_sheet', loads)
-            payloads = [('finish', {'evidence': 'done'})]
-            for phase, stage, task in itertools.product(('preflight', 'task', 'gate', 'closeout'), (None, 1, 2),
-                                                        (None, '1.1', '1.2', '2.1')):
-                payloads.append(('transition', {'phase': phase, **({} if stage is None else {'stage': stage}),
-                                                **({} if task is None else {'task': task})}))
-            home = {'': 0, '1.1': 1, '1.2': 1, '2.1': 2}
-            asked = 0
-            for one, two in (('absent', 'absent'), ('ready to start', 'absent'), ('ready to close', 'absent'),
-                             ('ready to close', 'ready to start'), ('ready to close', 'ready to close'),
-                             ('not attacked', 'ready to close'), ('ready to close', 'not attacked')):
-                self.put(one, plan)
-                self.put(two, plan, stage=2, task='2.1')
-                start = {1: one != 'absent', 2: two != 'absent'}
-                close = {1: one == 'ready to close', 2: two == 'ready to close'}
-                todo, seen = [{**self.state(), 'stage': 0, 'phase': 'preflight', 'task': ''}], set()
-                while todo:
-                    state = todo.pop()
-                    for operation, payload in payloads:
-                        new = json.loads(json.dumps(state))
-                        asked += 1
-                        try:
-                            ps.mutate(new, operation, dict(payload))
-                        except ps.StateError as e:
-                            if all(close.values()):     # ready everywhere: only a task under another stage's number is refused
-                                self.assertIn('name `stage`', str(e), (state['stage'], payload))
-                            continue
-                        told = (one, two, state['phase'], state['stage'], state['task'], operation, payload)
-                        if new['task'] != state['task'] and new['task']:
-                            self.assertTrue(start[home[new['task']]], told)
-                            self.assertEqual(home[new['task']], new['stage'], told)
-                        if new['stage'] > state['stage'] > 0:
-                            self.assertTrue(close[state['stage']], told)
-                        if operation == 'finish':
-                            if state['phase'] != 'closeout' and state['stage']:
-                                self.assertTrue(close[state['stage']], told)
-                            continue
-                        if new['phase'] == 'closeout':
-                            self.assertTrue(all(close.values()), told)
-                        key = (new['phase'], new['stage'], new['task'])
-                        if key not in seen:
-                            seen.add(key)
-                            todo.append(new)
-            self.assertGreater(asked, 1500)
-
-        def attack_case(self, report, log, move, where):
-            """One combination of the attack on Stage 1's check, in a repository of its own."""
-            plan = self.fresh(where)
-            self.put('ready to start', plan)
-            self.call('transition', {'phase': 'task', 'stage': 1, 'task': '1.1'})
-            self.put('ready to close', plan)
-            self.put('ready to close', plan, stage=2, task='2.1')
-            path = self.repo/'proof'/plan.stem/'stage-1'/'attack.md'
-            subprocess.run(['git', '-C', str(self.repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty',
-                            '-m', 'Task 1.1: one'], check=True)     # the stage's work, after `init` opened the log
-            at = lambda f: subprocess.run(['git', '-C', str(self.repo), 'log', '-1', '--format=' + f], capture_output=True, text=True).stdout.strip()
-            path.unlink()
-            if report == 'not text':
-                path.write_bytes(b'\xff\xfe\x00')
-            elif report == 'a folder':
-                path.mkdir()
-            elif report != 'absent':
-                path.write_text(ATTACKED.format(agent='general-purpose a1', commit=at('%h'), task='1.1',
-                                                verdict='holds' if report == 'holds' else 'broken: silent'))
-            when = (datetime.datetime.fromisoformat(at('%cI')) + datetime.timedelta(minutes=1)).isoformat()
-            rows = {'has the row': [('dispatch', 'Stage 1 attack')], 'open, no row': [('dispatch', 'Stage 1 Tier-2 review')],
-                    'not known to be open': [('dispatch', 'Stage 1 Tier-2 review')], 'no dispatch rows': [('start', ''), ('stop', '')]}[log]
-            book = self.repo/'.claude'/'dispatch-log.jsonl'
-            opening = book.read_text() if book.exists() and log != 'not known to be open' else ''
-            self.assertTrue(opening or log == 'not known to be open', 'init opens the log')
-            book.write_text(opening + ''.join(json.dumps({'ts': when, 'event': e, 'session_id': 's', 'description': d,
-                                                          'subagent_type': 'general-purpose'}) + '\n' for e, d in rows))
-            before = self.state()
-            if report in ('absent', 'broken', 'not text') or (report, log) == ('holds', 'open, no row'):
-                want = 'refused'
-            else:
-                want = 'allowed' if (report, log) == ('holds', 'has the row') else 'noted'
-            operation, payload = self.MOVES[move]
-            got = self.call(operation, payload, status='conflict' if want == 'refused' else 'ok')
-            said = json.dumps(got, ensure_ascii=False)
-            self.assertEqual('note' in got, want == 'noted', said)
-            if want == 'refused':
-                self.assertEqual(self.state(), before)
-                self.assertIn(f'stage-brief.py attack --plan {plan}', said)
-                self.assertIn({'absent': 'an attack on the check of Task 1.1', 'broken': '`the log is a folder` broke at',
-                               'holds': '`Stage 1 attack`',
-                               'not text': 'who ran it'}[report], said)
-            elif want == 'noted':
-                self.assertIn('attack.md' if report == 'a folder' else 'NOT CHECKED', got['note'])
-
-        def test_every_attack_report_log_move_and_place(self):
-            combos = list(itertools.product(('absent', 'holds', 'broken', 'not text', 'a folder'),
-                                            ('has the row', 'open, no row', 'not known to be open', 'no dispatch rows'),
-                                            ('next stage', 'close-out', 'finish'), ('in git', 'outside git')))
-            self.assertEqual(len(combos), 120)
-
-            def judge(combo):
-                case = type(self)('test_every_attack_report_log_move_and_place')
-                try:
-                    case.attack_case(*combo)
-                except AssertionError as e:
-                    return combo, e
-                finally:
-                    case.doCleanups()
-            with ThreadPoolExecutor(8) as pool:
-                for wrong in filter(None, pool.map(judge, combos)):
-                    with self.subTest(combination=wrong[0]):
-                        raise wrong[1]
-
-        def test_what_a_stage_behind_the_run_still_owes(self):
-            """Stage 1 was worked on, before this run or in it, and the run goes past it without ever naming it. Whatever is ticked, and whatever road it
-            takes, it is asked in full; only a green of its own in git, with no later commit on its tasks, excuses it, and then what it lacks is said. A
-            break on record is refused even so, and a plan that no longer names the check fixed nothing. The audit gives the same answer each time."""
-            gate = '\n### Stage 1 Gate\n\n- [{}] `true`\n\n## Stage 2'
-            two = {'phase': 'task', 'stage': 2, 'task': '2.1'}
-            start = {'scope': 'fixture', 'source': 'owner: run it'}
-            roads = {'starts at Stage 2': [('init', {**start, 'stage': 2, 'task': '2.1'})],
-                     'names no stage, then Stage 2': [('init', start), ('transition', two)],
-                     'names no stage, then finishes': [('init', start), ('finish', {'evidence': 'done'})],
-                     'names no stage, then closes out': [('init', start), ('transition', {'phase': 'closeout'})]}
-            named, green = 'Stage 1 Task 1.1: one', 'Stage 1 green'
-            history = {'first commit of the repo': [named], 'not committed': [], 'named': [named], 'not named': ['add the linter'], 'green': [named, green],
-                       'green, reworked': [named, green, 'Stage 1 Task 1.1: rework it'], 'green, renumbered': [named, green]}
-            combos = [c for c in itertools.product(roads, ('ticked', 'not ticked'), (' ', 'x'), ('nothing', 'a finished attack', 'an open break'), (True, False),
-                                                   history, ('before the run', 'in it'))
-                      if (len(roads[c[0]]) > 1 or c[6] == 'before the run') and (
-                          c[3] == 'nothing' and c[4] or c[5] in ('named', 'green') and c[1] == 'ticked' and c[6] == 'before the run')]
-
-            def git(case, *args):
-                subprocess.run(['git', '-C', str(case.repo), '-c', 'user.name=t', '-c', 'user.email=t@t', *args], check=True, capture_output=True)
-
-            def judge(combo):
-                road, tick, box, held, builds, commits, when = combo
-                case = type(self)('test_what_a_stage_behind_the_run_still_owes')
-                try:
-                    Case.setUp(case)
-                    if commits == 'first commit of the repo':
-                        shutil.rmtree(case.repo/'.git')
-                        git(case, 'init', '-q', '-b', 'work')
-                    plan = case.repo/'x-plan.md'
-                    text = self.PLAN.replace('\n## Stage 2', gate.format(box))
-                    text = text.replace('**Status:** [ ]', '**Status:** [x]', 2) if tick == 'ticked' else text
-                    case.put('absent' if held == 'nothing' else 'ready to close', plan)
-                    if held == 'an open break':
-                        path = case.repo/'proof'/plan.stem/'stage-1'/'attack.md'
-                        path.write_text(path.read_text().replace('Verdict: holds', 'Verdict: broken'))
-                    case.put('ready to close', plan, stage=2, task='2.1')
-                    text = text if builds else text.replace(LINES, '- **Decides:** nothing — a page\n- **Cases:** one — a page\n', 1)
-                    plan.write_text(text.replace('[x]', '[ ]'))
-                    git(case, 'add', '-f', plan.name)
-                    if commits != 'first commit of the repo':
-                        git(case, 'commit', '-qm', 'the plan')
-
-                    def work():
-                        plan.write_text(text.replace('Task 1.1', 'Task 1.7') if commits == 'green, renumbered' else text)
-                        for subject in history[commits]:
-                            git(case, 'commit', '-qam' if subject == named else '-qm', subject, '--allow-empty')
-                    if when == 'before the run':
-                        work()
-                    excused = commits == 'green' or commits == 'green, renumbered' and box == 'x'
-                    begun = tick == 'ticked' or box == 'x' or commits in ('first commit of the repo', 'named', 'green', 'green, reworked')
-                    asked = not excused and (begun or road == 'names no stage, then closes out')
-                    want = ('refused' if held == 'an open break' or builds and held == 'nothing' and asked else
-                            'noted' if builds and held == 'nothing' and excused else 'allowed')
-                    moves = [(op, {'plan': str(plan), **p} if op == 'init' else p) for op, p in roads[road]]
-                    for op, p in moves[:-1]:
-                        case.call(op, p)
-                    if when == 'in it':
-                        work()
-                    if len(moves) > 1 and held == 'nothing':
-                        said = subprocess.run([sys.executable, str(SCRIPT.with_name('plan-flip-audit.py')), str(plan), '--repo', str(case.repo)],
-                                              capture_output=True, text=True).stdout
-                        case.assertNotIn('unreadable (', said)
-                        audit = [m for m in re.findall(r'\[finding 17 · (\w+)\]', said)]
-                        case.assertEqual(audit, [] if not builds or not (begun or excused) else ['advisory'] if excused else ['blocking'], said)
-                    op, p = moves[-1]
-                    if want == 'noted' and op == 'transition' and p['phase'] == 'task':
-                        want = 'allowed'    # init and the end say it; not every move between
-                    got = case.call(op, p, status='conflict' if want == 'refused' else 'ok')
-                    case.assertEqual('note' in got, want == 'noted', (want, got))
-                    if want != 'allowed':
-                        case.assertIn('Stage 1', got.get('note') or got['message'])
-                except AssertionError as e:
-                    return combo, e
-                finally:
-                    case.doCleanups()
-            with ThreadPoolExecutor(12) as pool:
-                for wrong in filter(None, pool.map(judge, combos)):
-                    with self.subTest(combination=wrong[0]):
-                        raise wrong[1]
-
-        def test_a_history_nobody_can_read_excuses_nothing(self):
-            for readable, held in itertools.product((True, False), ('absent', 'ready to close')):
-                with self.subTest(readable=readable, held=held):
-                    Case.setUp(self)
-                    plan = self.repo/'x-plan.md'
-                    plan.write_text(self.PLAN.replace('**Status:** [ ]', '**Status:** [x]', 1))
-                    self.put(held, plan)
-                    self.put('ready to close', plan, stage=2, task='2.1')
-                    def git(*args):
-                        return subprocess.run(['git', '-C', str(self.repo), '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
-                                              check=True, capture_output=True, text=True).stdout.strip()
-                    for subject in ('Stage 1 Task 1.1: one', 'Stage 1 green'):
-                        git('commit', '-qm', subject, '--allow-empty')
-                    if not readable:
-                        gone = git('rev-parse', 'HEAD~1')
-                        (self.repo/'.git'/'objects'/gone[:2]/gone[2:]).unlink()
-                    got = self.call('init', {'plan': str(plan), 'scope': 'fixture', 'source': 'owner: run it', 'stage': 2, 'task': '2.1'},
-                                    status='ok' if readable or held == 'ready to close' else 'conflict')
-                    if got['status'] == 'ok':
-                        self.assertEqual('none is excused' in got.get('note', ''), not readable, got)
-
-        def test_one_stage_nobody_can_read_hides_no_other(self):
-            plan = self.fresh('in git')
-            self.put('ready to start', plan)
-            self.call('transition', {'phase': 'task', 'stage': 1, 'task': '1.1'})
-            self.put('unreadable', plan)
-            self.put('not attacked', plan, stage=2, task='2.1')
-            got = self.call('transition', {'phase': 'closeout'}, status='conflict')
-            self.assertIn('Stage 2', got['message'])
-
-        def test_a_stage_that_builds_no_check_owes_no_attack(self):
-            plan = self.fresh('in git')
-            plan.write_text(self.PLAN.replace(LINES, '- **Decides:** nothing — a page\n- **Cases:** one — a page\n'))
-            self.call('transition', {'phase': 'task', 'stage': 1, 'task': '1.1'})
-            for phase, stage in (('task', 2), ('closeout', 2)):
-                self.assertNotIn('note', self.call('transition', {'phase': phase, 'stage': stage}))
-
-        def test_a_run_that_starts_inside_a_stage(self):
-            payload = {'scope': 'fixture', 'source': 'owner: run it', 'stage': 1, 'task': '1.1'}
-            for kind, status in (('absent', 'conflict'), ('ready to start', 'ok'), ('unreadable', 'ok')):
-                Case.setUp(self)
-                plan = self.repo/'x-plan.md'
-                plan.write_text(self.PLAN)
-                self.put(kind, plan)
-                got = self.call('init', {'plan': str(plan), **payload}, status=status)
-                self.assertEqual('note' in got, kind == 'unreadable', got)
-
-        def test_close_out_asks_every_stage_that_did_not_go_green(self):
-            """A stage with a green of its own closed before, perhaps under a version that had no
-            sheet: it is not asked again. A ticked gate alone says nothing of that."""
-            gate = '\n### Stage 1 Gate\n\n- [{}] `true`\n'
-            for box, green in itertools.product(('x', ' ', '~'), (True, False)):
-                status = 'ok' if green else 'conflict'
-                plan = self.fresh('in git', self.PLAN.replace('\n## Stage 2', gate.format(box) + '\n## Stage 2'))
-                for subject in ('Stage 1 Task 1.1: one', 'Stage 1 green')[:2 if green else 1]:
-                    self.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', subject)
-                self.put('ready to close', plan, stage=2, task='2.1')
-                self.call('transition', {'phase': 'task', 'stage': 2, 'task': '2.1'}, status=status)
-                self.call('transition', {'phase': 'closeout'}, status=status)
-
-        def test_a_plan_with_nothing_to_ask(self):
-            plan = self.fresh('in git')
-            plan.write_text('# Master Plan: x\n\n## Sub-plans\n')
-            self.assertNotIn('note', self.call('transition', {'phase': 'task', 'stage': 1, 'task': '1.1'}))
-            plan = self.fresh('in git')
-            plan.unlink()
-            got = self.call('transition', {'phase': 'task', 'stage': 1, 'task': '1.1'})
-            self.assertIn('x-plan.md', got['note'])
-    return Sheet
 
 
 def stage_open_cases(Case):
@@ -527,8 +128,111 @@ def stage_open_cases(Case):
 
 
 FINISHED_PLAN = ('# Project Plan: Fixture\n\n## Stage 1: Work\n\n'
-                 '### Task 1.1: Repair\n- **Status:** [x]\n'
-                 '- **Decides:** nothing — a page\n- **Cases:** one — a page\n')
+                 '### Task 1.1: Repair\n- **Status:** [x]\n')
+
+
+GATE = '\n### Stage 1 Gate\n\n- [x] `true`\n- [{}] `the board answers`\n\n---\n\n'
+
+
+def closing_line_cases(Case):
+    class ClosingLine(Case):
+        """`finish` ends a run only when its plan says that the work is over."""
+        DONE, DROPPED = '**Completed:** 2026-12-01 — commits: abc1234\n', '**Abandoned:** 2026-12-01 — superseded\n'
+        OPEN = FINISHED_PLAN + GATE.format('x')
+        PLANS = {'completed': [OPEN + DONE, FINISHED_PLAN + GATE.format('~') + DONE + '**Blocked-accepted:** 2026-12-01 — no board\n'],
+                 'abandoned': [OPEN + DROPPED, FINISHED_PLAN + GATE.format('~') + DROPPED],
+                 'completed over an unaccepted [~]': [FINISHED_PLAN + GATE.format('~') + DONE],
+                 'no closing line': [OPEN, FINISHED_PLAN + GATE.format('~'), OPEN + '```\n' + DONE + '```\n',
+                                     OPEN + '  ' + DONE, OPEN + '**Completed:**\n\nThe next paragraph.\n', ''],
+                 'gone': [None], 'there, not readable': ['a folder', 'a pipe', 'too large']}
+        SAYS = {'completed over an unaccepted [~]': ('line 11: - [~] `the board answers`', '**Blocked-accepted:** '),
+                'no closing line': ('**Completed:** ', '**Abandoned:** ', 'close-out.md step 5'),
+                'there, not readable': ('cannot be read',)}
+
+        def lay(self, plan, text):
+            """The plan file as `text` has it, or in the state that `text` names."""
+            if text is None:
+                return
+            if text == 'a folder':
+                plan.mkdir()
+            elif text == 'a pipe':
+                os.mkfifo(plan)
+            else:
+                plan.write_text('x' * ((1 << 20) + 1) if text == 'too large' else text)
+
+        def test_every_case_ends_the_run_or_is_refused_by_the_rule(self):
+            ran = 0
+            for (kind, texts), phase in itertools.product(self.PLANS.items(), ('closeout', 'task', 'gate')):
+                for n, text in enumerate(texts):
+                    with self.subTest(plan=kind, form=n, phase=phase):
+                        Case.setUp(self)
+                        plan = self.repo/'fixture-plan.md'
+                        self.init()
+                        self.call('transition', {'phase': phase})
+                        self.lay(plan, text)
+                        before = self.state()
+                        got = self.call('finish', {'evidence': 'done'}, status='conflict' if kind in self.SAYS else 'ok')
+                        ran += 1
+                        if kind in self.SAYS:
+                            for words in (*self.SAYS[kind], str(plan)):
+                                self.assertIn(words, got['message'])
+                            self.assertEqual(self.state(), before, 'a refusal changes nothing')
+                        else:
+                            self.assertEqual(self.state()['disposition'], 'complete')
+                            self.assertEqual('closing line was not checked' in got.get('note', ''), kind == 'gone', got)
+            self.assertEqual(ran, 3 * 15)
+
+        def test_person_check(self):
+            """A check that waits for a person is still one that did not run: it takes the owner's word."""
+            for note, box in itertools.product(('looks *(person-check: the owner looks)*', 'looks *(person-check: )*',
+                                                '`(person-check: the owner looks)` looks', 'looks'), ('x', ' ', '~')):
+                with self.subTest(note=note, box=box):
+                    Case.setUp(self)
+                    plan = self.repo/'fixture-plan.md'
+                    text = FINISHED_PLAN + GATE.format('x').replace('- [x] `the board answers`', f'- [{box}] {note}') + self.DONE
+                    plan.write_text(text)
+                    self.init()
+                    got = self.call('finish', {'evidence': 'done'}, status='conflict' if box == '~' else 'ok')
+                    if box == '~':
+                        self.assertIn('**Blocked-accepted:**', got['message'])
+                        plan.write_text(text + '**Blocked-accepted:** 2026-12-01 — the owner looks next week\n')
+                        self.call('finish', {'evidence': 'done'})
+
+        def test_the_line_the_refusal_prints_is_one_that_ends_the_run(self):
+            """What it says to write, written where it says, is enough: for each of the three lines."""
+            for text, mark in ((self.OPEN, '**Completed:**'), (self.OPEN, '**Abandoned:**'),
+                               (FINISHED_PLAN + GATE.format('~') + self.DONE, '**Blocked-accepted:**')):
+                with self.subTest(mark=mark):
+                    Case.setUp(self)
+                    plan = self.repo/'fixture-plan.md'
+                    plan.write_text(text)
+                    self.init()
+                    said = self.call('finish', {'evidence': 'done'}, status='conflict')['message']
+                    line = next(l for l in said.splitlines() if l.startswith(mark))
+                    plan.write_text(text + line + '\n')
+                    self.call('finish', {'evidence': 'done'})
+
+        def test_a_line_that_does_not_count_is_named_with_its_reason(self):
+            for wrong, why in (('```\n' + self.DONE + '```\n', 'code block'), ('<!--\n' + self.DONE + '-->\n', 'comment'),
+                               ('   ' + self.DONE, 'first character'), ('**Completed:**\n', 'nothing stands'),
+                               ('**Completed (2026-12-01):** all of it\n', 'not written')):
+                with self.subTest(why=why):
+                    Case.setUp(self)
+                    text = self.OPEN + wrong
+                    (self.repo/'fixture-plan.md').write_text(text)
+                    self.init()
+                    said = self.call('finish', {'evidence': 'done'}, status='conflict')['message']
+                    at = next(n for n, l in enumerate(text.splitlines(), 1) if 'Completed' in l)
+                    self.assertIn(why, next(l for l in said.splitlines() if l.startswith(f'  line {at} ')))
+
+        def test_a_finished_run_stands_when_its_line_is_taken_out_later(self):
+            plan = self.repo/'fixture-plan.md'
+            plan.write_text(self.OPEN + self.DONE)
+            self.init()
+            receipt = self.call('finish', {'evidence': 'done'}, op_id='last')
+            plan.write_text(self.OPEN)
+            self.assertEqual(self.call('finish', {'evidence': 'done'}, expected=1, op_id='last'), receipt)
+    return ClosingLine
 
 
 def finished_run_cases(Case):
@@ -538,7 +242,7 @@ def finished_run_cases(Case):
         run still refuses `init`, naming its plan and branch."""
 
         def finished(self):
-            (self.repo/'fixture-plan.md').write_text(FINISHED_PLAN)
+            (self.repo/'fixture-plan.md').write_text(FINISHED_PLAN + CLOSED)
             self.init()
             old = self.state()['run_id']
             self.call('finish', {'evidence': 'fixture close-out complete'})
@@ -577,32 +281,6 @@ def finished_run_cases(Case):
             self.assertEqual((shown['run_id'], shown['revision'], shown['disposition']),
                              (new['run_id'], 1, 'working'))
             self.assertEqual(self.pointer()['run_id'], new['run_id'])
-
-        def test_a_new_run_says_which_rounds_it_does_not_count(self):
-            for rounds, still_open, ended, same in itertools.product((0, 1, 2), (True, False), ('finish', 'cancel'), (True, False)):
-                if still_open and (not rounds or ended == 'finish'):
-                    continue        # no round to leave open; `finish` refuses an open one
-                with self.subTest(rounds=rounds, still_open=still_open, ended=ended, same=same):
-                    Case.setUp(self)
-                    (self.repo/'fixture-plan.md').write_text(FINISHED_PLAN)
-                    (self.repo/'other-plan.md').write_text(FINISHED_PLAN)
-                    self.init()
-                    self.gate()
-                    for n in range(rounds):
-                        self.call('begin-round', {'gate_id': 'stage-1', 'failed': [f'fault {n}']})
-                        self.call('record-verification', {'gate_id': 'stage-1', 'repair_revision': 'sha-1', 'evidence': 'ran',
-                                                          'checks': {'task-test': 'passed', 'review': 'passed'}})
-                        if not (still_open and n == rounds - 1):
-                            self.call('complete-round', {'gate_id': 'stage-1'})
-                    if ended == 'finish':
-                        self.call('finish', {'evidence': 'fixture close-out complete'})
-                    else:
-                        self.call('set-blocker', {'disposition': 'awaiting_owner_decision', 'prevented_operation': 'x', 'evidence': 'y',
-                                                  'dependency': 'z', 'remaining_work': [], 'cancelled': True, 'owner_source': 'owner: stop'})
-                    self.rev = 0
-                    note = self.init(source='owner: go again', **({} if same else {'plan': 'other-plan.md'})).get('note', '')
-                    self.assertEqual(f'({rounds} at stage-1)' in note, bool(rounds and same), note)
-                    self.assertEqual('do not count' in note, bool(rounds and same), note)
 
         def test_init_after_finish_archives_on_another_branch(self):
             old = self.finished()
@@ -679,7 +357,7 @@ def finished_run_cases(Case):
                 self.assertEqual((result.returncode, result.stdout), (0, ''), (move, result.stderr))
 
         def test_replayed_init_after_finish_returns_its_original_receipt(self):
-            (self.repo/'fixture-plan.md').write_text(FINISHED_PLAN)
+            (self.repo/'fixture-plan.md').write_text(FINISHED_PLAN + CLOSED)
             data = {'plan': 'fixture-plan.md', 'scope': 'fixture', 'source': 'owner: execute'}
             first = self.call('init', data, op_id='first-init')
             self.call('finish', {'evidence': 'fixture close-out complete'})
@@ -999,7 +677,7 @@ def help_cases(Case):
         def test_verification_refusal_names_the_check(self):
             """a verification refusal names each check it lacks, adds or misreads"""
             self.init(); self.gate()
-            self.call('begin-round', {'gate_id': 'stage-1', 'failed': ['x']})
+            self.call('begin-round', {'gate_id': 'stage-1'})
             value = self.call('record-verification', {'gate_id': 'stage-1', 'repair_revision': 'sha-1',
                               'evidence': 'ran', 'checks': {'task-test': 'ok', 'lint': 'passed'}},
                               status='state_error')
@@ -1007,372 +685,6 @@ def help_cases(Case):
                          'task-test'):
                 self.assertIn(part, value['message'])
     return Help
-
-
-def rethink_cases(Case):
-    def review(gate='stage-1', after=1, **extra):
-        return {'gate_id': gate, 'checkpoint': {'after_completed': after, 'source': 'the rule'}, 'observations': [],
-                'assessment': 'continue_repair',
-                'alternatives': [{'kind': 'repair', 'scope': 'existing', 'evidence': 'see new_method'}], **extra}
-
-    def thought(n, **extra):
-        return {'shared_assumption': f'fix {n} took the input for sorted', 'new_method': f'method {n}', **extra}
-
-    class Run:
-        """A run's rounds without the file and git round it: the operations themselves, and the
-        receipt each leaves, as execute() writes it."""
-
-        def __init__(self, ps, budget=9):
-            self.ps, self.n = ps, 0
-            self.state = {'revision': 0, 'disposition': 'working', 'strategy': None, 'receipts': {},
-                          'gate': {'id': 'stage-1', 'repair_revision': 'r', 'checks': ['fix-scope']}, 'gate_accounts': {},
-                          'authorization': {'source': 's', 'scope': 'p', 'id': 'a' * 64}, 'phase': 'gate',
-                          'owner': {'root': '/nowhere'}, 'plan': 'x-plan.md', 'stage': 1, 'task': '',
-                          'qualification': 'pending', 'rounds': {'completed': 0, 'budget': budget, 'active': None}}
-
-        def call(self, operation, payload):
-            new = json.loads(json.dumps(self.state))
-            real, self.ps.worktree_digest = self.ps.worktree_digest, lambda owner: '0' * 64
-            try:
-                self.ps.filled(payload)
-                said = self.ps.mutate(new, operation, json.loads(json.dumps(payload))) or {}
-            finally:
-                self.ps.worktree_digest = real
-            self.n += 1
-            new['revision'] += 1
-            # ids whose order is not the order of the calls: the file keeps its keys sorted
-            key = f'{(self.n * 7919) % 1000:03d}-{self.n}'
-            new['receipts'][key] = {'request': 'x', 'receipt': {'status': 'ok', 'revision': new['revision'],
-                                    'operation': operation, 'operation_id': key, **said}}
-            new['receipts'] = dict(sorted(new['receipts'].items()))
-            self.state = new
-            return said
-
-        def verify(self, failed=(), gate='stage-1'):
-            return self.call('record-verification', {'gate_id': gate, 'repair_revision': 'r', 'evidence': 'ran',
-                             'checks': {'fix-scope': 'failed' if failed else 'passed'},
-                             **({'failed': list(failed)} if failed else {})})
-
-        def round(self, failed=(), fixes=(), gate='stage-1'):
-            self.call('begin-round', {'gate_id': gate, 'failed': list(fixes) or [f'what call {self.n} is for']})
-            self.verify(failed, gate)
-            self.call('complete-round', {'gate_id': gate})
-
-        def at(self, gate):
-            self.call('transition', {'phase': 'gate', 'gate': {'id': gate, 'repair_revision': 'r', 'checks': ['fix-scope']}})
-
-        def as_5_4_0_wrote_it(self):
-            """Its receipts of rounds hold none of what this version adds."""
-            for row in self.state['receipts'].values():
-                if row['receipt']['operation'] in ('begin-round', 'record-verification'):
-                    for key in set(row['receipt']) - {'status', 'revision', 'operation', 'operation_id'}:
-                        del row['receipt'][key]
-
-    class Rethink(Case):
-        def setUp(self):
-            super().setUp()
-            sys.path.insert(0, str(SCRIPT.parent))
-            import plan_state
-            self.ps = plan_state
-
-        def opens(self, run, failed=('one never seen here',)):
-            try:
-                run.call('begin-round', {'gate_id': run.state['gate']['id'], 'failed': list(failed)})
-            except self.ps.StateError as e:
-                self.assertEqual(e.status, 'strategy_review_due', e)
-                return False
-            return True
-
-        def test_every_combination_opens_or_is_refused_by_the_rule(self):
-            """The expected answers are the rule's, written on the stage's sheet before the code."""
-            answers = {'opens': 0, 'refused': 0, 'impossible': 0}
-            for rounds, last, rethink, writer in itertools.product(
-                    range(4), ('new', 'named before', 'not named'),
-                    ('none', 'since the last round', 'older', 'for another gate'), ('5.4.0', 'this version')):
-                told = (rounds, last, rethink, writer)
-                if last == 'named before' and (rounds == 0 or writer == '5.4.0') \
-                        or rethink == 'since the last round' and rounds == 0 or rethink == 'older' and rounds < 2:
-                    answers['impossible'] += 1
-                    continue
-                run = Run(self.ps)
-                for n in range(1, rounds + 1):
-                    name = {'new': [f'fault {n}'], 'named before': ['fault 1'], 'not named': []}[last] if n == rounds else [f'fault {n}']
-                    if n > 1:
-                        said = run.call('strategy-review', review(after=n - 1, **thought(n)))    # each round before the last was opened by the rule
-                        self.assertIn('rethink', said)
-                    run.round(name, fixes=name if rounds == 1 and last == 'named before' else ())
-                if rethink != 'older' and rounds > 1:       # those that opened the rounds are the older ones
-                    run.state['receipts'] = {k: r for k, r in run.state['receipts'].items() if r['receipt']['operation'] != 'strategy-review'}
-                if rethink == 'since the last round':
-                    run.call('strategy-review', review(after=rounds, **thought(9)))
-                if rethink == 'for another gate':
-                    run.at('other')
-                    run.round(['fault 9'], gate='other')
-                    run.call('strategy-review', review('other', **thought(9)))
-                    run.at('stage-1')
-                if writer == '5.4.0':
-                    run.as_5_4_0_wrote_it()
-                want = rounds == 0 or rethink == 'since the last round' or rounds == 1 and last != 'named before'
-                self.assertEqual(self.opens(run), want, told)
-                answers['opens' if want else 'refused'] += 1
-            self.assertEqual(sum(answers.values()), 96)
-            self.assertTrue(all(answers.values()), answers)
-
-        def test_what_counts_as_the_same_failure(self):
-            """One round behind: every way its failure can have been named, or not."""
-            for told, build, extra, want in (
-                    ('what round 1 set out to fix is still there', lambda r: r.round(['x'], fixes=['x']), {}, False),
-                    ('another is there', lambda r: r.round(['y'], fixes=['x']), {}, True),
-                    ('one of two is still there', lambda r: r.round(['y', 'x'], fixes=['x']), {}, False),
-                    ('a full stop of another script', lambda r: r.round(['\u9875\u9762\u7a7a\u767d\u3002'], fixes=['\u9875\u9762\u7a7a\u767d']), {}, False),
-                    ('a dot in front is part of the name', lambda r: r.round(['.env is missing'], fixes=['env is missing']), {}, True),
-                    ('other spacing, case and full stop', lambda r: r.round(['  Test-A  FAILS. '], fixes=['test-a fails']), {}, False),
-                    ('fixed in round 1, and back', lambda r: r.round(fixes=['x']), {'failed': ['x']}, False),
-                    ('fixed in round 1, and another came', lambda r: r.round(fixes=['x']), {'failed': ['z']}, True),
-                    ('the next round names what the last one just found', lambda r: r.round(['y'], fixes=['x']), {'failed': ['y']}, True),
-                    ('and what was there before it too', lambda r: r.round(['y'], fixes=['x']), {'failed': ['y', 'x']}, False)):
-                run = Run(self.ps)
-                build(run)
-                self.assertEqual(self.opens(run, **extra), want, told)
-            # inside one round: what its verifications found, and whether what is left at its end came back
-            x, y = ['x'], ['y']
-            for found, extra, want in (([x, x], {}, True), ([x, x, x], {'failed': ['x']}, True), ([x, []], {}, True),
-                                       ([x, []], {'failed': ['x']}, False), ([x, y], {}, True), ([x, y], {'failed': ['x']}, False),
-                                       ([x, y, x], {}, False), ([x, [], x], {}, False), ([['x', 'y'], x], {}, True),
-                                       ([['x', 'y'], x], {'failed': ['y']}, False)):
-                run = Run(self.ps)
-                run.call('begin-round', {'gate_id': 'stage-1', 'failed': ['z']})
-                for names in found:
-                    run.verify(names)
-                run.call('complete-round', {'gate_id': 'stage-1'})
-                self.assertEqual(self.opens(run, **extra), want, (found, extra))
-            run = Run(self.ps)          # another gate's failure of that name is another failure
-            run.round(['x'], fixes=['x'])
-            run.at('other')
-            run.round(['x'], gate='other')
-            self.assertTrue(self.opens(run))
-            run = Run(self.ps)          # a state rebuilt by `recover` has lost its names, and a round says so
-            run.round(['x'], fixes=['x'])
-            run.state['receipts'] = {}
-            self.assertIn('look new', run.call('begin-round', {'gate_id': 'stage-1', 'failed': ['x']})['note'])
-            run = Run(self.ps)          # the same when the round it was in goes on after `recover`
-            run.call('begin-round', {'gate_id': 'stage-1', 'failed': ['x']})
-            run.state['receipts'] = {}
-            run.verify()
-            run.call('complete-round', {'gate_id': 'stage-1'})
-            self.assertIn('look new', run.call('begin-round', {'gate_id': 'stage-1', 'failed': ['x']})['note'])
-            run = Run(self.ps)
-            run.round(['x'])
-            self.assertNotIn('note', run.call('begin-round', {'gate_id': 'stage-1', 'failed': ['x']}))
-            run = Run(self.ps)          # a round 5.4.0 began has no name either, and the next one says so
-            run.round(['x'])
-            run.as_5_4_0_wrote_it()
-            self.assertIn('note', run.call('begin-round', {'gate_id': 'stage-1', 'failed': ['x']}))
-            run = Run(self.ps)          # and with one verification, that one is still the last
-            run.call('begin-round', {'gate_id': 'stage-1', 'failed': ['y']})
-            run.state['receipts'] = {}
-            run.verify(['x'])
-            run.call('complete-round', {'gate_id': 'stage-1'})
-            self.assertTrue(self.opens(run, failed=['x']))
-            run = Run(self.ps)          # 5.4.0 went on with the run: what it saw last has no name
-            run.round(['x'], fixes=['x'])
-            for row in run.state['receipts'].values():
-                if row['receipt']['operation'] == 'record-verification':
-                    row['receipt'].pop('failed')
-            self.assertTrue(self.opens(run))
-
-        def test_what_a_rethink_must_be(self):
-            for told, extra, status in (
-                    ('both parts', thought(1), None), ('no part: a review as before', {}, None),
-                    ('one part', {'new_method': 'm'}, 'state_error'), ('the other part', {'shared_assumption': 'a'}, 'state_error'),
-                    ('an empty part', thought(1, new_method=' '), 'state_error'), ('a part that is no text', thought(1, new_method=['m']), 'state_error'),
-                    ('the example as printed', thought(1, new_method='<what you do differently>'), 'state_error')):
-                run = Run(self.ps)
-                run.round(['x'], fixes=['x'])
-                if status is None:
-                    said = run.call('strategy-review', review(**extra))
-                    self.assertEqual('rethink' in said, bool(extra), told)
-                    self.assertEqual(self.opens(run), bool(extra), told)
-                    self.assertEqual(set(run.state['strategy']), set(review()), 'the state an older version checks keeps its shape')
-                else:
-                    with self.assertRaises(self.ps.StateError, msg=told) as e:
-                        run.call('strategy-review', review(**extra))
-                    self.assertEqual(e.exception.status, status, told)
-            # the round after it needs a new one, and the same method is no new one
-            run = Run(self.ps)
-            run.round(['x'], fixes=['x'])
-            run.call('strategy-review', review(**thought(1)))
-            run.call('begin-round', {'gate_id': 'stage-1', 'failed': ['x']})
-            with self.assertRaises(self.ps.StateError) as e:    # it answers a round that has ended
-                run.call('strategy-review', review(**thought(2)))
-            self.assertEqual(e.exception.status, 'conflict')
-            run.verify(['x'])
-            run.call('complete-round', {'gate_id': 'stage-1'})
-            self.assertFalse(self.opens(run))
-            with self.assertRaises(self.ps.StateError) as e:
-                run.call('strategy-review', review(after=2, **thought(2, new_method=' METHOD 1.')))
-            self.assertEqual(e.exception.status, 'conflict')
-            # one put aside for a better idea before any round was tried by nobody
-            run.call('strategy-review', review(after=2, **thought(3)))
-            run.call('strategy-review', review(after=2, **thought(2)))
-            self.assertTrue(self.opens(run))
-            run.verify(['x'])
-            run.call('complete-round', {'gate_id': 'stage-1'})
-            run.call('strategy-review', review(after=3, **thought(3)))
-            # said again for the same round, to put its wording right, it is still the one method
-            run.call('strategy-review', review(after=3, **thought(3, shared_assumption='said better')))
-            self.assertTrue(self.opens(run))
-
-        def test_a_refusal_says_which_failure_is_back(self):
-            """Past two rounds every round waits for a rethink; the reason still names a returned failure,
-            whether an earlier round set out to fix it or only found it."""
-            for first, back, said in (({'fixes': ['x']}, ['x'], 'came back: x'), ({'failed': ['x']}, ['x'], 'came back: x'),
-                                      ({'fixes': ['x'], 'failed': ['z']}, ['new'], 'two rounds are complete')):
-                run = Run(self.ps)
-                run.round(**first)
-                run.call('strategy-review', review(**thought(1)))
-                run.round(['y'], fixes=['w'])
-                with self.assertRaises(self.ps.StateError) as e:
-                    run.call('begin-round', {'gate_id': 'stage-1', 'failed': back})
-                self.assertIn(said, str(e.exception).splitlines()[0], (first, back))
-
-        def test_what_failed_is_named_when_a_check_failed(self):
-            for checks, failed, status in ((('failed', 'passed'), None, 'state_error'), (('failed', 'passed'), ['x'], None),
-                                           (('passed', 'passed'), None, None), (('passed', 'passed'), ['x'], 'state_error'),
-                                           (('failed', 'failed'), [], 'state_error'), (('failed', 'failed'), 'x', 'state_error'),
-                                           (('failed', 'failed'), [''], 'state_error'), (('failed', 'failed'), [1], 'state_error'),
-                                           (('failed', 'failed'), ['<what failed>'], 'state_error'),
-                                           (('failed', 'failed'), ['x'] * 17, 'state_error'), (('failed', 'failed'), ['x' * 301], 'state_error')):
-                Case.setUp(self)
-                self.init(); self.gate()
-                self.call('begin-round', {'gate_id': 'stage-1', 'failed': ['y']})
-                payload = {'gate_id': 'stage-1', 'repair_revision': 'sha-1', 'evidence': 'ran',
-                           'checks': dict(zip(('task-test', 'review'), checks)), **({} if failed is None else {'failed': failed})}
-                before = self.state()
-                got = self.call('record-verification', payload, status=status or 'ok')
-                if status:
-                    self.assertIn('failed', got['message'])
-                    self.assertEqual(self.state(), before)
-                else:
-                    held = self.state()
-                    self.assertEqual(set(held['rounds']['active']['verification']),
-                                     {'gate_id', 'repair_revision', 'evidence', 'checks', 'worktree_digest'})
-                    kept = next(r['receipt'] for r in held['receipts'].values() if r['receipt']['revision'] == held['revision'])
-                    self.assertEqual(kept.get('failed'), failed)
-                    self.assertEqual(set(got) & {'failed', 'rethink'}, set(), 'free text stays out of what is printed')
-                    again = self.call('record-verification', payload, expected=held['revision'] - 1, op_id=got['operation_id'])
-                    self.assertEqual(again, got, 'a retry prints what the first call did')
-
-        def test_four_rounds_that_patched_one_check_stop_at_the_third(self):
-            """A real gate's four failed rounds, replayed through the program: each fix was new, the
-            assumption was not, and the owner had raised the limit."""
-            self.init(budget=6); self.gate()
-            opened = []
-            for n in range(1, 6):
-                opens = {'gate_id': 'stage-1', 'failed': [f'shape {n - 1} is misread']}
-                if n >= 3:
-                    before = self.state()
-                    got = self.call('begin-round', opens, status='strategy_review_due')
-                    self.assertEqual(self.state(), before)
-                    for part in ({3: 'two rounds'}.get(n, f'{n - 1} rounds'), 'shared_assumption', 'new_method', 'strategy-review', '--expected-revision', 'a double quote in them is written \\"'):
-                        self.assertIn(part, got['message'])
-                    # the command it prints runs once its two blanks are filled, with whatever a person writes
-                    command = re.search(r"\nrun: (.*?\nJSON)\n", got['message'], re.S).group(1)
-                    p = subprocess.run(['bash', '-c', command], capture_output=True, text=True)
-                    self.assertEqual(json.loads(p.stdout)['status'], 'state_error', 'as printed it is not an answer')
-                    bare = command.replace('<what you do differently now>', 'read "the rule" in C:\\x')
-                    p = subprocess.run(['bash', '-c', bare], capture_output=True, text=True)
-                    for told in ('a double quote as \\"', 'a backslash as \\\\'):
-                        self.assertIn(told, json.loads(p.stdout)['message'])
-                    for blank, prose in (('<what every fix so far took for granted>', "the parser doesn't see a wrap, `$HOME` or $(x)"),
-                                         ('<what you do differently now>', f"we don't list, it's a rule, no {n}, " + r'say \"it\" in C:\\x')):
-                        self.assertIn(blank, command)
-                        command = command.replace(blank, prose)
-                    p = subprocess.run(['bash', '-c', command], capture_output=True, text=True)
-                    self.assertEqual(json.loads(p.stdout)['status'], 'ok', p.stdout)
-                    self.assertNotIn('rethink', json.loads(p.stdout), 'free text stays out of what is printed')
-                    self.rev = json.loads(p.stdout)['revision']
-                    kept = next(r['receipt']['rethink'] for r in self.state()['receipts'].values() if r['receipt']['revision'] == self.rev)
-                    self.assertIn("doesn't see a wrap, `$HOME` or $(x)", kept['shared_assumption'])
-                self.call('begin-round', opens)
-                (self.repo / 'code.py').write_text(f'fix = {n}\n')
-                self.call('record-verification', {'gate_id': 'stage-1', 'repair_revision': 'sha-1', 'evidence': 'ran',
-                          'checks': {'task-test': 'failed', 'review': 'failed'}, 'failed': [f'shape {n} is misread']})
-                self.call('complete-round', {'gate_id': 'stage-1'})
-                opened.append(n)
-            self.assertEqual(opened, [1, 2, 3, 4, 5])
-
-        def test_nothing_done_to_the_files_makes_a_second_failure(self):
-            """Between two looks inside a round a person commits, adds, or leaves a report: what was
-            found once is found once. What the round set out to fix is still refused."""
-            git = ['git', '-C', str(self.repo), '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=f', '-c', 'user.email=f@example.invalid']
-            for then, starts in itertools.product(('nothing', 'commit', 'add', 'report', 'edit'), (False, True)):
-                Case.setUp(self)
-                git[2] = str(self.repo)
-                self.init(); self.gate()
-                self.call('begin-round', {'gate_id': 'stage-1', 'failed': ['a late log passes' if starts else 'another']})
-                verify = {'gate_id': 'stage-1', 'repair_revision': 'sha-1', 'evidence': 'ran',
-                          'checks': {'task-test': 'failed', 'review': 'passed'}, 'failed': ['a late log passes']}
-                (self.repo / 'code.py').write_text('x = 2\n')
-                self.call('record-verification', verify)
-                if then in ('commit', 'add'):
-                    subprocess.run([*git, 'add', '-A'], check=True)
-                if then == 'commit':
-                    subprocess.run([*git, 'commit', '-qm', 'repair'], check=True)
-                elif then == 'report':
-                    (self.repo / 'report.xml').write_text('<x/>\n')
-                elif then == 'edit':
-                    (self.repo / 'code.py').write_text('x = 3\n')
-                self.call('record-verification', verify)
-                self.call('complete-round', {'gate_id': 'stage-1'})
-                self.call('begin-round', {'gate_id': 'stage-1', 'failed': ['a late log passes']}, status='strategy_review_due' if starts else 'ok')
-
-        def test_the_templates_name_what_failed(self):
-            """Whoever follows a printed call names the failure: without that the rule sees nothing come back."""
-            self.init(); self.gate()
-            spec = importlib.util.spec_from_file_location('run_card', SCRIPT.parent / 'run-card.py')
-            card = importlib.util.module_from_spec(spec)
-            sys.modules['run_card'] = card
-            spec.loader.exec_module(card)
-            shown = lambda: [c.payload for c in card.calls_of('gate', self.state(), [1, 2]) if c.payload and 'gate_id' in c.payload]  # noqa: E731
-            self.assertEqual([p.get('failed') is not None for p in shown()], [True])
-            self.call('begin-round', {'gate_id': 'stage-1', 'failed': ['x']})
-            record = next(c for c in card.calls_of('gate', self.state(), [1, 2]) if c.payload and 'checks' in c.payload)
-            self.assertIn('one failed: add "failed"', record.label)
-            printed = self.ps.next_step(self.state()['owner'], self.state())
-            self.assertIn('If one failed, add `failed`', printed)
-
-        def test_a_round_says_what_it_is_to_fix(self):
-            """Unnamed, a failure that outlives its round would look new. Refused at any round, nothing
-            changed, with what to add; a name for something else does not hide what the last round left."""
-            self.init(); self.gate()
-            for n in (0, 1):
-                before = self.state()
-                for bad in ({}, {'failed': []}, {'failed': ['<what this round is to fix>']}, {'failed': 'x'}):
-                    got = self.call('begin-round', {'gate_id': 'stage-1', **bad}, status='state_error')
-                    self.assertIn('`failed`', got['message'])
-                    self.assertIn('you would use again', got['message'])
-                self.assertEqual(self.state(), before)
-                if n:
-                    break
-                self.call('begin-round', {'gate_id': 'stage-1', 'failed': ['x']})
-                self.call('record-verification', {'gate_id': 'stage-1', 'repair_revision': 'sha-1', 'evidence': 'ran',
-                          'checks': {'task-test': 'failed', 'review': 'passed'}, 'failed': ['x']})
-                self.call('complete-round', {'gate_id': 'stage-1'})
-            self.call('begin-round', {'gate_id': 'stage-1', 'failed': ['something else']}, status='strategy_review_due')
-            self.assertIn('failed', self.ps.PAYLOAD_FIELDS['begin-round'][0], 'the help lists it as required')
-
-        def test_the_owners_limit_is_unchanged(self):
-            run = Run(self.ps, budget=2)
-            run.round(['x'])
-            run.round(['y'])
-            for thinking in (False, True):
-                if thinking:
-                    run.call('strategy-review', review(after=2, **thought(1)))
-                with self.assertRaises(self.ps.StateError) as e:
-                    run.call('begin-round', {'gate_id': 'stage-1'})
-                self.assertEqual(e.exception.status, 'budget_exhausted')
-    return Rethink
 
 
 def suite(group):
@@ -1383,14 +695,13 @@ def suite(group):
     if group == 'storage':
         return unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(c)
                                   for c in (Storage, ProjectionReaders, stdin_cases(Case),
-                                            stage_open_cases(Case), sheet_cases(Case), finished_run_cases(Case),
+                                            stage_open_cases(Case), finished_run_cases(Case),
                                             help_cases(Case)))
+    if group == 'finish':
+        return unittest.defaultTestLoader.loadTestsFromTestCase(closing_line_cases(Case))
     if group == 'dispositions':
         return unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(c)
                                   for c in (Dispositions, handoff_id_cases(Case)))
-    if group == 'strategy':
-        return unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(c)
-                                  for c in (Strategy, rethink_cases(Case)))
     return unittest.defaultTestLoader.loadTestsFromTestCase(
         {'storage': Storage, 'rounds': Rounds, 'strategy': Strategy}[group])
 

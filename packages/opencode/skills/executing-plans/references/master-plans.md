@@ -32,10 +32,10 @@ gate and surfaces only at the master close-out — the most expensive place to f
    gate evaluator is also briefed with its master register Goal, beside the sub-plan's own
    goal (`stage-gate.md` § Independent evaluator for non-command checks): the register Goal
    is what the next sub-plan reads the output against.
-2. **A sub-plan boundary hands off unless context is under 25%.** Each sub-plan is a
+2. **A sub-plan boundary hands off unless context is under 25% or no sub-plan is left.** Each sub-plan is a
    natural context-reset boundary (the trunk's Context resets at stage boundaries, scaled
    up): after the `"Sub-plan N green"` commit (item 3), run
-   `python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py --sub-plan-boundary`
+   `python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py --sub-plan-boundary --plan <the sub-plan that closed>`
    from the repo root in the next `shell` tool call. `handoff` → run session-handoff.md § On
    `handoff` (its id, `RESUME HERE` block and envelope) and stop, naming the plan the
    block is in for the fresh session. At a sub-plan boundary in this same root, the block goes
@@ -43,7 +43,8 @@ gate and surfaces only at the master close-out — the most expensive place to f
    closing sub-plan, with the boundary flags. `checkpoint` writes it and refuses the closing
    sub-plan or the master in this root (`session-handoff.md` § On `handoff`, step 1);
    `continue` →
-   open the next sub-plan now (`session-handoff.md`). The master
+   open the next sub-plan now (`session-handoff.md`), or, when its reason says `master
+   close-out owed`, go on to step 5 now: no sub-plan is left. The master
    file — register `Status` flips plus its handoff notes — is the cross-session handoff
    artifact; a fresh session needs the master, the next sub-plan, and nothing else.
    The closing sub-plan's close-out has already run `plan-state.py finish`, and a finished

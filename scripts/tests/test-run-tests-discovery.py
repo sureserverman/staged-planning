@@ -17,7 +17,8 @@ So these pin discovery itself, not a suite count:
   * the comparison has teeth: a listing with one path withheld is reported as a
     discrepancy, so a passing run means agreement and not a vacuous match;
   * --list is side-effect free (it must not execute the suites it names);
-  * an unknown argument is rejected rather than silently treated as a full run.
+  * an unknown argument is rejected rather than silently treated as a full run;
+  * a run leaves nothing in the temporary folder, and a check that would is named.
 
 Every group that plants a file does so in a throwaway tree, never in the repo under
 test — see throwaway_repo() for why cleanup blocks are not sufficient. Group 1 is the
@@ -30,9 +31,11 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -349,6 +352,50 @@ with tempfile.TemporaryDirectory() as td:
     got = listing(tmp_runner, tmp)
     chk(".claude/tests/test-local-failing.py" in got,
         "outside a git work tree nothing is dropped: the .claude/ suite is listed")
+
+print("group 11 — a run leaves nothing in the temporary folder, and a check that would is named")
+LEAVE = "import os, tempfile\nd = tempfile.mkdtemp()\nopen(os.path.join(d, 'f'), 'w').close()\n"
+LOCKED = LEAVE + "os.chmod(d, 0)\n"
+CLEAN = "import tempfile\nwith tempfile.TemporaryDirectory():\n    pass\n"
+NODE_LEAVE = "require('fs').mkdtempSync(require('os').tmpdir() + '/n-');\nrequire('node:test')('ok', () => {});\n"
+# One row per kind of check the runner starts, and per way a check can end.
+for label, rel, text, named, word in (
+        ("a clean suite", "core/tests/test-a.py", CLEAN, False, ""),
+        ("a python suite", "core/tests/test-a.py", LEAVE, True, "left files behind"),
+        ("a suite whose folder cannot be read", "core/tests/test-a.py", LOCKED, True, "left files behind"),
+        ("a bash suite", "core/tests/test-a.sh", 'mktemp -d >/dev/null\n', True, "left files behind"),
+        ("a suite that fails too", "core/tests/test-a.py", LEAVE + "raise SystemExit(1)\n", True, ""),
+        ("a validator", "scripts/check-a.py", LEAVE, True, "left files behind"),
+        ("the node tests", "hosts/opencode/add/test/index.js", NODE_LEAVE, True, "left files behind")):
+    with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as outer:
+        tmp, tmp_runner = ignored_world(td)
+        (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp / rel).write_text(text)
+        # Runs after it, and passes only in an empty TMPDIR: nothing is handed on.
+        (tmp / "scripts" / "check-z-empty.py").write_text(
+            "import os, sys\nsys.exit(bool(os.listdir(os.environ['TMPDIR'])))\n")
+        res = subprocess.run(["bash", str(tmp_runner)], capture_output=True, text=True, cwd=tmp,
+                             env=dict(os.environ, TMPDIR=outer))
+        subject = "node --test" if rel.endswith(".js") else rel
+        told = [l for l in res.stderr.splitlines() if l.startswith("  ")]
+        want = [l for l in told if subject in l and word in l]
+        chk(len(told) == len(want) == int(named) and res.returncode == int(named),
+            f"{label}: {'is the one check named' if named else 'passes'} (exit {res.returncode}, named {told})")
+        chk(not os.listdir(outer), f"{label}: the run leaves nothing behind ({os.listdir(outer)})")
+
+with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as outer:
+    tmp, tmp_runner = ignored_world(td)
+    (tmp / "core" / "tests" / "test-a.py").write_text(LEAVE + "import time\nopen('started', 'w').close()\ntime.sleep(60)\n")
+    run = subprocess.Popen(["bash", str(tmp_runner)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           cwd=tmp, env=dict(os.environ, TMPDIR=outer), start_new_session=True)
+    for _ in range(300):
+        if (tmp / "started").exists():
+            break
+        time.sleep(0.1)
+    os.killpg(run.pid, signal.SIGTERM)
+    run.wait(timeout=30)
+    chk((tmp / "started").exists() and not os.listdir(outer),
+        f"a run stopped halfway leaves nothing behind either ({os.listdir(outer)})")
 
 if fails:
     print(f"FAILED — {len(fails)} check(s):")

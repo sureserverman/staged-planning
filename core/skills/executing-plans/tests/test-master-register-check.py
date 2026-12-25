@@ -200,6 +200,16 @@ def main():
          silent={"state": "[x]", "sub_closeout": "\n**Completed:** 2026-01-02 — done\n"})
 
     # The mirror. A closed sub-plan whose entry never got flipped.
+    # closeout_state.py's rule, not the parser's looser pattern: a line the page does not show as
+    # the plan's own closes nothing.
+    done = "**Completed:** 2026-12-01 — commits: abc1234\n"
+    for shape, text in (("in a code block", f"```\n{done}```\n"), ("with nothing after its colon", "**Completed:**\n\nThe next paragraph.\n"),
+                        ("as a progress note", "Completed: tasks 1.1 and 1.2\n")):
+        case(f"REGISTER-AHEAD, a closing line {shape}", "REGISTER-AHEAD",
+             dict(state="[x]", sub_closeout=text), dict(state="[x]", sub_closeout=done))
+    case("MASTER-OVER-BLOCKED, accepted only in a code block", "MASTER-OVER-BLOCKED",
+         dict(state="[x]", sub_closeout=done + "```\n**Blocked-accepted:** 2026-12-01 — an example\n```\n", master_closeout=done, gate="~"),
+         dict(state="[x]", sub_closeout=done + "**Blocked-accepted:** 2026-12-01 — no board\n", master_closeout=done, gate="~"))
     case("REGISTER-BEHIND", "REGISTER-BEHIND",
          fires={"state": "[ ]", "sub_closeout": "\n**Completed:** 2026-01-02 — done\n"},
          silent={"state": "[x]", "sub_closeout": "\n**Completed:** 2026-01-02 — done\n"})
@@ -343,6 +353,48 @@ def main():
             check(f"a Completed line naming another sub-plan still fires ({said!r})",
                   "MASTER-CLOSED-OVER-ABANDONED" in got, f"got {got}")
 
+    # An entry with a Status and no Plan line judges a sub-plan nobody can find.
+    for drop, fires in ((False, False), (True, True)):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = build(tmp, state="[x]", sub_closeout="\n**Completed:** 2026-01-02 — done\n")
+            text = (d / "master-plan.md").read_text(encoding="utf-8")
+            kept = "\n".join(line for line in text.splitlines() if not (drop and "**Plan:**" in line)) + "\n"
+            assert (kept.count("\n") < text.count("\n")) == drop
+            (d / "master-plan.md").write_text(kept, encoding="utf-8")
+            got, _ = kinds(tmp)
+            check(f"an entry with no Plan line is reported: {fires}", ("ENTRY-UNPARSED" in got) == fires, f"got {got}")
+
+    # A sub-plan under a heading no reader of the register places is said, never skipped.
+    for heading, fires in (("### Sub-plan 2b: B", True), ("### Sub-Plan 2: B", True), ("### Sub-plan 2 (added later): B", True), ("### Sub-plan 1 handoff", False)):
+        with tempfile.TemporaryDirectory() as tmp:
+            build(tmp, state="[x]", sub_closeout="\n**Completed:** 2026-01-02 — done\n",
+                  master_closeout=f"\n{heading}\n\ntext\n")
+            got, _ = kinds(tmp)
+            check(f"{heading!r} is reported: {fires}", ("ENTRY-UNPARSED" in got) == fires, f"got {got}")
+
+    # A `#` line inside a code block ends no entry.
+    with tempfile.TemporaryDirectory() as tmp:
+        d = build(tmp, state="[x]", sub_closeout="\n**Completed:** 2026-01-02 — done\n")
+        text = (d / "master-plan.md").read_text(encoding="utf-8")
+        assert text.count("- **Plan:**") == 1
+        (d / "master-plan.md").write_text(text.replace("- **Plan:**", "```\n# a comment\n```\n- **Plan:**"), encoding="utf-8")
+        got, _ = kinds(tmp)
+        check("a comment in a code block between an entry's lines ends no entry", "ENTRY-UNPARSED" not in got, f"got {got}")
+
+    # A register gate box is read by closeout_state's rule, as a stage gate's is.
+    for box, blocked in (("- [~]", True), ("- [~ N/A]", True), ("- [~blocked]", True), ("* [~]", True), ("1. [~]", True),
+                         ("- [ ] runs on\ninto the next line\n- [~]", True), ("- [ ]", False), ("* [ ]", False), ("- [x]", False)):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = build(tmp, state="[x]", mgate="@", sub_closeout="\n**Completed:** 2026-01-02 — done\n",
+                      master_closeout="\n**Completed:** 2026-01-03 — sub-plans: 1\n")
+            master = d / "master-plan.md"
+            text = master.read_text(encoding="utf-8")
+            assert text.count("- [@]") == 1
+            master.write_text(text.replace("- [@]", box), encoding="utf-8")
+            got, _ = kinds(tmp)
+            check(f"a register gate box written {box.splitlines()[-1]!r} is read: blocked={blocked}",
+                  ("MASTER-GATE-BLOCKED" in got) == blocked, f"got {got}")
+
     # A master's own `[~]` is acceptable on the same terms a sub-plan's is. Without
     # this, the kind is unclearable except by falsifying the `[~]`.
     case("master acceptance clears MASTER-GATE-BLOCKED", "MASTER-GATE-BLOCKED",
@@ -373,6 +425,30 @@ def main():
          fires={"state": "[ ]", "sub_closeout": "\n**Abandoned:** 2026-01-02 — retired\n"},
          silent={"state": "[ ]", "sub_closeout": "\n**Abandoned:** 2026-01-02 — retired\n",
                  "master_closeout": "\n**Abandoned:** 2026-01-03 — superseded\n"})
+
+    # A sub-plan nobody could read proves nothing: named once its entry is `[x]`, not while the
+    # master is being written.
+    for how, state, fires in (("gone", "[x]", True), ("too long", "[x]", True), ("gone", "[ ]", False)):
+        with tempfile.TemporaryDirectory() as tmp:
+            build(tmp, state=state, sub_closeout="\n**Completed:** 2026-01-02 — done\n")
+            sub = next(Path(tmp).rglob("sub-01-thing-plan.md"))
+            sub.unlink() if how == "gone" else sub.write_text(sub.read_text() + "a line of text\n" * 80000)
+            got, _ = kinds(tmp)
+            check(f"SUB-PLAN-UNREAD, a sub-plan that is {how} under {state}", ("SUB-PLAN-UNREAD" in got) is fires, f"got {got}")
+
+    for field in ("* **Plan:**", "- **Plan**:"):
+        with tempfile.TemporaryDirectory() as tmp:
+            build(tmp, state="[x]", gate="~", sub_closeout="\n**Completed:** 2026-01-02 — done\n")
+            master = next(p for p in Path(tmp).rglob("*.md") if "- **Plan:**" in p.read_text())
+            master.write_text(master.read_text().replace("- **Plan:**", field))
+            got, _ = kinds(tmp)
+            check(f"a sub-plan linked as `{field}` is read", "REGISTER-AHEAD-UNACCEPTED" in got, f"got {got}")
+    for extra in ("### Sub-plan dependencies\n\nB waits for A.\n", "## Rollback\n\n- **Plan:** revert the merge\n", "### Sub-plan 1 handoff\n\nAll fine.\n"):
+        with tempfile.TemporaryDirectory() as tmp:
+            build(tmp, state="[x]", sub_closeout="\n**Completed:** 2026-01-02 — done\n",
+                  master_closeout="\n" + extra + "\n**Completed:** 2026-01-03 — sub-plans: 1\n")
+            got, _ = kinds(tmp)
+            check(f"what is no sub-plan is not read as one: {extra.splitlines()[0]}", not {"SUB-PLAN-UNREAD", "ENTRY-UNPARSED"} & set(got), f"got {got}")
 
     case_acceptance_allowlist()
     print(f"assertions run ({len(RAN)})")

@@ -28,7 +28,7 @@ python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py \
 
 **No status row, no reading.** A session without the row, and every headless session
 (`grok -p`, which has no status row), has no reading: the verdict is `unknown`, and only the
-dated wait (rule 5) hands off. A reading over 2 minutes old counts as none. The script
+dated wait (rule 5) stops the run. A reading over 2 minutes old counts as none. The script
 also compares the HEAD the reading saw with HEAD now. On Grok's shell route the row redraws
 on a HEAD move and while a turn runs, so the reading is recent; a gate commit it has not yet
 seen is counted from it. On the daemon route (the row's input carries no `transcript_path`)
@@ -82,6 +82,9 @@ Evaluated in this order; the script names the rule that fired and its numbers in
    listed under the project it belongs to and meets that folder's own trust. With no such reader
    the floor rules as before. Without `--plan`, or with one that cannot be resolved, the floor
    also rules and the `reason:` says the repository was not checked: read it before continuing.
+   **With no sub-plan left and no closing line in the master, the verdict is `continue` at any
+   percentage**, over an owner's request too: `no sub-plan left; master close-out owed`. No task is
+   left to hand off, so go on to the master's own close-out (`master-plans.md` step 5).
 3. **Context**: handoff when `now > 50` percent of the limit, or when now plus
    `last_stage_cost` would pass 50%. Exactly 50% continues. **The first stage of a session
    runs up to 80%** — with no `Stage N green` commit in this session there is no cost history,
@@ -94,7 +97,9 @@ Evaluated in this order; the script names the rule that fired and its numbers in
    `--plan`, else the one the run state names, so the bare call after a gate commit checks it.
 5. **Dated external wait**: a gate check that cannot run before a named future date (a
    release, a store review, a device delivery) is written `- [~]` with the date, and the run
-   hands off naming it. This rule's `reason:` is the dated check, quoted; paste the
+   stops naming it: `set-blocker` with `waiting_external`, and no envelope, since `checkpoint`
+   refuses a plan over such a box and a successor could do no more before that date. This
+   rule's `reason:` is the dated check, quoted; paste the
    `context-usage.py` line beside it.
 
 **Post-compaction re-grounding — not a stop.** When the session has compacted (the script's
@@ -127,7 +132,7 @@ build registers the hook the card arrives by itself; on any host this prints it:
 python3 <planning-plugin>/skills/executing-plans/scripts/run-card.py
 ```
 
-It prints nothing when no run is in flight, when the run's state has not moved for 12 hours,
+After a sub-plan's `finish` it says what its master is still owed. It prints nothing when no run is in flight and none is owed that, when the run's state has not moved for 12 hours,
 which reads as abandoned, or when the state file predates run ownership.
 
 ## On `continue`

@@ -59,7 +59,7 @@ in `/hooks` to turn them on, and again after an update that changes them.
 - **plan-continue** (Stop). On Codex a final message ends the turn and nothing resumes it,
   so while a plan is in flight this hook continues every stop except a recorded one: a
   blocker recorded with `plan-state.py set-blocker` (an `ACTION NEEDED:` block comes after
-  it), a finished run, a measured handoff, or stale state. A loop guard ends it after 25
+  it), a finished run (unless only its master plan's close-out is left), a measured handoff, or stale state. A loop guard ends it after 25
   continuations with no movement (`CODEX_PLAN_CONTINUE_MAX`). It is opt-in per session:
   start the Codex session that executes a plan with `CODEX_PLAN_CONTINUE=1`.
 - **proof-guard** (PreToolUse, shell commands). It denies a commit while a
@@ -69,7 +69,8 @@ in `/hooks` to turn them on, and again after an update that changes them.
   valid proof, or a stage closed without its reports, is named to the agent, which fixes it
   with a follow-up commit. Nothing is installed in your project.
 - **run-card** (SessionStart, after a compaction). It gives the session driving a plan its
-  place back: the stage and task, and the calls it needs next.
+  place back: the stage and task, and the calls it needs next; after a sub-plan's `finish`, what
+  its master is still owed.
 - **dispatch-log** (SubagentStart, SubagentStop). Logs each spawned agent's role and id,
   so `review-ledger-check.py` can check a gate's claimed reviews against the agents that
   actually started.

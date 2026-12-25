@@ -31,6 +31,11 @@ if ! command -v claude >/dev/null 2>&1; then
   exit 1
 fi
 
+# The CLI makes its own folder in the temporary folder: it goes at exit.
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+export TMPDIR="$T"
+
 rc=0
 
 echo "== claude plugin validate $PLUGIN"

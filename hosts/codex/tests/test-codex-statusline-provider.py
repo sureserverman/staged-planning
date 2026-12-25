@@ -7,15 +7,22 @@ thread.workspace.cwd and the client in app.cli_version, as codex-cli sends them.
 SNAPSHOT is the rest of one codex-cli 0.177.3 sent, and the item line it expects is what
 that Codex drew itself for the same state (the account's ids and times left out).
 """
+import atexit
 import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 HERE = Path(__file__).resolve()
 REPO = next(d for d in HERE.parents if (d / "core").is_dir() and (d / "hosts").is_dir())
@@ -33,8 +40,6 @@ PLAN = """# Project Plan: Provider
 
 ### Task 1.1: First
 - **Status:** [x]
-- **Decides:** nothing — a page
-- **Cases:** one — a page
 - **Depends on:** none
 - **Blocks:** Task 1.2
 - **Dispatch:** NO
@@ -42,8 +47,6 @@ PLAN = """# Project Plan: Provider
 
 ### Task 1.2: Second
 - **Status:** [ ]
-- **Decides:** nothing — a page
-- **Cases:** one — a page
 - **Depends on:** Task 1.1
 - **Blocks:** none
 - **Dispatch:** NO

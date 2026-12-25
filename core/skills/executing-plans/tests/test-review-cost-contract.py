@@ -38,12 +38,6 @@ author or executor reads, using the shared negation screening
      plan's demo"). Every trunk's evaluator paragraph (or its host's moved
      section) says the same, and an Outcome the
      session cannot show is "not shown here", a residual and a close-out `ACTION NEEDED:`.
-  6. The attack on a check (5.5.0): once per stage that builds a check, at every tier. Every
-     review-scope.md copy says so and names it as the exception to "a dispatch is tiered";
-     every stage-gate.md copy holds § The attack on the stage's checks with the command, the
-     dispatch's description, the same agent for the retry, the owner's decision when it cannot
-     be reached, and this host's own way to continue an agent; every trunk's gate step,
-     authorization section and Stop conditions name it, and light-plans.md, core/README.md and README.md do.
 
 The failure it guards against: an author who reads "touches something risky" as "mentions
 something risky" marks 8 of 17 tasks `Review: required` in one master, and each buys a
@@ -311,38 +305,6 @@ def main():
               "**An Outcome cannot be met as written**" in stops
               and "met or shown as written" not in stops,
               "the Stop bullet still stops on an Outcome that cannot be shown")
-
-    # --- 6. the attack on a check, at every tier ---------------------------------------
-    ONCE = ws(r"once per stage that builds a check, at every tier")
-    HEAD = "The attack on the stage's checks"
-    CONTINUE = {"core": ("SendMessage", "resume_from"), "hosts/codex": ("followup_task",), "hosts/opencode": ("sessionID",)}
-    for label, path in copies(REVIEWSCOPE):
-        text = read(path)
-        check(f"{label}: the attack runs once per stage that builds a check, at every tier",
-              affirms_claim(text, ONCE), "no non-negated 'once per stage that builds a check, at every tier'")
-        check(f"{label}: the attack is the named exception to a tiered dispatch",
-              re.search(ws(r"one that costs a line of text is not\.\*\* The attack is the one exception"), text) is not None,
-              "the sentence that tiers every dispatch names no exception")
-    for label, path in copies(STAGEGATE):
-        sub = " ".join(section(read(path), rf"^## {HEAD}$", r"^## ").split())
-        check(f"{label}: holds § {HEAD}", bool(sub), "no such section")
-        for token in ("stage-brief.py attack --plan", "`Stage <N> attack`", "the same agent", "ACTION NEEDED", "NOT CHECKED",
-                      'owner, <date>: "<their words>"') + CONTINUE[label.split("/overrides")[0].split("/skills")[0]]:
-            check(f"{label}: the attack section says `{token}`", token in sub, "missing from the section")
-    for label, path in copies(TRUNK):
-        text = read(path)
-        for name, start, end in (("the gate step", r"^### Step 3\.5", r"^## (?!Step)"),
-                                 ("the authorization section", r"^## The plan is the authorization", r"^## "),
-                                 ("the Stop conditions", r"^## Stop conditions", r"^## ")):
-            check(f"{label}: {name} names the attack", re.search(r"\battack\b", section(text, start, end)) is not None,
-                  "no mention of the attack")
-        check(f"{label}: the gate step names the command", "stage-brief.py attack" in section(text, r"^### Step 3\.5", r"^## (?!Step)"),
-              "no `stage-brief.py attack`")
-    for label, path in copies(LIGHTPLANS) + [("core/README.md", os.path.join(REPO, "core", "README.md")),
-                                                ("README.md", os.path.join(REPO, "README.md"))]:
-        check(f"{label}: names the attack, at every tier",
-              re.search(ws(r"attack[^.]*at every tier|at every tier[^.]*attack"), read(path)) is not None,
-              "no sentence with the attack and 'at every tier'")
 
     print()
     if FAILED:

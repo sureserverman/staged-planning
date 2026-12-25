@@ -18,8 +18,7 @@ TT="$(mktemp -d)"
 trap 'chmod -R u+w "$TT" 2>/dev/null; rm -rf "$TT"' EXIT
 pass=0; fail=0
 ok()  { pass=$((pass+1)); echo "  ok    $1"; }
-bad() { fail=$((fail+1)); echo "  FAIL  $1"; [ -n "${2:-}" ] && printf '        | %s\n' "${2:0:700}"
-        [ "${SUITE_FAIL_FAST:-}" = 1 ] && exit 1; }
+bad() { fail=$((fail+1)); echo "  FAIL  $1"; [ -n "${2:-}" ] && printf '        | %s\n' "${2:0:700}"; }
 
 [ -f "$H" ] || { echo "FAIL: $H does not exist"; exit 1; }
 

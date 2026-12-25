@@ -110,6 +110,8 @@ def run_state_calls(build, seen):
             if r.returncode != 0 or receipt.get("status") != "ok":
                 return False, f"`{op}` as the trunk shows it fails when run: {r.stdout}{r.stderr}"
             revision = receipt["revision"]
+            if op == "transition":      # close-out writes the closing line before its last call
+                plan.write_text(plan.read_text() + "\n**Completed:** 2026-12-01 \u2014 commits: abc1234\n")
     return True, "init, the task transition and finish, as shown, run in order"
 
 
@@ -183,7 +185,7 @@ def main():
         kinds = re.findall(r'"([^"]+)"', km.group(1)) if km else []
         if not rule:
             bad(f"{label}: § Stop conditions shows no `owner-decision.py match --plan <plan> --rule <kind>` call")
-        elif len(kinds) != 4:
+        elif len(kinds) != 5:
             bad(f"{label}: the owner-decision.py beside it declares {len(kinds)} kinds", kinds)
         else:
             refused = []
@@ -195,7 +197,7 @@ def main():
             if refused:
                 bad(f"{label}: owner-decision.py refuses the trunk's --rule call", "\n".join(refused))
             else:
-                ok(f"{label}: § Stop conditions shows the --rule call, accepted for each of the four kinds")
+                ok(f"{label}: § Stop conditions shows the --rule call, accepted for each of the five kinds")
         host_check = build / "scripts/host-check.py"
         preflight = text.split("## Phase 2 — Preflight", 1)[-1].split("\n### ", 1)[0]
         if "host-check.py" in preflight and not host_check.is_file():

@@ -51,8 +51,8 @@ model, so each runs on the model of the session that spawns it.
 ## Hooks
 
 - **plan-continue** (Stop). While a plan is in flight it continues a stop the run did not
-  record: a blocker recorded with `plan-state.py set-blocker`, a finished run, a measured
-  handoff and stale state end the turn. It is opt-in per session: start Grok with
+  record: a blocker recorded with `plan-state.py set-blocker`, a finished run (unless
+  only its master plan's close-out is left), a measured handoff and stale state end the turn. It is opt-in per session: start Grok with
   `GROK_PLAN_CONTINUE=1`. `GROK_PLAN_CONTINUE_MAX` caps continuations with no movement.
 - **proof-guard** (PreToolUse, `run_terminal_command`). It denies a commit while a
   `prove-claim.py` run has, or may have left, the code broken.

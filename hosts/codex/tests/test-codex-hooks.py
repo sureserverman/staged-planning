@@ -12,6 +12,8 @@ makes a throwaway repo with a legacy plan state file, and reads what the hook pr
     stops       a recorded stop: phase blocked, closeout or handoff on a legacy file, a
                 set-blocker on an owned run; a RESUME HERE block with its `reason:`
                 line; stale state; no state file
+    master      a finished run whose master has no sub-plan left and no closing line is
+                sent on, unless the message asks the owner
     sends back  a RESUME HERE block with no `reason:` line, to run context-usage.py
     loop guard  after CODEX_PLAN_CONTINUE_MAX continuations at one key it lets the turn
                 end, naming the Codex switches
@@ -26,6 +28,7 @@ makes a throwaway repo with a legacy plan state file, and reads what the hook pr
     inert       nothing written with no plan in flight, or through a symlinked .claude;
                 a non-string agent id is not logged
 """
+import atexit
 import datetime
 import json
 import os
@@ -33,6 +36,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 FAILS = []
@@ -134,8 +142,8 @@ try:
                     "commit", "--allow-empty", "-qm", "base"], check=True)
     ps = os.path.join(out, "skills", "executing-plans", "scripts", "plan-state.py")
 
-    def owned(op, payload, rev, opid):
-        r = subprocess.run([sys.executable, ps, op, "--repo", v2, "--expected-revision",
+    def owned(op, payload, rev, opid, where=None):
+        r = subprocess.run([sys.executable, ps, op, "--repo", where or v2, "--expected-revision",
                             str(rev), "--operation-id", opid], input=json.dumps(payload),
                            capture_output=True, text=True)
         doc = json.loads(r.stdout)
@@ -192,6 +200,30 @@ try:
                           "dependency": "owner instruction", "remaining_work": []}, rev, "op-2")
     rc, d = stop("Report.\n\nACTION NEEDED: pick option 1 or 2.", session="v2b")
     check(d.get("decision") != "block", "owned run: a recorded blocker lets the turn end")
+
+    # A finished run whose master has no sub-plan left.
+    done = os.path.join(tmp, "done")
+    subprocess.run(["git", "init", "-q", "--template=", done], check=True)
+    with open(os.path.join(done, "one-plan.md"), "w") as fh:
+        fh.write("# Project Plan: one\nMaster: ./m-master-plan.md\n## Stage 1: W\n### Task 1.1: W\n- **Status:** [x]\n"
+                 "**Completed:** 2026-10-31 — done\n")
+    def master(line):
+        with open(os.path.join(done, "m-master-plan.md"), "w") as fh:
+            fh.write("# Master Plan: m\n## Sub-plans\n### Sub-plan 1: A\n- **Status:** [x]\n- **Plan:** ./one-plan.md\n"
+                     "- **Depends on:** none\n**Gate:**\n- [x] done\n\n" + line)
+    master("")
+    os.makedirs(os.path.join(done, "sub"))
+    rev = owned("init", {"plan": "one-plan.md", "scope": "fixture", "source": "owner: run it"}, 0, "op-d1", done)
+    owned("finish", {"evidence": "closed out"}, rev, "op-d2", done)
+    repo = done
+    rc, d = stop("All done.", session="v2c")
+    check(d.get("decision") == "block" and d["reason"].startswith("master close-out owed: master-plans.md step 5"),
+          f"finished run: the master's close-out is owed ({d})")
+    rc, d = stop("ACTION NEEDED: which tag?", session="v2d")
+    check(d.get("decision") != "block", "finished run: a turn that asks the owner ends")
+    master("**Completed:** 2026-10-31 — sub-plans: 1\n")
+    rc, d = stop("All done.", session="v2e")
+    check(d.get("decision") != "block", "finished run: a closed master lets the turn end")
     repo = repo_saved
 
     log = os.path.join(repo, ".claude", "dispatch-log.jsonl")

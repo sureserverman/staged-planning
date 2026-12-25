@@ -255,6 +255,8 @@ def _(tmp):
     rc, d, _ = inspect(write(tmp, "plans/2026-10-01-done-plan.md", done))
     check(d is not None and (d["state"], d["action"]) == ("completed", "skip"),
           f"completed/skip: {d and (d['state'], d['action'])}")
+    rc, d, _ = inspect(write(tmp, "plans/2026-10-01-shown-plan.md", done.replace("\n**Completed:**", "\n```\n**Completed:**") + "```\n"))
+    check(d is not None and d["state"] != "completed", f"a closing line in a code block closes nothing: {d and d['state']}")
     gone = STATUS_PLAN.replace("Date: 2026-10-01", "Date: 2026-10-01\n**Abandoned:** 2026-10-02 — superseded")
     rc, d, _ = inspect(write(tmp, "plans/2026-10-01-gone-plan.md", gone))
     check(d is not None and (d["state"], d["action"]) == ("abandoned", "skip"),
@@ -312,6 +314,7 @@ Date: 2026-12-01
 - **OD-2** — a gate out of fix rounds stops the run — owner, 2026-12-01: "stop" — applies to: Rule spent-rounds
 - **OD-3** — a check that cannot run as written is amended and the run goes on — owner, 2026-12-01: "amend it" — applies to: Rule wrong-check
 - **OD-4** — an Outcome the session cannot show is listed in the close-out report — owner, 2026-12-01: "list it" — applies to: Rule unshown-outcome
+- **OD-5** — a check only a person can do is listed and the plan closes over it — owner, 2026-12-01: "list it" — applies to: Rule person-check
 
 ## Preflight
 - [ ] Baseline: `make test` passes
@@ -383,6 +386,7 @@ Date: 2026-12-01
 - **OD-2** — a gate out of fix rounds stops the run — owner, 2026-12-01: "stop" — applies to: Rule spent-rounds
 - **OD-3** — a check that cannot run as written is amended and the run goes on — owner, 2026-12-01: "amend it" — applies to: Rule wrong-check
 - **OD-4** — an Outcome the session cannot show is listed in the close-out report — owner, 2026-12-01: "list it" — applies to: Rule unshown-outcome
+- **OD-5** — a check only a person can do is listed and the plan closes over it — owner, 2026-12-01: "list it" — applies to: Rule person-check
 
 ## Sub-plans
 
@@ -898,6 +902,7 @@ OWNER_RULES = """## Owner decisions
 - **OD-2** — a gate out of fix rounds stops the run — owner, 2026-12-20: "stop" — applies to: Rule spent-rounds
 - **OD-3** — a check that cannot run as written is amended and the run goes on — owner, 2026-12-20: "amend it" — applies to: Rule wrong-check
 - **OD-4** — an Outcome the session cannot show is listed in the close-out report — owner, 2026-12-20: "list it" — applies to: Rule unshown-outcome
+- **OD-5** — a check only a person can do is listed and the plan closes over it — owner, 2026-12-20: "list it" — applies to: Rule person-check
 
 """
 

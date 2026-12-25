@@ -135,9 +135,9 @@ OWNER = re.compile(r"\bowner,\s*\d{4}-\d{2}-\d{2}:\s*\"[^\"]+\"")
 DECLINED = re.compile(r"\bask\s+at\s+execution\b", re.I)
 MARKER = re.compile(r"\bapplies to:", re.I)
 SPAN = re.compile(r"`([^`]*)`")
-# The four kinds of event a standing rule answers (`applies to: Rule <kind>`). The catalog
+# The five kinds of event a standing rule answers (`applies to: Rule <kind>`). The catalog
 # asks one standing question per kind; a kind added here is added there too.
-KINDS = ("unshown-outcome", "outside-defect", "spent-rounds", "wrong-check")
+KINDS = ("unshown-outcome", "outside-defect", "spent-rounds", "wrong-check", "person-check")
 PLACE = re.compile(r"\bPreflight\b|\bclose-?out\b|\bStage\s+0*(\d+)\b|\bTask\s+(\d+\.\d+)\b"
                    r"|\bSub-plan\s+0*(\d+)\b|\bRule\s+([A-Za-z][\w-]*)", re.I)
 WORD = re.compile(r"[^\s,;.()\-–—:*]+")

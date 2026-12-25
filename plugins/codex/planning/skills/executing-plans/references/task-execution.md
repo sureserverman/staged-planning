@@ -86,28 +86,6 @@ out to collect only half of them, though the constraint was in the task the whol
 This is the same defect class the Preflight gate-selector probe catches one
 phase earlier, and reading the selector before naming the test closes it at zero cost.
 
-## The cases come from the rule
-
-A check made from the one case in front of it holds for that case. The next review then finds
-the neighbour, and the round after finds the neighbour's neighbour. So the cases are listed
-from the rule before the code exists: `Cases:` in the plan names what may vary, and the sheet
-(`stage-brief.py checks`, `../SKILL.md` Step 3.0) has a line for every combination.
-
-- **`expected:` comes first and from the rule.** Copied from what the code returned, it says
-  that the code does what it does.
-- **Above 48 combinations, group.** Values that get one answer share a group, in the sheet's
-  own `Cases:` line. Every value the plan names stands in a group. A group is a claim that its
-  values get one answer: the test runs each value, not one for the group.
-- **A case that cannot occur** is `impossible — <why>`. "Not handled" is an answer the rule has
-  to give, never an impossible case.
-- **A rule that changes** in the plan changes the sheet: copy the new `Decides:` line and set each
-  result again. The readers refuse a sheet whose `Decides:` line is not the plan's.
-- **One line for a case, indented where it wraps.** A note at the margin under it is not read.
-- **What the check cannot tell** has its own answer in the plan's `Decides:` line. It is tested
-  like any other case.
-- **What no reader of the sheet can see:** that a result is right, that a test covers its case,
-  or that the sheet came before the code. The gate's reviewers are asked those.
-
 ## Why the task's own `Test:` is the whole of its testing
 
 Between the loop starting and the task's commit, the only other tests that may run are a

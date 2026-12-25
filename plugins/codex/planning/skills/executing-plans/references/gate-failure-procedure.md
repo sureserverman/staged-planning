@@ -8,19 +8,18 @@ on the loop.
 
 For v2 runs the [execution-state contract](execution-state-contract.md) governs
 accounting. Use begin-round to reserve a new attempt, record-verification for actual
-declared checks, and complete-round to finish the reserved assessment. A failure that comes
-back needs a rethink first (§ The same failure forces a rethink). At the authored
+declared checks, and complete-round to finish the reserved assessment. At the authored
 checkpoint (default two completed rounds), record strategy-review with defect-family
-IDs, measured gain/false-rejection/cost or null and repair/redesign alternatives, and with
-`shared_assumption` and `new_method` when another round is to open.
+IDs, measured gain/false-rejection/cost or null and repair/redesign alternatives.
 This assessment neither resets spent work nor grants a round. An evidenced owner
 extension remains effective across restart. Continue already-authorized diagnosis;
 surface any proposed new architecture or scope through an owner decision. A gate out of
 fix rounds first runs `python3 <planning-plugin>/skills/executing-plans/scripts/owner-decision.py match --plan <plan> --rule spent-rounds`: an entry it lists is the owner's source
 for one `plan-state.py authorize` per gate, quoting the entry (`OD-N, owner: "<their
-words>"`) and holding to its terms (one more round when the cause of what remains is known,
-or stop), with the ceiling set to the rounds spent plus one; the round is cited by its `OD-N`. With none listed, the budget is spent and the
-run stops. A no-go
+words>"`) and holding to its terms, with the ceiling set to the rounds spent plus one; the round is cited by its `OD-N`. An
+answer to cut back gives a round that only takes away, verified and
+recorded like any other. An answer to stop gives none. With none listed, the budget is spent
+and the run stops. A no-go
 qualification is separate from that disposition. Do not infer either from prose.
 The legacy counter procedure describes unowned legacy state only; never apply
 its manual writes to an owned v2 run.
@@ -78,7 +77,7 @@ news. Triage before repairing, and bound the loop.
    fix-scope after round 2" is short and true, and it is what makes the recorded pass
    auditable rather than merely asserted.
 
-**Remediation budget — default 2 rounds per gate.** One round is classify →
+**Remediation budget — default 1 round per gate.** One round is classify →
 repair → re-verify. Required review/evaluator verification of an active repair
 belongs to that reserved round, including at its ceiling; complete it only after
 all declared verification returns. A separately initiated critique reserves new
@@ -88,23 +87,14 @@ review; Important / Material fixes close on fix-scope evidence. Neither review
 wording nor a strategy assessment extends the budget. The owned state contract
 is authoritative; historical integer accounting is not a v2 mutation instruction.
 
-**What a round costs, and why the default is 2.**
-Step 2 above carries evidence-first root-cause diagnosis, three-way set derivation
-with the enumerating command written down, and reconciliation — the bulk of a round's
-work. The default is 2 deliberately: a budget raised on speculation is worse than one
-left alone, and a third round buys another *repair* attempt when the thing that actually
-runs long is the *diagnosis* inside round one. A gate that spends the full 2 rounds and
-still closes with an open question is the expected shape, not a budget failure — **exhaustion with a residual list is a legitimate
-outcome, not a defeat**, and escalating it is cheaper than a third round that
-re-diagnoses from the same evidence. Raise the number on a stage only when the *repair*
-was the part that ran out of room, and say so on the stage when you do.
-Without that, a gate has two counters and one limit: repairs bounded at 2, while
-fix → re-review → new findings → fix runs until the reviewer goes quiet, which for a
-fresh judgment agent is not a reachable state. It is a default, and a plan may override it by stating a
-different number of remediation rounds on the stage; **count the rounds and report
-the count** in the gate report ("gate green — remediation round 2 of 2"). An
-uncounted loop is how a gate reaches its fourth round with nobody noticing the
-third.
+**Why the default is 1.** A second round mostly repairs the first one's repair: each fix is
+new code, and new code gives the next reader something to find. **Count the rounds and report
+the count** in the gate report ("gate green — remediation round 1 of 1"). A plan may override the
+number by stating it on the stage. **When the round is spent and a finding remains, the
+owner's `spent-rounds` answer decides.** Where it says to cut back, take the promise back to the
+case that works, take out the code that served the rest, and name in the gate report what is no
+longer covered. An Outcome is never cut without the owner's words, and neither is anything a
+Critical finding touches: escalate those. With no answer, stop and ask, and recommend the cut.
 
 **Stop repairing when the exit criterion is met** — no Critical remaining,
 every Important fixed, and no finding-independent condition outstanding — the `backlog` is not a disposition for a defect (trunk, § Exit
@@ -119,35 +109,13 @@ that remain, their severities, and how the rounds were spent. This is a document
 looping. The user decides between another round, returning to
 `planning-projects`, and shipping with the residual recorded.
 
-## The same failure forces a rethink
-
-Two fixes that miss the same failure rarely differ in skill. They share an assumption, and a
-third fix that keeps it will miss too.
-
-- **Name what failed.** `begin-round` needs `failed`, what this round is to fix, and
-  `record-verification` needs `failed` when a check failed: a list of short names, each in the
-  words you would use again if it came back ("a wrapped line is misread", not "test 3"). Use
-  the same name for the same failure.
-- **`begin-round` is refused** with `strategy_review_due` when a failure comes back
-  that an earlier round named, that the last one was to fix, or that went and returned inside
-  it, or when two rounds are complete at this gate. Nothing changed; the refusal prints the call.
-- **Record the rethink** with that call. `shared_assumption`: what every fix so far took for
-  granted. `new_method`: what you do differently now, not a better version of the last fix. It
-  opens one round; the round after that needs another, and a method tried before is refused.
-- **To find the assumption**, list the fixes and ask what would have to be false for all of them
-  to fail. Usual ones: the set was listed by hand, the example was taken for the rule, the check
-  cannot see the property at all.
-
-A rethink never raises the owner's limit: a spent budget still stops the run. The tool cannot
-tell that two names are one failure, or that a rethink is any good.
-
 ## A redesign the gate closes on
 
 An Important fix closes on its fix-scope re-run, with no re-dispatched review
 (`stage-gate.md` § Independent evaluator for non-command checks). That is right for a fix inside code the
 review already read. It is wrong for code the review never saw: a round that answers a
 finding by replacing a parser ships the replacement unread, because no later review is owed
-— and that holds in round 1 of 2 as much as in the last one.
+— and that holds in round 1 as much as in a later one.
 
 Two terms, decided from the round's diff:
 
@@ -158,12 +126,9 @@ Two terms, decided from the round's diff:
 
 **A redesign no review has read when the gate closes — whether the gate closes green or on an
 exhausted budget — gets one review of the redesign's diff alone, at the tier that funded the
-original review, or a deterministic substitute**: a battery entry that answers the question
-the reviewer would ask of that code (does the replacement still refuse what the original
-refused?). Every unread redesign of the gate goes into that one review. The review line
+original review**. Every unread redesign of the gate goes into that one review. The review line
 records which: `round K: redesign — reviewed by <agent>` (on Codex the role spawned,
-`planning:code-reviewer`) or
-`round K: redesign — battery <name>`. A repair closes on its fix-scope re-run. Below tier `light`, nothing
+`planning:code-reviewer`). A repair closes on its fix-scope re-run. Below tier `light`, nothing
 is added: at `none` no review read the original either.
 
 This review is an exception to two rules. First, it is not a remediation round and does not

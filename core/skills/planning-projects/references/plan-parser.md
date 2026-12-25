@@ -220,6 +220,10 @@ heuristic, no git archaeology. Implemented by `parse_plan_status()` in
   most `PLAN_READ_CAP` (1 MiB) bytes, opened without blocking, so a link to a FIFO
   or a runaway file is not blockage either. The two are the only functions in the
   library that read files.
+- **Whether a run may end is decided by `../../executing-plans/scripts/closeout_state.py`, which
+  reads more than these two functions.** There a box counts under any heading but
+  Preflight, Deferred and a task's, a master's Sub-plan entries included, and a sub-plan
+  that cannot be read blocks its master.
 - **Consumers call `plan_blocked()`, never `plan_has_blocked_gate()` directly.**
   The raw predicate answers "does this file contain a `[~]` box", which is a
   different question — it misses a master and ignores acceptance — and
@@ -288,7 +292,7 @@ of known-bad spellings, so a form nobody predicted is still caught:
   the plan is finished.
 - `REGISTER-DIALECT` — in a master, a bare-ordinal heading (`### 01. Foundation`)
   that `SUBPLAN_RE` does not read, so the master would count 0/0.
-- `MARKER-IN-FENCE` — a marker inside a code fence. No parser is fence-aware, so a
+- `MARKER-IN-FENCE` — a marker inside a ``` fence. No parser is fence-aware, so a
   literal example parses as real; the warning says so instead of teaching every
   regex about fences.
 

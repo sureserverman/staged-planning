@@ -38,10 +38,6 @@ When every task in the stage is green, run the stage gate:
   plus one `--repo` per further repository the stage's tasks commit in — exit 1, a `blocking` finding, fails the gate. Exit 2 is an error to fix first; name each
   `advisory` finding (exit 4) in the report. Report each check it lists NOT RUN (exit 3) as
   unrun.
-  A case of the stage's sheet with no result or no test blocks (finding 17); the report
-  names the sheet (§ The stage's sheet).
-- **A stage that builds a check is attacked before it closes, at every tier**
-  (§ The attack on the stage's checks), and the report names the attack.
 - A scoped gate report states what scope actually ran (honest-gates disclosure) — e.g. "gate green — stage-scope: `:payments` instrumented + full `check`."
 - **The gate report states the stage's dispatched-vs-inline counts** — one `dispatch:` line, read off the executor trailers rather than from memory, and reconciled against the roster Preflight declared. An inlined `Dispatch: YES` task is counted, and owes no reason. A stage that dispatched all it marked still says `dispatch: 4 of 4`; silence is never interpreted. **An empty trailer value is `unknown`, never `inline`.**
 - **The gate report names every review that ran, the agent that ran it, and the diff it saw** — and, for one that did not, which of the **four** reasons applies: the declared tier never mandated it (a *scope* statement, needing no excuse), or, where the tier did mandate it, an evidenced opt-out, a trivial/non-code diff, or — for the gate evaluator below `high` only — a recorded goal command that decides the goal (§ Skipped when a recorded command decides the goal). Never report a tier-scoped absence as an opt-out. Name the agent by a name dispatch can actually take — `goal-evaluator` is a **role**, run on OpenCode's `general` agent, not a registered agent.
@@ -69,25 +65,6 @@ whatever the finding list says.
 recorded, and any finding escalated rather than fixed, so "green" never reads as "nothing was
 found". Mark the stage complete, then § If the gate passes. A failing gate takes
 § If the gate fails.
-
-## The stage's sheet
-
-`proof/<plan>/stage-<N>/checks.md`, written at Step 3.0, closes with the stage. Each case says
-what the rule gives and names the test that runs it. The report has one line for it:
-
-```
-sheet: proof/<plan>/stage-<N>/checks.md — <n> cases, each with its test
-sheet: none owed — every task of the stage says it builds no check
-```
-
-Three readers refuse a stage whose sheet lacks something, by one rule (`check_sheet.py`):
-`plan-state.py`, when the run moves to the next stage or to close-out; the commit check, at the
-`Stage N green` commit; and the record audit (finding 17), which blocks for the stage under test
-and is advisory for an earlier one that is green with no later commit on its tasks. `stage-brief.py checks` prints everything that is missing, for
-starting and for closing. Where `proof/` is kept in git the commit check reads the sheet from the
-commit, so `git add` it. A sheet that is no UTF-8 text, or a symlink, is not read. A stage
-that was already running when the plugin was updated goes on, and owes its sheet here: write it
-late and say so in the report.
 
 ## The gate report's dispatch line
 
@@ -348,7 +325,7 @@ true of several, and it has no way to know that.
 **Describe the dispatch as `Stage N gate evaluator`.** The dispatch log keeps the `subagent` call's
 description (on OpenCode the package's dispatch logger passes the call's `description`
 argument), and `review-ledger-check.py` counts an evaluator claim only against a dispatch
-whose description says it evaluated that stage (§ Checked against the dispatch log).
+whose description names the stage and the evaluator role (§ Checked against the dispatch log).
 
 **Brief it to grade by severity, not just pass/fail** — a bare pass/fail gives the loop
 nothing to terminate on, because a fresh judgment agent reading a real artifact essentially
@@ -429,7 +406,7 @@ Whether it runs, and at what shape, comes from `../references/review-scope.md`. 
 verifies *goals* black-box; this is the complementary *white-box* pass: dispatch
 `code-reviewer` (read-only) over the **full stage diff** plus the stage's collected
 `**Review notes (Task N.M):**` lines. Describe the dispatch as `Stage N Tier-2 review`; the
-ledger check counts it only when its description says it reviewed that stage. Tier-1's Important findings are carried to the gate as advisory, in those
+ledger check counts it only when its description names the stage and the review role. Tier-1's Important findings are carried to the gate as advisory, in those
 notes, and this pass decides each. It is a gate criterion, not advisory — a **Critical** here is a
 **gate failure**. Important findings are **not free either**: each leaves the gate
 **fixed**, per the exit criterion, which governs every gate pass and not only one reached
@@ -629,7 +606,7 @@ like fresh news.
    moves on: a record binds the blobs it proved, and a later edit to one of them is named
    for the reader, never re-proven to pass the gate.
 
-**Remediation budget — default 2 rounds per gate.** A plan may override it, and the gate
+**Remediation budget — default 1 round per gate.** Then the owner's `spent-rounds` answer decides: cut back, or stop and ask. A plan may override it, and the gate
 report states the count.
 **Before dispatching a further round, run `python3 <planning-plugin>/skills/executing-plans/scripts/plan-progress.py --budget-check` from the repo root** —
 untiered, a command not a dispatch, read-only; read it by what it printed
@@ -659,45 +636,6 @@ inferred extension or a manual counter change.
 
 The full procedure — how to derive the set, when the task's `Scope:` field is the authority
 and when it is wrong, and what each severity obliges: `../references/gate-failure-procedure.md`.
-
-## The attack on the stage's checks
-
-A sheet holds the cases its author thought of. So an agent that did not build the check looks for
-the one that is missing: once per stage that builds a check, at every tier (`review-scope.md` says
-why). The run may not leave the stage without its report, nor with a break open. A `Stage N green` committed
-without it is reported by the commit check and not undone: never commit one while the attack is owed.
-
-1. With the stage's tasks committed, run
-   `python3 <planning-plugin>/skills/executing-plans/scripts/stage-brief.py attack --plan <plan> --repo <repo> --stage <N>`.
-   It writes the report's form, `proof/<plan>/stage-<N>/attack.md`, and prints the brief: the
-   rule, its evidence, its blind spot and the cases already tried, never the code or the tests.
-   When it says that no attack is owed, there is nothing to do.
-2. Send that brief as it is to a fresh `general` agent, which has a shell, described as
-   `Stage <N> attack`, in one batch with the gate's reviews. Fill the report's `Agent:` line with
-   its type and id.
-3. A `broken` verdict is a gate finding: fix it with its class, add the case to the sheet with
-   its test, commit. Run the command again. It prints the message for **the same agent**, which tries
-   its own case again on the new commit: the `subagent` tool with that agent's `sessionID`.
-   Only that closes a break, and only on a later commit that changes more than the plan and its
-   records.
-4. An agent that cannot be reached again is the owner's to replace: ask who tries again
-   (`ACTION NEEDED:`), and quote the answer on the retry's `Agent:` line, as
-   `owner, <date>: "<their words>"`.
-
-The gate report has one line for it:
-
-```
-attack: proof/<plan>/stage-<N>/attack.md — <agent>, <n> cases, <k> broke and hold on the retry
-attack: none owed — every task of the stage says it builds no check
-```
-
-Run the command after each answer: it says what is still owed and the one next step, and only adds
-to the report, or renews a form of its own that nobody has written in. Commit the report with the stage where git keeps `proof/`.
-
-The readers of the sheet ask for this report too, by one rule (`run_record.py`), and look for the
-dispatch in the log. Where the log cannot show who ran it, they say NOT CHECKED and why, and the run goes on.
-They say it too of a check whose program changed after the attack. Repeat such a line in the gate
-report. None of them can see whether the attack was a good one.
 
 ## The handoff note's contents
 
@@ -770,6 +708,19 @@ audit does not read it, so it cannot catch a confession moved there: a check tha
 pass is `- [~]` or `- [ ]`, and the gate report names every open finding, whatever line it
 sits on.
 
+**A check that did not run, in whole or in part, is `- [~]`, never `- [x]` with a note.** "ARM
+deferred to Stage 6" or "pending the owner" on a ticked box is a check nobody made. The audit
+names such a tick (`advisory`): split the box, tick the half that ran, and mark the other `[~]`.
+
+**A check only a person can do is `- [~]` too, and the run goes on.** Write who has to do what
+at the end of the box's own line, `*(person-check: <who looks at what>)*`: with that note, and
+only with it, the next stage opens and a handoff goes out over a `[~]`. Never tick it yourself,
+and do not stop for it, whether a `Rule person-check` entry answers it or none does: the gate
+passes over it, so commit `Stage <N> green` and name the check, as not run, in the gate report.
+What becomes of it is close-out's question (`close-out.md` step 5), and the plan cannot be
+closed without an answer. A check you could run on this
+machine with more work is not one of these, and neither is one that ran and failed.
+
 The same holds for what the audit could not read. It lists each check it could not run as
 NOT RUN, on stderr and in `--json`'s `checks_not_run`: an unreadable snapshot, say, leaves
 findings 1, 3, 5 and 11 unrun. The gate report names each one with its reason. A check that
@@ -835,13 +786,10 @@ first ` — `, so write it there. While a plan is in flight, the package's dispa
 stop to `.claude/dispatch-log.jsonl`, each dispatch row naming the agent under `agent_name`
 (the hook gathers; the script decides).
 
-**Write the dispatch's description so it says which stage it reviews or evaluates**: `Stage 2 Tier-2
+**Write the dispatch's description so it names the stage and the role**: `Stage 2 Tier-2
 review`, `Stage 2 second-pass review`, `Stage 2 gate evaluator`. A dispatch counts toward a
-stage's claim only when its description says that stage was reviewed (or evaluated): a range
-or a list counts for each of its stages. It does not when the stage is only mentioned (`… before
-Stage 3 starts`), when the review is of a plan or a premise, when it is a repair (`Stage 2
-review fixes`), or when it names another sub-plan. The stage and the role (review or pass, or
-evaluator) stand in it, and no task. Without that, any task worker of the same type would satisfy
+stage's claim only when its description names that stage and the role (review or pass, or
+evaluator) and names no task. Without it, any task worker of the same type would satisfy
 an evaluator claim, and a per-task Tier-1 review would satisfy the stage's Tier-2 claim.
 A Tier-1 review names its task (`Stage 2 Task 2.3 quick review`) for the same reason, and
 so does its gate-report line (`review: Tier-1 code-reviewer over the Task 2.3
@@ -859,8 +807,8 @@ Each claimed review needs its own matching `dispatch` line, logged since the pre
 `Stage N-1 green` commit (for Stage 1, since the log began). Its exit 1 fails the gate. The
 failure names the claim: run the review it claims, or rewrite the line as the substitution it
 was, with the user's words. The redesign lines `gate-failure-procedure.md` prescribes are
-read as written: `round K: redesign — reviewed by <agent>` is a claim, `— battery
-<name>` and `— unread` need no dispatch; the claim is read in any case, with or without
+read as written: `round K: redesign — reviewed by <agent>` is a claim, `— unread`
+needs no dispatch; the claim is read in any case, with or without
 `round K`. Any other review line that names no agent before its first ` — ` is ADVISORY,
 exit 4, unless it says why no review ran (`not run`, `not dispatched`, `not mandated`, an
 opt-out, a trivial diff — `trivial`, `non-code`, `docs-only`, `config-only`, `comment-only` or
@@ -931,7 +879,7 @@ Three things follow, and the second is the one that generalises:
 
 A gate's Tier-2 pass and `high`'s second independent pass read the **committed diff**, its
 evaluator reads that diff or, at the plan's last gate, demos the **committed build**, and none
-of them consumes another's findings. The attack on the stage's checks runs beside them, on the same commit. Dispatch them as one
+of them consumes another's findings. Dispatch them as one
 batch, triage the findings as one set, and land the fixes in one pass. Serialising them buys
 nothing and costs a full agent round-trip each time.
 

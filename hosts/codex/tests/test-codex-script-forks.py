@@ -11,6 +11,7 @@
   hooks.json        wires exactly Stop, PreToolUse and PostToolUse (Bash), SubagentStart, SubagentStop
                     and SessionStart to files the build ships
 """
+import atexit
 import importlib.util
 import json
 import os
@@ -19,6 +20,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 FAILS = []
@@ -251,6 +257,16 @@ try:
     r = boundary("1,2")
     check("verdict=continue" in r.stdout and "was not checked" in r.stdout,
           f"Codex: --plan omitted -> the floor rules and says so ({r.stdout.strip()[-200:]})")
+    kept = {n: open(os.path.join(records, n)).read() for n in ("m-master-plan.md", "two-plan.md")}
+    r = boundary("1,2", "--window", "20000", "--plan", one)
+    check("verdict=handoff" in r.stdout, f"Codex: a sub-plan is left, over the floor -> handoff ({r.stdout.strip()[-160:]})")
+    for name, text in kept.items():
+        write(name, text.replace("[ ]", "[x]") + ("" if "master" in name else "**Completed:** 2026-10-31 — done\n"))
+    r = boundary("1,2", "--window", "20000", "--plan", one)
+    check("verdict=continue" in r.stdout and "no sub-plan left; master close-out owed" in r.stdout,
+          f"Codex: no sub-plan left, over the floor -> continue, the master is owed ({r.stdout.strip()[-200:]})")
+    for name, text in kept.items():
+        write(name, text)
     os.remove(os.path.join(scripts, "handoff_destination.py"))
     r = boundary("1,2", "--plan", one)
     check(r.returncode == 0 and "verdict=continue" in r.stdout

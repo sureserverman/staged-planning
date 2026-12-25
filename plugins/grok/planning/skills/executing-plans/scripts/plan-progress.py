@@ -59,6 +59,12 @@ _spec = importlib.util.spec_from_file_location("staged_planning_plan_parser", _P
 pu = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pu)
 
+# What "closed out" means, shared with plan-state.py and the continue hook.
+_CLOSEOUT = Path(__file__).resolve().with_name("closeout_state.py")
+_spec = importlib.util.spec_from_file_location("closeout_state", _CLOSEOUT)
+co = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(co)
+
 BAR_WIDTH = 20
 STALE_AFTER_H = 12  # a state file this old is probably a crashed session
 
@@ -257,7 +263,7 @@ def plan_is_eligible(text, path=None):
 
     Classification goes through pu.status_state(), never a test on the captured
     character: `!= " "` reads `[~]` as done, so a blocked task would count as
-    finished. Both terminal markers come from pu as well, so this file
+    finished. Whether it is closed out comes from closeout_state.py, so this file
     restates no part of the plan-status contract.
 
     Deliberately NOT eligible: an all-`[ ]` non-master plan (authored, never
@@ -282,16 +288,7 @@ def plan_is_eligible(text, path=None):
                 started = True
     if not started and not is_master:
         return False
-    if pu.ABANDONED_RE.search(text):
-        return False
-    # A close-out line retires a plan — UNLESS a gate check could not be run.
-    # Without this the three consumers of one contract would disagree about the
-    # same plan: one calls it in flight, the audit calls it blocked, and this
-    # renderer shows no bar at all. One definition means a change cannot alter
-    # what "the gate passed" means in one consumer and not another.
-    if pu.COMPLETED_RE.search(text):
-        return pu.plan_blocked(text, path)[0]
-    return True
+    return not plan_closed_out(text, path)
 
 
 MAX_BARS = 3
@@ -352,7 +349,7 @@ def rule_signature():
     never fire — and any other output that depends on the verdict, like the tree
     glyphs that render master bars, stays stale with it.
 
-    Deliberately a digest of the two whole source files rather than of the
+    Deliberately a digest of the three whole source files rather than of the
     rule's individual functions and regexes. Eligibility depends on
     plan_is_eligible, TASK_RE, SUBPLAN_RE, STATUS_RE, COMPLETED_RE,
     ABANDONED_RE, status_state and is_master_plan; enumerating those here would
@@ -368,7 +365,7 @@ def rule_signature():
     back in through the key itself. Measured: 0.048 ms against a 33 ms redraw.
     """
     out = []
-    for f in (Path(__file__), _PARSER):
+    for f in (Path(__file__), _PARSER, _CLOSEOUT):
         try:
             out.append(hashlib.sha256(Path(f).read_bytes()).hexdigest())
         except BAD_PATH:
@@ -396,8 +393,8 @@ SCAN_FILE_CAP = 500                 # plan files one cold scan reads
 def _read_capped(path, cap, encoding=None, errors=None):
     """lib/plan_parser.py's read_capped(): a regular file of at most `cap` bytes,
     opened without blocking, decoded as read_text() decodes it; OSError otherwise.
-    One reader for every plan read, including the sub-plan links plan_blocked()
-    follows inside the parser."""
+    One reader for every plan read, including the sub-plan links
+    closeout_state.py follows."""
     return pu.read_capped(path, cap, encoding=encoding, errors=errors)
 
 
@@ -1216,7 +1213,7 @@ def remediation(state):
         return None
     budget = state.get("remediation_budget")
     # The fallback duplicates the default stated in ../SKILL.md ("Remediation
-    # budget — default 2 rounds per gate"); test-gate-remediation-contract.py
+    # budget — default 1 round per gate"); test-gate-remediation-contract.py
     # asserts the two stay equal, so change both or neither.
     total = budget if type(budget) is int and budget > 0 else DEFAULT_REMEDIATION_BUDGET
     return rnd, total
@@ -1262,7 +1259,7 @@ LAG_TOLERANCE = 1   # tasks; one is a task in flight, two is a stall
 # the two are equal. ONE copy in this file — the renderer's fallback and
 # --budget-check's ceiling are the same rule, and two literals would let the bar
 # and the stop disagree about when a budget is spent.
-DEFAULT_REMEDIATION_BUDGET = 2
+DEFAULT_REMEDIATION_BUDGET = 1
 # `Dispatch: YES|NO` is the task field; `Parallel:` is its old spelling, which
 # existing plans keep forever, so both are read.
 DISPATCH_YES_RE = re.compile(r"^\s*-\s*\*\*(?:Dispatch|Parallel):\*\*\s*YES\b", re.I)
@@ -1434,7 +1431,7 @@ def blocked_gate_marker(text, plan_path=None):
     tasks and stay honest; without this a plan reads as finished because
     nothing on the line speaks for the gate.
 
-    Reads the contract through lib/plan_parser.py, like every other marker here.
+    What counts as such a box is closeout_state.py's rule, as for the closing line.
 
     NAMED `GATE BLOCKED`, not `BLOCKED`, because phase_part() already renders
     `✘ blocked <note>` in the same colour on the same line for a different
@@ -1444,7 +1441,7 @@ def blocked_gate_marker(text, plan_path=None):
     status_state()'s `partial`; the same care is owed to this file's own
     vocabulary one screen away.
     """
-    return f" {RED}⊘ GATE BLOCKED{RESET}" if pu.plan_blocked(text, plan_path)[0] else ""
+    return f" {RED}⊘ GATE BLOCKED{RESET}" if co.unrun_boxes(text, plan_path) else ""
 
 
 STAGE_DEPS_RE = re.compile(r"^\*\*Depends on:\*\*\s*(.*)$")
@@ -1470,7 +1467,8 @@ def _stage_refs(value):
 
 
 def unpassed_dependencies(text, stage):
-    """Stage numbers `stage` depends on whose gate is not fully `[x]`.
+    """[(stage number, the line that holds it, or "")] of each stage `stage` depends on whose
+    gate has not passed.
 
     Without it a stage can close before the gate it depends on although it
     reads `Depends on: Stage 3 gate`: if nothing parses a stage-level
@@ -1479,12 +1477,14 @@ def unpassed_dependencies(text, stage):
     The dependency line is the one between `## Stage N` and its first `###`
     heading — a task's `- **Depends on:**` is a list item and never matches.
     A gate passes only when it has at least one check and every check is
-    `[x]`: an open `[ ]` and a BLOCKED `[~]` both fail it, and a dependency
-    with no gate checks at all is unproven, not passed.
+    `[x]`, or a `[~]` marked `*(person-check: <who does what>)*`: that one waits
+    for a person, and `finish` refuses the plan until it is done or accepted. An
+    open `[ ]` and any other `[~]` fail the gate, and a dependency with no gate
+    checks at all is unproven, not passed.
     """
-    deps, gates = set(), {}
+    deps, held = set(), {}          # held: {stage: its first box that has not passed, or None}
     cur, in_head, gate = None, False, None
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), 1):
         m = pu.STAGEHDR_RE.match(line)
         if m and not line.startswith("###"):
             cur, in_head, gate = int(m.group(1)), True, None
@@ -1493,20 +1493,17 @@ def unpassed_dependencies(text, stage):
             in_head = False
             g = pu.GATEHDR_RE.match(line)
             gate = int(g.group(1)) if g else None
-            if gate is not None:
-                gates.setdefault(gate, [])
             continue
         if in_head and cur == stage:
             d = STAGE_DEPS_RE.match(line.strip())
             if d:
                 deps.update(_stage_refs(d.group(1)))
-        if gate is not None:
-            item = pu.GATE_ITEM_RE.match(line)
-            if item:
-                gates[gate].append(pu.gate_item_state(item.group(1)))
+        if gate is not None and (state := co.box_state(line)):
+            held.setdefault(gate, None)
+            if state != "done" and not held[gate] and not co.waits_for_a_person(line):
+                held[gate] = f"line {number}: {line.strip()[:120]}"
     deps.discard(stage)
-    return sorted(n for n in deps
-                  if not gates.get(n) or any(s != "done" for s in gates[n]))
+    return [(n, held.get(n, "it has no checks")) for n in sorted(deps) if held.get(n, "it has no checks")]
 
 
 def stage_order_marker(state, text):
@@ -1520,7 +1517,7 @@ def stage_order_marker(state, text):
 
 def stage_order_broken(state, text):
     """Whether stage_order_marker() shows — the state's stage depends on a gate
-    that is not fully `[x]`. False wherever the marker is blank."""
+    that has not passed. False wherever the marker is blank."""
     stage = state.get("stage")
     if not isinstance(stage, int) or isinstance(stage, bool):
         return False
@@ -1632,11 +1629,9 @@ def classify_module():
 
 
 def plan_closed_out(text, path=None):
-    """plan_is_eligible()'s close-out rule alone: **Abandoned:**, or **Completed:**
-    with no gate check blocked."""
-    if pu.ABANDONED_RE.search(text):
-        return True
-    return bool(pu.COMPLETED_RE.search(text)) and not pu.plan_blocked(text, path)[0]
+    """plan_is_eligible()'s close-out rule alone: closeout_state.py's `abandoned` or
+    `completed`. A `[~]` gate box nobody accepted keeps a plan in flight."""
+    return co.closeout_state(text, path) in ("abandoned", "completed")
 
 
 def run_finished(state, root, plan_path):
@@ -2474,7 +2469,8 @@ def dispatch_check(args):
 
 def stage_order_check(cwd, args=()):
     """Exit status for `--stage-order-check [--stage N] [--plan <path>]`: 0 when the
-    stage may open, 2 when a stage it depends on has a gate that is not fully `[x]`.
+    stage may open, 2 when a stage it depends on has a gate that has not passed (unpassed_dependencies()),
+    or a sub-plan it depends on has a check in the master's register that has not passed (closeout_state.held_by_master()).
 
     Run at stage open, before the stage's first task — and so BEFORE the state file
     moves to it. `--stage N` names the stage being opened; without it the check reads
@@ -2536,10 +2532,15 @@ def stage_order_check(cwd, args=()):
         print(f"FAIL: cannot read plan {plan}: {e}", file=sys.stderr)
         return 2
     bad = unpassed_dependencies(text, stage)
-    for n in bad:
-        print(f"FAIL: Stage {stage} depends on Stage {n}, whose gate is not fully [x]",
-              file=sys.stderr)
-    return 2 if bad else 0
+    for n, line in bad:
+        print(f"FAIL: Stage {stage} depends on Stage {n}, whose gate is not passed: a check in it is not `[x]`. One that "
+              "only a person can do is `[~]`, with *(person-check: <who does what>)* at its line's end\n"
+              f"  {line}", file=sys.stderr)
+    held = co.held_by_master(text, plan)
+    for n, number, _state, line in held:
+        print(f"FAIL: this sub-plan depends on Sub-plan {n}, and a check of its gate in the master has not passed\n"
+              f"  master line {number}: {line}", file=sys.stderr)
+    return 2 if bad or held else 0
 
 
 # THE RECORDS-HOME READS RUN IN A FORKED CHILD, and the parent waits at most

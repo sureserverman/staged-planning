@@ -24,7 +24,11 @@
 # run_one() is what makes it execute. The guarantee is "never silently skipped", not
 # "runs anything".
 #
-# Exit 0 only when every suite and every validator passed.
+# Temporary files: each check runs with its own empty TMPDIR, and the whole run's folder
+# is removed at the end, passed, failed or interrupted. A check that leaves anything in
+# its TMPDIR fails by name: run by hand, it would leave that in the machine's /tmp.
+#
+# Exit 0 only when every suite and every validator passed and none left files behind.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -133,7 +137,7 @@ drop_ignored() {
 }
 
 RC_DIR="$(mktemp -d)"
-trap 'rm -rf "$RC_DIR"' EXIT
+trap 'chmod -R u+rwX "$RC_DIR" 2>/dev/null; rm -rf "$RC_DIR"' EXIT
 mapfile -t SUITES < <(discover "$RC_DIR/suites.rc" | drop_ignored "$RC_DIR/suites-ignore.rc")
 mapfile -t UNSUPPORTED < <(unsupported "$RC_DIR/unsupported.rc" \
                              | drop_ignored "$RC_DIR/unsupported-ignore.rc")
@@ -216,19 +220,41 @@ run_one() {
   esac
 }
 
+# fresh_tmp: give the next check an empty TMPDIR. left_behind <check>: fail it when it
+# left anything there. The folder is removed either way, so one check's leftovers never
+# reach the next.
+CHECK_TMP="$RC_DIR/tmp"
+fresh_tmp() {
+  chmod -R u+rwX "$CHECK_TMP" 2>/dev/null
+  rm -rf "$CHECK_TMP"
+  mkdir "$CHECK_TMP" && export TMPDIR="$CHECK_TMP"
+}
+left_behind() {
+  local left
+  left="$(ls -A "$CHECK_TMP")"
+  [ -z "$left" ] && return
+  echo "-- FAILED: left $(printf '%s\n' "$left" | wc -l) file(s) or folder(s) in its TMPDIR:"
+  printf '%s\n' "$left" | head -5 | sed 's/^/     /'
+  failed+=("$1 (left files behind)")
+}
+
 echo "Running ${#SUITES[@]} suite(s):"
 for suite in "${SUITES[@]}"; do
   echo "== $suite"
+  fresh_tmp
   if ! run_one "$suite" > /dev/null 2>&1; then
     # Re-run visibly so the failure output is the last thing on screen, not swallowed.
     echo "-- FAILED, re-running with output:"
     run_one "$suite"
     failed+=("$suite")
+  else
+    left_behind "$suite"
   fi
 done
 # The OpenCode adapters are TypeScript run by Node's own type stripping, on by default
 # from Node 22.18. A missing or older node is a failure that says so, never a skip.
 echo "== node --test hosts/opencode/add/test"
+fresh_tmp
 node_v=$(node --version 2>/dev/null || true)
 if ! printf '%s\n' "${node_v#v}" | awk -F. '{ exit !($1 > 22 || ($1 == 22 && $2 >= 18)) }'; then
   echo "-- FAILED: node >= 22.18 is needed to run hosts/opencode/add/test (found: ${node_v:-none})"
@@ -236,6 +262,8 @@ if ! printf '%s\n' "${node_v#v}" | awk -F. '{ exit !($1 > 22 || ($1 == 22 && $2 
 elif ! node --test hosts/opencode/add/test > /dev/null 2>&1; then
   echo "-- FAILED, re-running with output:"; node --test hosts/opencode/add/test
   failed+=("node --test hosts/opencode/add/test")
+else
+  left_behind "node --test hosts/opencode/add/test"
 fi
 
 mapfile -t VALIDATORS < <(discover_validators)
@@ -247,10 +275,13 @@ for validator in "${VALIDATORS[@]}"; do
     failed+=("$validator")
     continue
   fi
+  fresh_tmp
   if ! out="$(python3 "$validator" 2>&1)"; then
     echo "-- FAILED, re-running with output:"
     python3 "$validator"
     failed+=("$validator")
+  else
+    left_behind "$validator"
   fi
   surface_unchecked "$out"
 done

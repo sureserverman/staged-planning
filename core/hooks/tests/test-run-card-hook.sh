@@ -27,8 +27,8 @@ mkrepo() {
         -c core.hooksPath=/dev/null commit -q --allow-empty -m base
 }
 start_run() {  # $1 = worktree: a run at Stage 1 Task 1.1, by plan-state.py itself
-    printf '# Project Plan: p\n## Stage 1: one\n### Task 1.1: go\n- **Status:** [ ]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n' > "$T/p-plan.md"
-    printf '{"plan": "%s", "source": "run it", "scope": "plan"}' "$T/p-plan.md" \
+    printf '# Project Plan: p\n## Stage 1: one\n### Task 1.1: go\n- **Status:** [ ]\n' > "$T/${2:-p-plan.md}"
+    printf '{"plan": "%s", "source": "run it", "scope": "plan"}' "$T/${2:-p-plan.md}" \
         | python3 "$STATE" init --repo "$1" --expected-revision 0 --operation-id i >/dev/null \
     && printf '{"phase": "task", "stage": 1, "task": "1.1", "task_desc": "go"}' \
         | python3 "$STATE" transition --repo "$1" --expected-revision 1 --operation-id t >/dev/null
@@ -149,11 +149,12 @@ payload "$T/wt-last" | hook "$T/idle";              carded "a run in cwd's own w
 
 # The session's folder is the main checkout, its run is in a worktree, and the main checkout
 # holds a state of its own. The transcript says which run the session drives.
-finish_run() {  # $1 = worktree with a run at revision 2
+finish_run() {  # $1 = worktree with a run at revision 2; its plan gets the closing line `finish` asks for
+    grep -q '^\*\*Completed:\*\*' "$T/p-plan.md" || printf '\n**Completed:** 2026-12-01 - commits: abc1234\n' >> "$T/p-plan.md"
     printf '{"evidence": "fixture finished"}' | python3 "$STATE" finish --repo "$1" --expected-revision 2 --operation-id f >/dev/null
 }
 both() {  # $1 = name: a main checkout and a linked worktree, each with a run
-    mkrepo "$T/$1"; git -C "$T/$1" worktree add -q -b "$1-side" "$T/$1-wt" && start_run "$T/$1" && start_run "$T/$1-wt" \
+    mkrepo "$T/$1"; git -C "$T/$1" worktree add -q -b "$1-side" "$T/$1-wt" && start_run "$T/$1" && start_run "$T/$1-wt" w-plan.md \
         || bad "the $1 fixture failed"
 }
 roots() {  # the root the card names

@@ -245,7 +245,7 @@ reading carefully here:
     declared set; it cannot tell whether the sweep actually covers the set the `Scope:`
     names, only that the stage has one.
 
-Two findings asked only of a plan being written, under `--authoring`:
+One finding asked only of a plan being written, under `--authoring`:
 
     DRY-RUN-MISSING  a plan with a `## Preflight` section has no `**Dry run**` block in it,
                      the block lacks its `Preflight:`, `Commands:` or `Premises:` bullet, or
@@ -253,21 +253,12 @@ Two findings asked only of a plan being written, under `--authoring`:
                      Fails the run. Without the flag it is never read or counted, so
                      execution's advisory run on an existing plan is unchanged.
 
-    CHECK-UNSTATED   a task that does not say what its check decides, from what evidence, when
-                     it cannot tell, and over which cases — or that it builds no check. The
-                     two lines are read by executing-plans' check_sheet.py, which reports the
-                     parts that are written, never whether they are right. Fails the run.
-                     Asked of every task of a Standard, Light or sub-plan; a master has
-                     none. Exits 2, after every other finding, when check_sheet.py cannot
-                     be loaded.
-
 Usage:
     validate-gate-checks.py <plan.md> [<plan.md> ...]
     validate-gate-checks.py --quiet <plan.md>     # counts + failures only
-    validate-gate-checks.py --authoring <plan.md> # a new plan: also its dry run and each task's rule
+    validate-gate-checks.py --authoring <plan.md> # a new plan: also its dry-run record
 """
 import argparse
-import importlib.util
 import pathlib
 import re
 import shlex
@@ -982,34 +973,6 @@ def dry_run_missing(text):
     return out
 
 
-# The one reading of a task's `Decides:` and `Cases:` lines. Every host's build ships
-# executing-plans beside this skill.
-CHECK_SHEET = (pathlib.Path(__file__).resolve().parents[2] / "executing-plans" / "scripts"
-               / "check_sheet.py")
-CHECK_FORM = (
-    "- **Decides:** <the rule, for every case> — from <the evidence> — cannot tell: <when> → "
-    "<what it says then>   (or: cannot tell: never — <why>)",
-    "- **Cases:** <name>: <a> | <b>; <name>: <c> | <d>",
-    "or, for a task that builds no check: `- **Decides:** nothing — <what the task makes>` and "
-    "`- **Cases:** one — <why>`")
-
-
-def unstated_checks(text, path=None):
-    """-> [(task, [missing part])] for each task whose two lines are not whole. Read only
-    under `--authoring`. Raises ImportError when check_sheet.py cannot be loaded, missing or
-    broken: a rule that could not be read is not one that passed."""
-    if is_master_plan(text, path):
-        return []
-    spec = importlib.util.spec_from_file_location("check_sheet", CHECK_SHEET)
-    mod = importlib.util.module_from_spec(spec)
-    try:
-        spec.loader.exec_module(mod)
-        read = mod.task_lines
-    except Exception as e:  # noqa: BLE001 — whatever stopped it, the rule was not read
-        raise ImportError(f"{type(e).__name__}: {e}") from e
-    return [(t["task"], t["missing"]) for t in read(text) if t["missing"]]
-
-
 def goal_check_missing(text, path=None):
     """-> ["plan"] for a plan with no `(goal)` check in any gate, or the `Sub-plan N` label of
     every master register entry whose `**Gate:**` block has none. A plan with no gate checks
@@ -1535,8 +1498,7 @@ def main(argv=None):
                     help="print counts and failures only")
     ap.add_argument("--authoring", action="store_true",
                     help="a plan being written: also ask for its dry-run record "
-                         "(DRY-RUN-MISSING) and for each task's rule and cases "
-                         "(CHECK-UNSTATED); execution runs without it")
+                         "(DRY-RUN-MISSING); execution runs without it")
     args = ap.parse_args(argv)
 
     totals = {"EXECUTABLE": 0, "JUDGMENT": 0, "SCOPED": 0, "INSTANCE-SHAPED": 0, "PROSE": 0}
@@ -1553,8 +1515,6 @@ def main(argv=None):
     empty_files = []
     scope_notes = []
     dry_run_failures = []
-    unstated_failures = []
-    unread = None
 
     for path in args.plans:
         if not path.is_file():
@@ -1584,10 +1544,6 @@ def main(argv=None):
         if args.authoring:
             for part in dry_run_missing(raw):
                 dry_run_failures.append((path, part))
-            try:
-                unstated_failures += [(path, task, missing) for task, missing in unstated_checks(raw, path)]
-            except ImportError as e:
-                unread = str(e)
         examined_files += 1
         if not checks:
             empty_files.append(path.name)
@@ -1601,10 +1557,6 @@ def main(argv=None):
         if not args.quiet:
             print(f"{path.name}: {len(checks)} check(s) — "
                   + ", ".join(f"{k.lower()} {v}" for k, v in per.items() if v))
-
-    if unread:
-        print(f"error: cannot read what each task's check decides: {CHECK_SHEET}: {unread} — is "
-              f"the plugin installed whole?", file=sys.stderr)
 
     total = sum(totals.values())
     if total == 0:
@@ -1645,15 +1597,6 @@ def main(argv=None):
               file=sys.stderr)
         for path, part in dry_run_failures:
             print(f"  {path.name}: DRY-RUN-MISSING — {part}", file=sys.stderr)
-
-    if unstated_failures:
-        print(f"\nFAIL: {len(unstated_failures)} check-unstated — a new plan's task says what its "
-              f"check decides and over which cases (planning-projects references/task-fields.md):",
-              file=sys.stderr)
-        for path, task, missing in unstated_failures:
-            print(f"  {path.name}: CHECK-UNSTATED — Task {task}: not written: {'; '.join(missing)}",
-                  file=sys.stderr)
-        print("  the form:\n    " + "\n    ".join(CHECK_FORM), file=sys.stderr)
 
     # Advisory, never a failure: it changes no exit code. See the docstring for the
     # measurement that settled that — the identical syntax is correct for a secret or
@@ -1744,12 +1687,7 @@ def main(argv=None):
         print(f"test-command-after-dash {len(dash_notes)} (advisory — see notes above)")
     if dry_run_failures:
         print(f"dry-run-missing {len(dry_run_failures)} (--authoring — see above)")
-    if unstated_failures:
-        print(f"check-unstated {len(unstated_failures)} (--authoring — see above)")
-    if unread:
-        return 2
-    return 1 if (failures or selector_failures or task_test_failures or dry_run_failures
-                 or unstated_failures) else 0
+    return 1 if (failures or selector_failures or task_test_failures or dry_run_failures) else 0
 
 
 if __name__ == "__main__":

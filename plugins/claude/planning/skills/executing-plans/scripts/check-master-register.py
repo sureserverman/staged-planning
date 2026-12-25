@@ -22,20 +22,22 @@ this checker for a structural reason: the flip happens at a sub-plan close-out, 
 with a finished sub-plan and an unflipped register indefinitely.
 
 THE CONTRACT LIVES IN ONE PLACE. Every regex and predicate here comes from
-the plugin's `lib/plan_parser.py` via importlib — STATUS_RE, SUBPLAN_RE, SUBPLAN_LINK_RE,
-COMPLETED_RE, ABANDONED_RE, completed_names_abandoned, link_target, status_state,
-is_master_plan and plan_blocked. This file defines none of them. If you find yourself about to write
+the plugin's `lib/plan_parser.py` via importlib — STATUS_RE, SUBPLAN_RE,
+completed_names_abandoned, status_state and is_master_plan — or from
+`closeout_state.py` beside this file: whether a plan is closed, which gate box blocks it, and
+which line links a sub-plan.
+This file defines none of them. If you find yourself about to write
 one here, add it there and import it: two definitions of "closed" let two
 consumers disagree about the same plan, each passing its own check.
 
 WHAT THIS GUARD CANNOT SCREEN, disclosed because a guard that hides its blind spots
 reads as covering them:
 
-  - A register entry whose `- **Plan:**` link does not resolve is skipped, not
-    reported. A broken link is a different defect with a different owner, and a
-    checker that fails on one would fail on every master mid-authoring.
+  - A register entry whose sub-plan cannot be read is reported only once the entry is
+    `[x]` or the master is closed: before that, a master mid-authoring links plans
+    that are not written yet.
   - A sub-plan carrying `**Blocked-accepted:**` with no `[~]` gate anywhere has both
-    blocked kinds permanently suppressed, because `plan_blocked()` checks acceptance
+    blocked kinds permanently suppressed, because closeout_state.py checks acceptance
     first and short-circuits. That is the contract predicate's behaviour, not this
     checker's, and changing it here would be a second definition of "blocked".
   - It reads only the plans directories it is given (each recursively), or with none
@@ -62,6 +64,9 @@ def _load(name, filename):
 
 
 pu = _load("staged_planning_plan_parser", "plan_parser.py")
+_spec = importlib.util.spec_from_file_location("closeout_state", Path(__file__).resolve().with_name("closeout_state.py"))
+co = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(co)
 
 # The staleness probe lives in the plugin's lib/, not beside this file, so a bare
 # `import staleness` resolves against sys.path[0] — this script's own directory — and
@@ -88,26 +93,28 @@ INDENTED_ACCEPT = re.compile(r"^[ \t]+\*\*Blocked-accepted:\*\*", re.M)
 
 def terminal_marker(text):
     """Which terminal marker a plan carries, or None. Contract predicates only."""
-    if pu.ABANDONED_RE.search(text):
-        return "abandoned"
-    if pu.COMPLETED_RE.search(text):
-        return "completed"
-    return None
+    return next((marker for marker in ("abandoned", "completed") if co.stands(marker, text)), None)
 
 
 def register_entries(master_text, master_path):
-    """([(subplan_path, status_char, entry_line, number)], [unparsable Status lines]) for one master.
+    """([(subplan_path, status_char, entry_line, number)], [what makes an entry unreadable]) for one master.
 
     The register walk: a `### Sub-plan N`
     heading opens an entry, a `- **Status:**` line records its state, and a
     `- **Plan:**` line names the file.
     """
     out, unparsed, status_line, number = [], [], None, None
-    for line in master_text.splitlines():
+    for line in pu.live_lines(master_text) + ["# The end"]:
         hm = pu.SUBPLAN_RE.match(line)
+        if status_line is not None and number is not None and re.match(r"#{1,3}\s", line):
+            # The entry ended with a Status and no Plan line: nothing says which sub-plan it judges.
+            unparsed.append(f"Sub-plan {number} links no plan file: {status_line.strip()[:60]}")
+            status_line = None
         if hm:
             status_line, number = None, int(hm.group(1))
             continue
+        if re.match(r"#{1,3}\s", line):
+            number = None
         sm = pu.STATUS_RE.match(line)
         if sm:
             status_line = line
@@ -120,15 +127,17 @@ def register_entries(master_text, master_path):
             unparsed.append(line.strip()[:90])
             status_line = None
             continue
-        if pu.SUBPLAN_LINK_RE.match(line) and status_line is None:
+        lm = co.PLAN_FIELD.match(line)
+        if lm and number is None and not (co.linked_file(lm.group(1)) or "").endswith(".md"):
+            continue                    # "- **Plan:** revert the merge" under a heading of its own
+        if lm and status_line is None:
             # Status-less entry: a `- **Plan:**` with no Status before it — the entry is dropped by the
             # walk, so BOTH directions go unchecked for it. Same defect as an
             # out-of-contract Status, different axis.
             unparsed.append(f"Plan line with no preceding Status: {line.strip()[:70]}")
             continue
-        lm = pu.SUBPLAN_LINK_RE.match(line)
         if lm and status_line is not None:
-            target = pu.link_target(lm.group(1))
+            target = co.linked_file(lm.group(1))
             if target:
                 try:
                     out.append(((master_path.parent / target).resolve(),
@@ -137,29 +146,20 @@ def register_entries(master_text, master_path):
                 except (OSError, ValueError):
                     pass
             status_line = None
+    lines = pu.live_lines(master_text)
+    unparsed += co.unplaced(lines)
     return out, unparsed
 
 
-def master_gate_blocked(master_text):
-    """Blocked master gate: a `[~]` in the master's own `**Gate:**` blocks.
+def master_gate_blocked(master_text, master_path):
+    """Blocked master gate: each `[~]` gate box of the master's own text, its register entries'
+    `**Gate:**` checks included.
 
-    `plan_has_blocked_gate()` keys on `### Stage N Gate` headings, which a master does
-    not have — its cross-plan checks live under `**Gate:**` markers on each register
-    entry. Those are the checks that prove integration BETWEEN sub-plans, so a blocked
-    one is a class member, not a predicate limit.
+    Those checks prove integration BETWEEN sub-plans, so a blocked one is a class member, not a
+    predicate limit. `closeout_state.gate_boxes` says which line is such a box and what it reads.
     """
-    out, in_gate = [], False
-    for line in master_text.splitlines():
-        if line.strip().startswith("**Gate:**"):
-            in_gate = True
-            continue
-        if in_gate:
-            gi = pu.GATE_ITEM_RE.match(line)
-            if gi and gi.group(1) == "~":
-                out.append(line.strip()[:90])
-            elif line.strip() and not gi:
-                in_gate = False
-    return out
+    return [line[:90] for _, state, line in co.gate_boxes(master_text, master_path, register=True)
+            if state == "blocked"]
 
 
 ALLOW_PATH = Path(__file__).resolve().parent / "master-register-allow.txt"
@@ -237,14 +237,14 @@ def audit(dirs, allowlist=None):
             masters.append((master, mtext))
 
         for master, mtext in masters:
-            if pu.ABANDONED_RE.search(mtext):
+            if co.stands("abandoned", mtext):
                 # An abandoned master's register is a historical record, not a live
                 # contract: the decomposition is over, so demanding its entries flip
                 # reports a red nobody can legitimately clear — the same failure as a
                 # master gate `[~]` with no acceptance: a master abandoned as superseded
                 # or as a dead end otherwise reports every unflipped sub-plan forever.
                 continue
-            master_closed = bool(pu.COMPLETED_RE.search(mtext))
+            master_closed = co.stands("completed", mtext)
             entries, unparsed = register_entries(mtext, master)
             # Live before close-out: not gated on `master_closed` — step 5 runs the check
             # BEFORE the Completed line exists. A master whose every listed entry is [x]
@@ -252,12 +252,12 @@ def audit(dirs, allowlist=None):
             at_closeout = bool(entries) and all(
                 pu.status_state(st) == "done" for _, st, _, _ in entries)
             # A master's own `[~]` is acceptable on exactly the terms a sub-plan's is:
-            # `plan_blocked()` checks `**Blocked-accepted:**` first and short-circuits, and
+            # closeout_state.py checks `**Blocked-accepted:**` first and short-circuits, and
             # without the same check here a master that performed the prescribed act would
             # still fire — a red clearable only by falsifying the `[~]`, which is the failure
             # this check exists to forbid.
-            master_accepted = pu.blocked_acceptance(mtext)
-            for blocked_line in master_gate_blocked(mtext):
+            master_accepted = co.stands("accepted", mtext)
+            for blocked_line in master_gate_blocked(mtext, master):
                 if master_accepted:
                     continue
                 if master_closed or at_closeout:
@@ -266,18 +266,24 @@ def audit(dirs, allowlist=None):
                         f"decomposition is at close-out: {blocked_line}")
             for raw in unparsed:              # out-of-contract Status
                 add("ENTRY-UNPARSED", master, master,
-                    f"register entry's Status is outside the contract's `[ xX~]`, so the "
-                    f"entry is unreadable and BOTH directions go unchecked for it: {raw!r}")
+                    f"register entry has no Status the contract knows (`[ xX~]`) or names no plan, so it "
+                    f"is unreadable and BOTH directions go unchecked for it: {raw!r}")
 
             listed = set()
             for sub, state, entry, number in entries:
-                if not sub.exists():
-                    continue                  # disclosed: a dead link is a different defect
-                listed.add(sub.resolve())
-                stext = sub.read_text(encoding="utf-8", errors="replace")
-                marker = terminal_marker(stext)
                 done = pu.status_state(state) == "done"
-                blocked, why = pu.plan_blocked(stext, sub)
+                listed.add(sub)
+                try:
+                    stext = co.read_plan(sub)
+                except (OSError, ValueError) as error:
+                    if done or master_closed:     # while a master is being written, a sub-plan may not be there yet
+                        add("SUB-PLAN-UNREAD", sub, master,
+                            f"this sub-plan cannot be read, so nothing shows that its gates ran: "
+                            f"{getattr(error, 'strerror', None) or error}")
+                    continue
+                marker = terminal_marker(stext)
+                blocked = co.unrun_boxes(stext, sub)
+                why = "; ".join(f"{name or sub.name} line {n}: {line}" for name, n, line in blocked[:3])
 
                 if done and marker is None:
                     add("REGISTER-AHEAD", sub, master,

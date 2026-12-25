@@ -85,8 +85,7 @@ command before the fix.
 
 A suite can stay green with a whole clause removed, or with two guards that each keep the
 single negative fixture clean — so deleting *either alone* looks harmless. No individual
-test is wrong, and no reader of the suite sees it. A mutation battery, one mutation per
-guard, reports every such pair as survivors; one isolating fixture per guard kills them.
+test is wrong, and no reader of the suite sees it. One isolating fixture per guard tells them apart.
 
 ## A test does not exist until its mutant dies — why fixtures come from the requirement
 

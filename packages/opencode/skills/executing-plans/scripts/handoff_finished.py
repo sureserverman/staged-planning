@@ -30,9 +30,15 @@ def timestamp(value):
     return isinstance(value, str) and bool(UTC.fullmatch(value))
 
 
+def runnable(text):
+    """The outcome is `completed`, so a plan closed over a check that did not run has none."""
+    destination.runnable(text)
+    destination.require(not destination.CLOSEOUT.stands('accepted', text), 'run-not-runnable')
+
+
 def workflow_done(plan):
     text = destination.read_plan(plan)
-    destination.runnable(text)
+    runnable(text)
     master = (plan if destination.PARSER.is_master_plan(text, plan)
               else destination.master_path(plan, text))
     if master is None:
@@ -41,16 +47,16 @@ def workflow_done(plan):
     if plan != master:
         destination.require(destination.plan_done(text), 'workflow-incomplete')
     mt = destination.read_plan(master)
-    destination.runnable(mt)
+    runnable(mt)
     visible = '\n'.join(destination.visible_lines(mt))
-    destination.require(destination.PARSER.COMPLETED_RE.search(visible)
+    destination.require(destination.CLOSEOUT.stands('completed', mt)
                         and not destination.PARSER.contract_warnings(visible)
                         and destination.gates_done(visible, master=True), 'workflow-incomplete')
     register = destination.entries(master, mt)
     destination.require(plan == master or plan in [e['path'] for e in register.values()], 'master-metadata')
     for entry in register.values():
         st = destination.read_plan(entry['path'])
-        destination.runnable(st)
+        runnable(st)
         destination.require(entry['status'] == 'done' and entry['gates']
                             and destination.plan_done(st), 'workflow-incomplete')
         destination.require(destination.master_path(entry['path'], st) == master, 'master-metadata')

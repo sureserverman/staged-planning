@@ -893,6 +893,76 @@ try:
           and "cannot check the next sub-plan" in r.stderr,
           f"a helper that cannot load -> exit 0, the floor rules, said on stderr ({r.returncode})")
 
+    print("group 14c — no sub-plan left: the master's close-out is owed")
+    LINES = {"none": "", "completed": "**Completed:** 2026-10-31 — sub-plans: 1, 2\n",
+             "abandoned": "**Abandoned:** 2026-10-31 — dropped\n",
+             "accepted": "**Blocked-accepted:** 2026-10-31 — one check\n"}
+    ASKED = {"under the floor": 20000, "at 60%": 60000, "unmeasured": None, "requested": 60000}
+    OWED = "rule sub-plan boundary: no sub-plan left; master close-out owed"
+    TODAY = {"under the floor": ("continue", "floor"), "at 60%": ("handoff", "floor"),
+             "unmeasured": ("unknown", ""), "requested": ("handoff", "rule requested")}
+    owner_sid = "12121212-3434-5656-7878-909090909091"
+    request_env = {"PLANNING_SUPERVISOR_ID_CMD": shlex.join([sys.executable, "-c", f"print({owner_sid!r})"])}
+    def request(on):
+        file = roots["alder"] / ".claude" / "handoffs" / "request.json"
+        file.unlink(missing_ok=True)
+        if on:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(json.dumps({"protocol": "planning-handoff", "version": 1,
+                                        "managed_session_id": owner_sid,
+                                        "requested_at": "2026-10-31T10:00:00Z"}))
+    def last_plans(entries, line):
+        one = cross_plans(roots["alder"])
+        two, master = records / "two-plan.md", records / "m-master-plan.md"
+        if entries != "left":
+            two.write_text(two.read_text().replace("[ ]", "[x]") + "**Completed:** 2026-10-31 — done\n")
+        text = master.read_text()
+        if entries == "ticked":
+            text = text.replace("- **Status:** [ ]", "- **Status:** [x]").replace("- [ ] later", "- [x] later")
+        master.write_text(text + LINES[line])
+        return str(two)
+    def ask(plan, asked, *more, cwd=None):
+        used = ASKED[asked]
+        path = pathlib.Path(tmp) / "absent.jsonl" if used is None else rows_transcript(
+            tmp, "owed.jsonl", [turn(10000), turn(12000, C1), turn(used)])
+        request(asked == "requested")
+        try:
+            rc, j, _ = run_json(["--transcript", str(path), "--window", "100000", "--limit", "100000",
+                                 "--sub-plan-boundary", *(["--plan", plan] if plan else []), *more],
+                                home, cwd or roots["alder"], **request_env)
+        finally:
+            request(False)
+        return j.get("verdict"), j.get("reason") or ""
+    wrong = []
+    for entries in ("ticked", "closed, not ticked", "left"):
+        for line in LINES:
+            plan = last_plans(entries, line)
+            for asked in ASKED:
+                got, reason = ask(plan, asked)
+                owed = entries != "left" and line in ("none", "accepted")
+                want, says = ("continue", OWED) if owed else TODAY[asked]
+                if got != want or says not in reason or (OWED in reason) != owed \
+                        or owed and (("not carried out" in reason) != (asked == "requested")):
+                    wrong.append((entries, line, asked, got, reason[:120]))
+    check(not wrong, f"48 combinations of register, master's line and context: {wrong[:4]}")
+    check(ask(str(records / "m-master-plan.md"), "at 60%")[0] == "handoff"
+          and ask(last_plans("ticked", "none").replace("two-plan", "m-master-plan"), "at 60%")[1].startswith(OWED),
+          "asked of the master itself: the same answer")
+    last_plans("ticked", "none")
+    (roots["alder"] / ".claude").mkdir(exist_ok=True)
+    state = roots["alder"] / ".claude" / "plan-progress.json"
+    state.write_text(json.dumps({"plan": str(records / "two-plan.md"), "updated": "2026-10-31T00:00:00Z"}))
+    check(ask(None, "at 60%")[1].startswith(OWED), "without --plan: the plan the run state names")
+    state.unlink()
+    last_plans("ticked", "none")
+    (records / "two-plan.md").write_text(
+        (records / "two-plan.md").read_text().replace("./m-master-plan.md", "./gone-master-plan.md"))
+    check(OWED not in ask(str(records / "two-plan.md"), "at 60%")[1], "a master that cannot be read is not owed")
+    last_plans("closed, not ticked", "none")
+    (records / "two-plan.md").unlink()
+    check(OWED not in ask(str(records / "one-plan.md"), "at 60%")[1],
+          "an open entry whose file cannot be read is a sub-plan left")
+
     print("group 15 — live-window sidecar <state root>/.claude/plan-context.json")
     LSID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     live = pathlib.Path(tmp) / "live"

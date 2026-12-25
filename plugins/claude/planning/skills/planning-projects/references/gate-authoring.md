@@ -156,7 +156,7 @@ later task can change decides nothing after the gate where it first passed.
 
 `executing-plans` owns the operative procedure and is the single source of truth for it:
 severity classification (Critical / Important / Suggestion), a bounded remediation budget
-defaulting to 2 rounds, an exit criterion that passes when no Critical remains and every
+defaulting to 1 round, an exit criterion that passes when no Critical remains and every
 Important is fixed (the `backlog` takes a significant improvement or a decision the user must
 make, never a defect found while running the plan), and escalation with a residual list on
 exhaustion.

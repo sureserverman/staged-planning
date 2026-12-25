@@ -27,7 +27,7 @@ All responses are JSON objects containing `status`; mutation receipts also carry
 | state_error | 3 | Corrupt, unsupported, insecure or ambiguous legacy state |
 | conflict | 4 | Stale revision, ownership mismatch or changed operation payload |
 | budget_exhausted | 2 | A new round exceeds recorded authority |
-| strategy_review_due | 5 | Authored strategy checkpoint needs assessment, or a `begin-round` waits for a rethink |
+| strategy_review_due | 5 | Authored strategy checkpoint needs assessment |
 
 The read-only `plan-progress.py --budget-check` does not reserve or consume a round.
 An active round returns `ok` even at its ceiling. Missing state during an owned run
@@ -87,7 +87,7 @@ charging work or replacing the snapshot. Limits are published by the module.
 
 ## Operations
 
-- `init`: plan, optional stage/task/description, budget (default 2), authorization
+- `init`: plan, optional stage/task/description, budget (default 1), authorization
   source and scope. Revision 0 means absent; creates revision 1 and a new run id.
   A `complete` run in this worktree, on its branch or another, is absent (a replay of its
   own init's operation id returns that receipt instead): `init` copies
@@ -103,8 +103,7 @@ charging work or replacing the snapshot. Limits are published by the module.
   `baseline` says which, or why there is none. That never refuses the start.
   For every plan it writes the opening row of `.claude/dispatch-log.jsonl` (`event: "open"`, with the
   plan): from then on the checks read a dispatch missing from the log as never made, and before then as
-  unknown. A log that holds no dispatch at all proves nothing, this row included: `init` writes the
-  row, a hook writes the rest, and a hook that never ran leaves just that. There they say NOT CHECKED. A hook that was not running for the first part of a run leaves the same gap as a dispatch
+  unknown. A hook that was not running for the first part of a run leaves the same gap as a dispatch
   never made, so honest work there is reported too.
   A receipt field `dispatch_log` says why the row could not be written; that never refuses the start.
 - `release`: clears a leftover that holds no live work: a pointer whose snapshot is gone or was
@@ -124,59 +123,11 @@ charging work or replacing the snapshot. Limits are published by the module.
   repair_revision, checks), optional qualification. Never accepts counters, receipts,
   authority or ownership from a caller. An active round prohibits switching gates.
   A changed repair revision clears active verification; completion binds the new one.
-  A stage starts and is left with its sheet, `proof/<plan>/stage-<N>/checks.md`
-  (`stage-brief.py checks` writes it). Whatever the operation or the phase, `init` included:
-  a state that first names a task of a stage needs what each case should give, and one that
-  goes on to a later stage needs each case's test as well, and `attack.md` beside the sheet: an
-  agent that did not build the stage's checks tried to break them, and no break is open
-  (`stage-brief.py attack` writes the form). Where the log cannot say who ran the attack, the move is
-  made and the `note` says NOT CHECKED; a log that names other dispatches and not this one is a
-  refusal. The `note` also names a check whose program changed after it was attacked. `closeout` says every stage is
-  done, so it needs that of every stage; a `finish` outside close-out, and a move to a later stage,
-  of the stage the run is in and of each other one it leaves behind with work on it: a ticked task or gate,
-  or a commit that names a task, whether or not the run entered the stage.
-  One thing excuses a stage the run is not in: its own `Stage N green` commit, with no later commit that
-  names a task of it. It may have closed before this rule. The record audit and the commit check
-  excuse the same stages; an open break on record in one is refused here and named there. `init`, `closeout` and `finish` say in the `note` what such a stage lacks, and a break
-  on record is refused even there. Limits: a green commit excuses its stage even when it was made
-  while the attack was owed, so a run that never named the stage, or was cancelled and begun again,
-  passes; the commit check says NOT PROVEN when that commit is made, and the audit names it. Nor can
-  it be seen that work after the green is of the stage when its commit names no task, or that a green
-  is another plan's when no commit names a task of this stage and its gate is ticked. The attack
-  report is read as it stands: a verdict changed or an entry taken out by hand is not noticed, even where git
-  holds the earlier text, and a retry is taken on its word: an agent asked again gets no `dispatch` row, and the `start` row
-  Claude Code writes for it is not read.
-  Otherwise it is a `conflict` naming the task, the missing part and the command, and the
-  state is unchanged. A task named without its own `stage` is refused too. Opening a stage
-  with no task named asks nothing, of it or of those before it, until the next move: the sheet is written then. Neither does a later task, a
-  move back to a stage whose gate is ticked, or a stage whose tasks all say they build no check. A run that was inside
-  a stage before this rule goes on, and owes the sheet when it leaves. When the plan or the
-  sheet cannot be read the move is made and the receipt's `note` says so; the record audit
-  asks again. It sees that the parts are written, not that they are right.
 - `begin-round`: gate id; reserve exactly one round under recorded scope and ceiling.
   Concurrent beginnings cannot both succeed. Starting new work while waiting or
   complete is refused. The active round records the current authorization identity.
-  `failed`: a list of 1 to 16 short names, what this round is to fix, each in the
-  words that would name it if it came back. **The same failure forces a rethink.** The round is
-  refused with `strategy_review_due` (exit 5), the state unchanged, when the failure in hand —
-  what the last verification left, and what this round names — came back, or when two or more
-  rounds are complete at this gate. It came back when an earlier round here named it, when the
-  last round set out to fix it, or when it was gone inside the last round and is there again. One
-  first found in the last round and still there at its end is one sighting, however often it was
-  checked and whatever was committed or edited between. A rethink recorded since the last round
-  opens one; the refusal prints the call. The owner's ceiling is asked first and is unchanged.
-  It cannot tell that two names are one failure, that two gate ids are one gate, that a failure
-  missing from one check was only hidden by another, or that a rethink is any good. So go on
-  naming a failure a check could not reach. A round begun by 5.4.0 has no name on record, and
-  `recover` or `migrate` loses them: the receipt's `note` says so. The two-round rule is for these,
-  except two gate ids for one gate: it counts by gate id, as written, so keep one id. Rounds and names are
-  also kept per run. A new run of the plan counts from zero: after `finish`, a cancel or `release`,
-  and in another folder that takes up a handoff. `init` says so in the `note` when it replaces the
-  earlier run here, and cannot when that run is elsewhere or its state is gone. Names are compared without case, spacing or a last stop.
-  `failed` and the rethink are kept in the stored receipt and left out of the printed one.
 - `record-verification`: gate id, repair_revision, nonempty evidence reference,
-  checks mapping declared check ids to passed/failed; `failed`, the names of what failed, when
-  a check failed and only then. Require exact check coverage;
+  checks mapping declared check ids to passed/failed. Require exact check coverage;
   missing, wrong-gate and stale-code receipts cannot permit completion.
   The writer also binds a digest of raw tracked and untracked repair bytes,
   file modes, symlink targets, missing-file records and index identity;
@@ -218,12 +169,6 @@ charging work or replacing the snapshot. Limits are published by the module.
   finite and bounded in magnitude to 10^15, cost nonnegative, false-rejections a nonnegative count; absent measurements
   are null. Assessment is unknown, continue_repair, consider_redesign or owner_decision;
   alternative kind is repair/redesign/diagnosis and scope existing/new.
-  `shared_assumption` and `new_method`, both or neither, make it a **rethink**: what every fix
-  so far took for granted, and what is done differently now. It answers the rounds completed
-  when it was recorded, so it opens one round, the round after that needs another, and it is
-  refused while a round is open. A `new_method` this gate tried already is refused.
-  Names and rethinks are kept in the receipts, never in the snapshot's own fields: a session on
-  an older version refuses a snapshot with a field it does not know.
   An empty payload at two completed rounds returns strategy_review_due (exit 5)
   without changing state. Recording a reached authored checkpoint returns ok with
   an advisory summary; it never changes disposition, authority or round counts.
@@ -244,7 +189,13 @@ charging work or replacing the snapshot. Limits are published by the module.
   working state. The original blocker is retained in the migration receipt. All readers
   validate blocker shape and disposition/phase agreement even when integrity matches.
 - `finish`: evidence of plan close-out; require no active round and explicit
-  completion disposition. Publish terminal `complete`, then remove the run's pointer (where the git folder cannot be written it stays, and the receipt's `pointer` says so), so a
+  completion disposition. The plan itself must say that the work is over: a `**Completed:**` or
+  `**Abandoned:**` line, and where `**Completed:**` stands over a `[~]` stage-gate box, the plan's
+  own or that of a sub-plan a master links (one that cannot be read counts as one), a `**Blocked-accepted:**` line too, each at column 0, outside a code block and a comment, with text after its colon (`closeout_state.py`).
+  Otherwise it is a `conflict`: the message names what is there and does not count, and prints the
+  line to write; the state is unchanged. Where the plan file is gone the run ends and the `note` says
+  that no line was checked; one that is there and cannot be read is refused. Whether the line is
+  true is not seen. Publish terminal `complete`, then remove the run's pointer (where the git folder cannot be written it stays, and the receipt's `pointer` says so), so a
   new worktree under the same name can start; leave qualification separate.
 - `recover`: rebuilds a snapshot lost from under its pointer, at `--expected-revision 0`.
   Payload: `run_id` (the pointer's), plan, source, scope, gate, `rounds: {completed, budget,

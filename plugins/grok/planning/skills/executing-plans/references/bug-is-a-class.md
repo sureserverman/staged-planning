@@ -63,8 +63,7 @@ below, and one more round of it buys exactly one more member.
 Stop, reclassify the class by shape, and replace the enumeration with an assertion of the
 property. Say in the gate report that you changed technique and why. A round spent changing
 method is worth more than a round spent extending a list, and the remediation budget is not
-large enough to discover a set one member at a time. At a gate the state tool asks for this:
-`gate-failure-procedure.md` § The same failure forces a rethink.
+large enough to discover a set one member at a time.
 
 ## Naming the set
 

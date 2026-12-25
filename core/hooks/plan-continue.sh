@@ -32,9 +32,13 @@
 #                                     `blocked` are excluded (see the allow-list). An
 #                                     owned v2 run self-disables at `finish`
 #                                     (disposition complete, the snapshot kept as
-#                                     evidence); legacy state is deleted at close-out.
-#   3. The last assistant message   — matches PROMISE or ASK, and matches neither
-#                                     WAIT nor `ACTION NEEDED:`.
+#                                     evidence), but for a master whose own close-out
+#                                     is all that is left: the classifier says so;
+#                                     legacy state is deleted at close-out.
+#   3. The last assistant message   — on a legacy state, matches PROMISE or ASK, and
+#                                     matches neither WAIT nor `ACTION NEEDED:`. An
+#                                     owned run is sent on whatever the message says;
+#                                     a finished one, unless it says ACTION NEEDED.
 #
 # Measured against the 39 turn ends above: 7/7 of the bad stops caught, 0 of the 30
 # legitimate waits blocked, and 1 of the 2 others blocked — an announcement ending (a

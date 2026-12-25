@@ -598,6 +598,37 @@ def stale_message(state, now=None):
     return None
 
 
+def closeout_rules():
+    """closeout_state.py, the plugin's one reader of whether a plan is closed out."""
+    path = Path(__file__).resolve().parents[1] / "skills/executing-plans/scripts/closeout_state.py"
+    spec = importlib.util.spec_from_file_location("closeout_state", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def master_owed(state):
+    """The file name of the master whose own close-out is what a finished run leaves to do, or
+    None: also for a plan or a master that cannot be read, and for any fault."""
+    try:
+        master = closeout_rules().master_owed(Path(state["owner"]["root"]) / state["plan"])
+        return master and master.name
+    except Exception:
+        return None
+
+
+def only_the_line_is_left(state):
+    """"a line" or "two lines" when nothing of the run's plan is left but closing it, by the rule
+    `plan-state.py finish` refuses on (closeout_state.py). None for a plan that is gone or cannot
+    be read, and for any fault: it chooses between two reasons, never whether the turn ends."""
+    try:
+        module = closeout_rules()
+        plan = Path(state["owner"]["root"]) / state["plan"]
+        return module.only_the_line_is_left(module.read_plan(plan), plan)
+    except Exception:
+        return None
+
+
 def classify(inp):
     """The decision for one turn end. Never raises; anything unexpected allows."""
     try:
@@ -632,17 +663,32 @@ def _classify(inp):
             execution_state_module().validate(state)
         except Exception:
             return {'decision':'allow','notice':'plan-continue: state_error; diagnose the execution snapshot.'}
-        if state['disposition'] in ('working','repairing'):
+        # A finished run cannot be marked as waiting: there the words of the last message say it.
+        owed_by=(master_owed(state) if state['disposition']=='complete' and 'ACTION NEEDED' not in last_text else None)
+        if state['disposition'] in ('working','repairing') or owed_by:
             count=_int(inp.get('count'),0)
             if count>=_int(inp.get('max'),DEFAULT_MAX):
                 shown=max(-MAX_SHOWN_COUNT,min(count,MAX_SHOWN_COUNT))
                 return {'decision':'allow','system_message':_bounded(
                     lambda limit:guard_message(state,shown,limit))}
+            if owed_by:
+                return {'decision':'block','reason':_bounded(lambda limit:
+                    'master close-out owed: master-plans.md step 5. The run on '+clean(state['plan'],'the plan',limit)+
+                    ' is over and no sub-plan is left, but '+clean(owed_by,'its master',limit)+' has no closing line. '+
+                    "Tick this sub-plan's entry there and run its gate if that is still to do, then close the master. "+
+                    'If only the owner can settle what is left, end the turn with an ACTION NEEDED: block that asks.')}
             # A Stop event is a final turn boundary; commentary never reaches
             # this branch. Prose cannot revoke recorded scoped authorization.
+            owed=(only_the_line_is_left(state)
+                  if state['disposition']=='working' and not state['rounds']['active'] else None)
             return {'decision':'block','reason':_bounded(lambda limit:
                 'Continue authorized work for '+clean(state['plan'],'the plan',limit)+
-                ' — '+_where(state,phase,limit)+'. Qualification '+
+                ' — '+("close-out owed: write the plan's close-out line (close-out.md step 5), then end the run "
+                       'with plan-state.py finish, which names anything still owed. Every task is done and no gate check is left that this session can run'+
+                       ('; a `[~]` one needs a **Blocked-accepted:** line as well, and for one marked person-check the owner decides: '
+                        'step 5 says how to ask and how to hold' if owed=='two lines' else '')+
+                       '. The run is at ' if owed else '')+
+                _where(state,phase,limit)+'. Qualification '+
                 clean(state['qualification'],limit=limit)+
                 ' is separate from repair. Use plan-state.py to record a necessary dependency wait, '+
                 'owner decision or measured handoff; do not ask again to continue the recorded scope.')}

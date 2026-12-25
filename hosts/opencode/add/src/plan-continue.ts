@@ -11,7 +11,8 @@
  * The decision is core's: hooks/plan_continue_classify.py, shipped unchanged beside this
  * package's hooks. `--inputs` finds the repo root and reads the run state with its hardened
  * reader; the classifier then answers block (with the reason to send) or allow. An owned run
- * that is `working` or `repairing` continues; a recorded stop (set-blocker), a finished run,
+ * that is `working` or `repairing` continues, and so does a finished one when all that is left
+ * is its master's close-out; a recorded stop (set-blocker), any other finished run,
  * no run or stale state does not. This adapter adds only what OpenCode knows and the script
  * cannot:
  *   - it is on unless the server was started with OPENCODE_PLAN_CONTINUE=0 (or off,

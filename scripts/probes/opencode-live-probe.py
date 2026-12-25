@@ -343,7 +343,7 @@ def seed_run(package):
         with open(os.path.join(ws, ".gitignore"), "w") as fh:
             fh.write(".claude/\n")
         with open(os.path.join(ws, "plan.md"), "w") as fh:
-            fh.write(f"# Plan\n\n## Stage 1: birds\n\n### Task 1.1: {RUN_TASK}\n- **Status:** [ ]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n")
+            fh.write(f"# Plan\n\n## Stage 1: birds\n\n### Task 1.1: {RUN_TASK}\n- **Status:** [ ]\n")
         subprocess.run([sys.executable, state_script(package), "init", "--repo", ws, "--expected-revision", "0",
                         "--operation-id", "p1"], check=True, capture_output=True, text=True,
                        input=json.dumps({"plan": os.path.join(ws, "plan.md"), "source": "probe", "scope": "plan"}))

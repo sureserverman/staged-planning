@@ -1,14 +1,15 @@
 // plan-continue.ts: unless OPENCODE_PLAN_CONTINUE is 0, an `experimental.idle` turn end of the
 // session driving a plan run (the one whose shell command last wrote the run's state) whose
 // owned run is in flight and records no stop admits one synthetic message carrying the reason
-// the core classifier returns. Another session, a side chat, is never continued. A recorded stop, a finished run, no run, the cap, an
+// the core classifier returns. Another session, a side chat, is never continued. A recorded stop, a finished run (but for
+// one whose master is owed its own close-out), no run, the cap, an
 // interrupted turn, a child session, pending background work, the variable at 0, or a missing
 // or crashing classifier admits nothing, and the hook never throws. The count survives a
 // server restart: it lives in the repo's .claude/.
 import { describe, test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { call, fire, loadIndex, makePackage, pluginOf, recordingCtx, scratch, SHIPPED } from "./helpers.mjs";
 
@@ -28,7 +29,7 @@ function repoAt(how = "working") {
   const dir = scratch("repo");
   execFileSync("git", ["init", "-q", "--template=", dir], { stdio: "ignore" });
   writeFileSync(join(dir, ".gitignore"), ".claude/\n");
-  writeFileSync(join(dir, "plan.md"), "# Plan\n\n## Stage 1: s\n\n### Task 1.1: t\n- **Status:** [ ]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n");
+  writeFileSync(join(dir, "plan.md"), "# Plan\n\n## Stage 1: s\n\n### Task 1.1: t\n- **Status:** [ ]\n");
   if (how === "none") return dir;
   state(dir, "init", 0, { plan: join(dir, "plan.md"), source: "test owner", scope: "plan" });
   state(dir, "transition", 1, { phase: "task", stage: 1, task: "1.1", task_desc: "t" });
@@ -40,6 +41,7 @@ function repoAt(how = "working") {
                                    dependency: "a fresh session", remaining_work: ["Task 1.1"],
                                    reason: "rule context: test", handoff_id: "h-0123456789abcdef0123" });
   } else if (how === "finished") {
+    appendFileSync(join(dir, "plan.md"), "\n**Completed:** 2026-12-01 — done\n");
     state(dir, "finish", 2, { evidence: "test" });
   }
   return dir;
@@ -111,6 +113,30 @@ for (const how of ["blocked", "finished", "none"]) {
     assert.equal(rec.synthetics.length, 0, "red if it admits");
   });
 }
+
+test("the session that finished the last sub-plan is sent on to the master's close-out, until its line stands", async () => {
+  const repo = repoAt("none");
+  const master = (line) => writeFileSync(join(repo, "m-master-plan.md"), "# Master Plan: m\n\n## Sub-plans\n\n### Sub-plan 1: s\n"
+    + "- **Status:** [ ]\n- **Plan:** ./plan.md\n- **Depends on:** none\n**Gate:**\n- [ ] `true`\n\n" + line);
+  writeFileSync(join(repo, "plan.md"), readFileSync(join(repo, "plan.md"), "utf8")
+    .replace("# Plan\n", "# Project Plan: p\nMaster: ./m-master-plan.md\n").replace("[ ]", "[x]") + "\n**Completed:** 2026-12-01 — done\n");
+  master("");
+  state(repo, "init", 0, { plan: join(repo, "plan.md"), source: "test owner", scope: "plan" });
+  const printed = state(repo, "finish", 1, { evidence: "test" });
+  const messages = [said("Plan execution is complete.")];
+  const rec = await plugin({ repo, on: null, driven: false, messages });
+  assert.equal(await drive(rec, SID, `echo '{}' | python3 ${STATE} finish --repo . --expected-revision 1 --operation-id f1`, printed), "ok");
+  assert.equal(await idle(rec), "ok");
+  assert.equal(rec.synthetics.length, 1, "red if the run just ends");
+  assert.match(rec.synthetics[0].text, /^master close-out owed: master-plans\.md step 5/);
+  messages[0] = said("ACTION NEEDED: which tag?");
+  assert.equal(await idle(rec), "ok");
+  assert.equal(rec.synthetics.length, 1, "red if it talks over a question to the owner");
+  messages[0] = said("The master is closed.");
+  master("**Completed:** 2026-12-01 — sub-plans: 1\n");
+  assert.equal(await idle(rec), "ok");
+  assert.equal(rec.synthetics.length, 1, "red if a closed master is still owed");
+});
 
 test("on unless switched off: unset and 1 continue the run, 0 admits nothing", async () => {
   for (const on of [null, "1", ""]) {   // null: unset

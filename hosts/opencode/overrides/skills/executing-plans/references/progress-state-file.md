@@ -33,13 +33,13 @@ returns the original receipt.
 |------|-----------|---------|
 | Preflight starts, on the run's branch (after git bootstrap's branch or worktree) | `init` | `{"plan": "<plan path>", "source": "<the owner's request, quoted>", "scope": "plan"}` (optional `budget`, the plan's remediation budget) |
 | A stage opens (Step 3.0, before its first task) | `transition` | `{"phase": "task", "stage": 2}` — no task, so `owner-decision.py match` reads the stage the run is in, not the last gate. A `task` transition naming a `stage` and no `task` empties `task` and `task_desc`, so the bar shows `S2/…` and no task from the stage before. A `gate` transition keeps them, so the status-lag marker still reads the last task at the gate |
-| A task starts | `transition` | `{"phase": "task", "stage": 2, "task": "2.3", "task_desc": "<title>"}` — refused for the stage's first task until its sheet says what every case gives (Step 3.0); the refusal prints the command |
+| A task starts | `transition` | `{"phase": "task", "stage": 2, "task": "2.3", "task_desc": "<title>"}` |
 | A stage gate runs | `transition` | `{"phase": "gate", "stage": 2}` |
-| A remediation round starts, is verified, ends | `begin-round`, `record-verification`, `complete-round` | see the contract; the gate must first be named in a `transition` `gate` field. A `begin-round` refused with `strategy_review_due` prints the `strategy-review` call it waits for |
+| A remediation round starts, is verified, ends | `begin-round`, `record-verification`, `complete-round` | see the contract; the gate must first be named in a `transition` `gate` field |
 | A Stop condition halts execution | `set-blocker` | `disposition`, `prevented_operation`, `evidence`, `dependency`, `remaining_work` (contract) |
 | A handoff at a gate | `set-blocker` | the five Stop-condition fields with disposition `handoff`, plus the measured `reason` and the `handoff_id` minted by `handoff-envelope.py new-id` |
-| Close-out starts | `transition` | `{"phase": "closeout"}` — like a move to a later stage, refused until every case on the sheet names its test |
-| Close-out's last step | `finish` | `{"evidence": "<the Completed line and its commit>"}` |
+| Close-out starts | `transition` | `{"phase": "closeout"}` |
+| Close-out's last step | `finish` | `{"evidence": "<the Completed line and its commit>"}` — refused until the plan has its closing line, and while `**Completed:**` stands over a `[~]` gate box with no `**Blocked-accepted:**` line; the refusal prints the line to write |
 
 `show` (payload `{}`) prints the state and needs neither option.
 Readers (the gate checks, the next session) consume phase/task/plan projections and
@@ -58,7 +58,7 @@ Historical legacy display transitions:
 |------|-------|
 | Preflight starts | `phase: "preflight"` |
 | A task starts (incl. re-entering its Red-Green loop) | `phase: "task"`, `stage`, `task` ("2.3"), `task_desc` |
-| A stage gate runs | `phase: "gate"`, `stage`, and on a re-run `remediation_round` (+ `remediation_budget` if the plan overrode the default 2) |
+| A stage gate runs | `phase: "gate"`, `stage`, and on a re-run `remediation_round` (+ `remediation_budget` if the plan overrode the default 1) |
 | Close-out starts | `phase: "closeout"` |
 | A Stop condition halts execution | `phase: "blocked"`, `stage`/`task` if known, `note` (one line, e.g. "cycle budget exhausted") |
 | The executor stops at a stage gate on a `handoff` verdict from `context-usage.py` | `phase: "handoff"`, `stage`, `reason` (that script's `reason:` text verbatim, e.g. "context: … is 72.9% > 60%") |

@@ -66,7 +66,7 @@ off. When a session's turn ends while its plan's owned
 run is in flight and records no stop, the package's `experimental.idle` hook sends the
 session the reason to continue, and the session answers it in the same execution. The hook
 adds input; it never holds a turn. It leaves a turn ended at a recorded blocker, a measured
-handoff, a finished run, an interrupted turn, a subagent's session, a session other than the
+handoff, a finished run (unless only its master plan's close-out is left), an interrupted turn, a subagent's session, a session other than the
 one driving the run, and after `OPENCODE_PLAN_CONTINUE_MAX` continuations (default 25) with
 no progress. Switched off, a turn that ends waits for you: to carry on after a stop,
 start a session and name `executing-plans` again.
@@ -81,7 +81,8 @@ read as `limit_source=`. `compaction.buffer` and `compaction.auto` in your `open
 followed.
 
 When a session does compact while it drives a run, the package adds the run card before the
-model's next answer: the plan, the stage and task, and the calls that phase uses.
+model's next answer: the plan, the stage and task, and the calls that phase uses; after a
+sub-plan's `finish`, what its master is still owed.
 
 ## Hooks
 

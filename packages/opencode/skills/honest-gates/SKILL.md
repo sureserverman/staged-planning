@@ -91,19 +91,19 @@ Blocked = the real check cannot run here (no device/emulator, missing SDK, needs
 human testers, missing secret, network-restricted). Then:
 
 1. **Stop on that gate.** Do not advance to the next task or stage.
+   One exception: a plan's `person-check` (`executing-plans`): the run goes on.
 2. **Name the exact blocker** and the exact command that cannot run.
 3. **Try to unblock it for real** if it's in scope (stand up an emulator, install
-   the SDK package, wire the missing plugin). Resolving the blocker is always
-   preferred over escalating.
+   the SDK package, wire the missing plugin). That is always preferred
+   over escalating.
 4. **If it can't be unblocked here, escalate to the user** with the blocker and
    what you'd need. Mark the gate BLOCKED in your status, never green.
 5. **Write the checklist item as `- [~]`, never `- [x]` with a note explaining
    it away.** `[~]` is the gate checklist's BLOCKED state and it parses
    everywhere the plan tooling reads — a ticked box carrying
-   *(amended — exit 2; no hardware)* is a GREEN check to every reader, and the
-   prose that says otherwise is invisible to all of them: a plan with every
-   hardware-in-the-loop box ticked and annotated reads as finished. The annotation is still worth
-   writing; it goes beside the `[~]`, not instead of it.
+   *(amended — exit 2; no hardware)* is a GREEN check to every reader, whatever its prose says: a plan with every
+   hardware-in-the-loop box ticked and annotated reads as finished. The annotation goes
+   beside the `[~]`, not instead of it.
 
 Preflight blockers (repo/SDK/device marked FAILED) are BLOCKED gates by
 definition. Building "around" them and declaring later gates green is the exact
@@ -180,9 +180,7 @@ agent dispatch, so they are **untiered — they run at every review scope includ
    population the defect belongs to — as a *command*, in the commit: `grep -rl`,
    a list of siblings, every caller of the changed symbol. Fix every member, then
    derive one test from the set — a fix scoped from the one counterexample regenerates
-   on the next sibling. For a check that decides something, the set is its rule's cases:
-   every combination of what may vary, each expected result written before the code
-   (the stage's sheet, executing-plans Step 3.0).
+   on the next sibling.
 
 2. **Revert the fix; the suite must go red.** It binds a verdict-producing checker and a
    task the plan marks `Proof: required`. If it stays green you do not have a
@@ -191,16 +189,12 @@ agent dispatch, so they are **untiered — they run at every review scope includ
    rule 4a). No red, no record. A check that cannot fail is not
    evidence. One red proves one guard, so **each guard is
    independently reachable from a named test** — two guards that each keep the other's
-   fixture clean stay green with either deleted, and that is no test for either. For a
-   check whose output is a *verdict* rather than a value, the proof is a **mutation
-   battery, one mutation per guard**; a survivor is a guard with no test, and a masking
-   pair is its common shape (`references/reasons.md`).
+   fixture clean stay green with either deleted, and that is no test for either. (`references/reasons.md`)
 
    **Cost bound: one mutant per marked task, on the host, at its own `Test:`.** A device,
    VM or instrumented run is never the mutant's proof — on an expensive-suite project prove
    it against the host-side test guarding the same line, or record the device-only claim
-   with `prove-claim.py deviation --claim` — disclosed, never counted as proof. The battery is
-   for verdict-producing checkers; a marked product test gets one mutant, an unmarked one none.
+   with `prove-claim.py deviation --claim` — disclosed, never counted as proof. An unmarked test gets none.
 
 3. **Build fixtures from the requirement, never from observed behavior.** The
    moment a fixture is shaped by what the code currently does, it can no longer

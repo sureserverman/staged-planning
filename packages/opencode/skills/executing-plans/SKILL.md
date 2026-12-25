@@ -143,7 +143,7 @@ it (`references/plan-continue-hook.md`).
 ## The plan is the authorization — dispatch without a confirmation turn
 
 **A dispatch this plan mandates is a direct order, and you execute it without asking.** That
-covers a review the declared tier calls for, the attack on a stage's checks, and an evaluator the tier funds at a `(judgment)`
+covers a review the declared tier calls for and an evaluator the tier funds at a `(judgment)`
 gate — **each on the conditions `references/review-scope.md` already sets for it, never beyond
 them**. A `Dispatch: YES` task is not a mandated dispatch: whether it goes to a subagent is
 your call (Step 3.2), and when you choose to dispatch it you do not ask either. The rule
@@ -365,8 +365,9 @@ reviewable** — downgrading silently and openly produce the same diff.
 
 **What the tier gates** is both review tiers, the gate evaluator and `high`'s second pass. What it does **not** gate is the dispatch roster, the executor trailer,
 the dispatched-vs-inline reconciliation, honest-gates disclosure, the class sweep every
-surfaced bug requires, the attack on a stage's checks, and the plan's own tests and gate checks: those run at every tier
-including `none`.
+surfaced bug requires, and the plan's own tests and gate checks: those run at every tier
+including `none`. The line is cost — a mandate costing an
+agent dispatch is tiered, a mandate costing a line of text is not.
 
 **The format decides the review's SHAPE. The tier decides its DEPTH.** **Resolve a
 disagreement by the risk floor**, not by taking the lighter or the heavier option: touching a
@@ -386,7 +387,7 @@ For each stage in order:
 
 ### Step 3.0 — Test the stage's premise first, in the real environment
 
-A stage opens only when every stage in its `**Depends on:**` has a fully `[x]` gate: run `python3 <planning-plugin>/skills/executing-plans/scripts/plan-progress.py --stage-order-check --stage <N>` from the repo root first; exit 2 is a Stop condition.
+A stage opens only when every stage in its `**Depends on:**` has a passed gate: run `python3 <planning-plugin>/skills/executing-plans/scripts/plan-progress.py --stage-order-check --stage <N>` from the repo root first; exit 2 is a Stop condition.
 
 Every check after this point — tests, proofs, reviews — compares the code with the plan.
 None of them can tell you the plan is wrong about the world. So before the first task, find
@@ -402,7 +403,7 @@ out whether it is.
    A HIGH Risk line is an assumption by definition.
 3. **Check each one on the real environment, with what exists right now** — the attached
    device, the running service, the real CLI. Not the docs and not the code: one or two
-   commands each, before any code. Record them in the worksheet
+   commands each, run before any code is written for it. Record them in the worksheet
    `python3 <planning-plugin>/skills/executing-plans/scripts/stage-brief.py premise --plan <plan> --repo <repo> --stage <N>` writes
    (`proof/<plan>/stage-<N>/premise.md`): one entry per assumption — what was checked, the
    command, what came back, and a verdict. Commit it with the stage's first task (with
@@ -411,14 +412,11 @@ out whether it is.
    evidence and what it means for the Goal, and record the stop with `plan-state.py
    set-blocker` (`awaiting_owner_decision`). Do not build around it, and do not record it as
    a deviation: changing the plan is the owner's decision.
-5. **If one cannot be checked here**, its verdict is
+5. **If one cannot be checked here** (no device attached, no access), its verdict is
    `not checkable here — <why>`; carry on. The demo brief hands it to the evaluator.
-6. **Write this stage's sheet of cases before any code** (`stage-brief.py checks`, called
-   like `premise`): each `expected:` from the task's rule, never from the code's answer. The
-   first task is refused without it (`references/task-execution.md` § The cases come from the rule).
 
 A stage with no `**Outcomes:**` — nobody outside the code meets its result — has no premise
-worksheet to write; the other steps still apply to what its Risk line assumes.
+worksheet to write; steps 2–5 still apply to what its Risk line assumes.
 
 ### Step 3.1 — Identify what can run now
 
@@ -439,7 +437,7 @@ diagnose, fix one thing and retest, within the task's `Red-Green max cycles`; a 
 is a Stop condition. No task is "done" until its test is green.
 
 **Read `references/task-execution.md` now, unless this stage already has**: it holds loop
-rules 1–7, which other files cite by number. Rule 4b: a test for every case.
+rules 1–7, which other files cite by number.
 
 A task carrying `Proof: required` is proven, with its work staged, before its Status flips:
 
@@ -464,7 +462,7 @@ this step in full, and takes two reads. When every task in the stage is green:
 
 > **A gate is green only when its real command ran in the current environment and actually
 > passed.** If the real check cannot run here, the gate is BLOCKED, not green: write the item
-> `- [~]`, never a ticked box with a note, name the blocker and escalate.
+> `- [~]`, never a tick with a note, name the blocker and escalate, `person-check` aside.
 > **Never collapse BLOCKED into GREEN.** Commit first, then run it.
 
 1. **Run each check against its pass criterion**, in order; stop at the first failure. The
@@ -476,8 +474,7 @@ this step in full, and takes two reads. When every task in the stage is green:
    (`references/review-scope.md`, which also says when a recorded goal command stands in):
    `code-reviewer` over the stage diff, a second pass at `high`, and `general` as the evaluator
    at a `(judgment)` gate and at the plan's last gate, where `stage-brief.py demo` writes its
-   brief. A stage that builds a check gets its attack in
-   the same batch: `stage-brief.py attack` prints the brief. A review you ran yourself is a substitution, not a review; one that cannot be dispatched is a Stop condition.
+   brief. A review you ran yourself is a substitution, not a review; one that cannot be dispatched is a Stop condition.
 4. **Write the gate report**: its `dispatch:` line (dispatched-vs-inline counts, from the
    trailers) and its `review:` line (each review, the agent that ran it, the diff it saw),
    held to the dispatch log by `review-ledger-check.py`, whose exit 1 fails the gate.
@@ -493,7 +490,7 @@ A defect is fixed; the backlog is for what is not a defect. One that cannot be f
 escalates with its blocker named.
 
 **If the gate fails**, classify every finding, diagnose evidence-first, sweep the class, and
-re-verify narrowly. The budget is **2 rounds per gate** by default. Before a further round run
+re-verify narrowly. The budget is **1 round per gate** by default; then the owner's `spent-rounds` answer decides. Before a further round run
 `python3 <planning-plugin>/skills/executing-plans/scripts/plan-progress.py --budget-check`
 from the repo root: `budget_exhausted` is a Stop condition, and the printed token decides,
 never the exit status alone.
@@ -523,9 +520,9 @@ degraded context, and the plan file is already the handoff artifact.
 - **Stop on a measured reason, never by eye.** After each gate commit, in a separate call, run
   `python3 <planning-plugin>/skills/executing-plans/scripts/context-usage.py` from the repo root;
   on OpenCode it reads this session's context from OpenCode's own session store. Its rules —
-  **requested**, **context**, **dead weight**, **sub-plan boundary** — and **dated wait**
+  **requested**, **context**, **dead weight**, **sub-plan boundary** —
   decide `handoff`, which writes `RESUME HERE` and
-  `phase: "handoff"`. `unknown` never stops, no rule fires before a gate, and a stop without
+  `phase: "handoff"`; a **dated wait** stops. `unknown` never stops, no rule fires before a gate, and a stop without
   the script's `reason:` is not a legal stop (`references/session-handoff.md`).
 - **Resuming fresh:** a new session reads the Research Summary, `Status:` flips, handoff
   notes and the last `RESUME HERE` block — never by needing the prior transcript.
@@ -571,7 +568,7 @@ Stop immediately and escalate to the user when:
 - A stage gate's remediation budget is exhausted — the responsible task(s), or the defect class they belong to, were re-run and Critical findings remain (escalate with the residual list)
 - The plan contains an instruction you don't understand
 - A test cannot be run (missing fixture, unreachable service, unclear invocation)
-- **A mandated verification cannot be performed** — a review the gate requires, or the gate evaluator, cannot be dispatched, or the attack on the stage's checks. Reviewing the work yourself in its place, or proceeding unreviewed, is not a documented resolution; asking is. An execution dispatch that fails is not a stop: the task runs inline under `Executor: inline (dispatch failed)`
+- **A mandated verification cannot be performed** — a review the gate requires, or the gate evaluator, cannot be dispatched. Reviewing the work yourself in its place, or proceeding unreviewed, is not a documented resolution; asking is. An execution dispatch that fails is not a stop: the task runs inline under `Executor: inline (dispatch failed)`
 - Verifying the test requires modifying shared infrastructure (production DB, live service) — see Safety rails
 - **An Outcome cannot be met as written** — a task or the demo finds it wrong (one it cannot show here is a residual, no stop). Report it (`ACTION NEEDED:`) with the evidence and the options, and record it with `plan-state.py set-blocker` (`awaiting_owner_decision`): the next reader reads the snapshot, not prose. Do not drop or reword it yourself: `Stage N green` is checked against the Outcomes recorded in the Step 3.0 worksheet, and a change stands only with the owner's words quoted in its amendment note (`owner, <date>: "<their words>"`)
 - **The plan's premise is false** — Step 3.0, a task or the gate's demo shows that something the stage's Goal, Outcomes or Risk relies on does not hold in the real environment. Report the evidence (`ACTION NEEDED:`), what it means for the Goal, and the options you can see, and record it with `plan-state.py set-blocker` (`awaiting_owner_decision`). Building around it, or recording it as a deviation, is not a resolution: the plan is the owner's to change
@@ -591,16 +588,17 @@ one: it applies only when every qualifier of its `applies to:` holds. One naming
 task, stage or command, or one the plan does not have, does not apply; never reinterpret it
 to fit. `ask at execution` is no answer. A case no entry names stops and asks.
 
-**Four kinds of event take a standing answer instead**, written once for the whole plan
-(`Rule <kind>`): an Outcome the demo graded `not shown here`, before the merge
-(`unshown-outcome`); a defect outside the plan's tasks (`outside-defect`); a gate out of fix
-rounds (`spent-rounds`); a check that cannot run as written (`wrong-check`). At each, run
+**Five kinds of event take a standing answer**, one per plan
+(`Rule <kind>`): an Outcome `not shown here`, before the merge
+(`unshown-outcome`); a defect outside the tasks (`outside-defect`); a gate out of fix
+rounds (`spent-rounds`); a check that cannot run as written (`wrong-check`), or only a
+person can do (`person-check`, at close-out). At each, run
 `python3 <planning-plugin>/skills/executing-plans/scripts/owner-decision.py match --plan <plan> --rule <kind>`;
 an entry it lists is the owner's answer: act on it, cite its `OD-N`, and do not ask. It
-never confirms a command: the merge still needs its own entry or the owner's yes. Write an
-owner's mid-run answer to one of the four as a `Rule` entry, editing the kind's existing
+never confirms a command: the merge still needs its own entry or the owner's yes. Write a
+mid-run answer to one as a `Rule` entry, editing the kind's existing
 entry rather than adding a second, in the master's section naming the sub-plan it was asked
-in, unless the owner said it is for all.
+in, unless the owner said for all.
 
 **Never guess through a stop condition.** Ask — with OpenCode's `question` tool where this
 session allows it (`opencode run` denies it), else as a numbered prose question in the

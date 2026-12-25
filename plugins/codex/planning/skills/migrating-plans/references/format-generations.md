@@ -16,7 +16,7 @@ stage already open, never to a new one.
 | `G-OUTCOMES` | before 1.0 | A stage delivering to a person or another program says who meets it and what they get, under `**Outcomes:**` | Write Outcomes for the open stages a user meets, from the Goal and Research Summary |
 | `G-OWNER-MISSING` | 1.1.0 | The plan has `## Owner decisions`, or its `none` line | Ask the owner the catalog's questions (planning-projects' owner-decisions.md) and record the answers |
 | `G-OWNER-FORM` | 1.1.1 | One strict line per entry; `owner-decision.py check` exits 0 | Rewrite each entry in the strict form, keeping the owner's quoted words and date; an entry that cannot keep them is asked again |
-| `G-RULES` | 2.4.0 | Four `Rule <kind>` entries: outside-defect, spent-rounds, wrong-check, unshown-outcome | Ask the missing ones in the same owner round |
+| `G-RULES` | 2.4.0, 5.6.0 | Five `Rule <kind>` entries: outside-defect, spent-rounds, wrong-check, unshown-outcome, and since 5.6.0 person-check | Ask the missing ones in the same owner round |
 | `G-GATE-HEADING` | 1.2.0 | Each stage's gate is a `### Stage N Gate` heading over its `- [ ]` checks | Move the open stage's gate under the heading; drop "Stage gate" pseudo-tasks that only restate it |
 | `G-GOAL` | 2.3.0 | One `(goal)` check, in the final gate, sweeping the plan's goal; in a master, one per register `**Gate:**` | Write it for the final gate (or each open register entry) |
 | `G-ROUTING` | 2.0.0 | Dispatch routes through `../../executing-plans/references/stack-routing.md` | Replace the retired `dispatching-parallel-agents` path |
@@ -25,9 +25,7 @@ stage already open, never to a new one.
 | `G-REVIEW-SCOPE` | before 1.0 | Preflight declares `review-scope: <tier> — <reason>` | Declare it in a Preflight still to run |
 | `G-DRY-RUN` | 2.4.0 | A new plan records a `**Dry run**` block in Preflight | Regenerate through planning-projects, which runs and records it |
 
-From 3.1.0 to 5.2.0 the plan format did not change. From 5.5.0 a new plan's tasks carry
-`Decides:` and `Cases:` (`../../planning-projects/references/task-fields.md`). An older plan without
-them is not a gap, and `inspect` does not report CHECK-UNSTATED.
+From 3.1.0 to 5.2.0 the plan format did not change.
 
 **`V-<CLASS>`** is a failure that `validate-gate-checks.py` (plus its
 `TEST-COMMAND-AFTER-DASH` note) or `validate-dispatch.py --cutover 0000-01-01` reports over

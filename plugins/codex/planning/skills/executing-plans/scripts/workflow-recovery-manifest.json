@@ -3,6 +3,7 @@
   "state_groups": [
     "contract",
     "storage",
+    "finish",
     "rounds",
     "dispositions",
     "strategy"

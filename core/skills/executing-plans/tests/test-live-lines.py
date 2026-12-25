@@ -35,11 +35,12 @@ def load(rel):
 
 
 X, S = "skills/executing-plans/scripts/", "skills/"
-pp, cs = load("lib/plan_parser.py"), load(X + "check_sheet.py")
+pp = load("lib/plan_parser.py")
 audit, progress = load(X + "plan-flip-audit.py"), load(X + "plan-progress.py")
 envelope, dest = load(X + "handoff-envelope.py"), load(X + "handoff_destination.py")
 dispatch, migrate = load(S + "planning-projects/scripts/validate-dispatch.py"), load(S + "migrating-plans/scripts/plan-migrate.py")
 maturity = load(S + "project-maturity/scripts/maturity-get.py")
+closeout = load(X + "closeout_state.py")
 
 print("the rule, on the lines alone")
 # name: (lines, what is live, what is live where an unclosed one hides the rest; None = the same)
@@ -90,7 +91,6 @@ TASK = "### Task 1.2: live\n- **Status:** [ ]\n- **Dispatch:** YES\n"
 PLAN = "# Project Plan: x\n\n## Stage 1: one\n\n### Task 1.1: first\n- **Status:** [ ]\n\n{}\n" + TASK
 HANDOFF = "**RESUME HERE (2026-12-23):**\nhandoff_id: {}\n"
 READERS = {
-    "check_sheet": lambda t: [x["task"] for x in cs.task_lines(PLAN.format(t))],
     "plan-flip-audit": lambda t: [i for k, i in audit.plan_structure(PLAN.format(t)) if k == "task"],
     "plan-progress": lambda t: ["1.1"] + progress.dispatch_yes_tasks(PLAN.format(t)),
     "validate-dispatch": lambda t: re.findall(r"(?m)^### Task (\S+):", "\n".join(dispatch._unfenced(PLAN.format(t)))),
@@ -111,6 +111,10 @@ for trap, text in TRAPS.items():
     check(seen == ["testing"], f"maturity-get, {trap}: only the live section is seen ({seen})")
     example = text.format("- **Status:** [x] an example")
     codes = [c for c, *_ in pp.contract_warnings("# Plan: x\n\n" + example + "\n- **Status:** [!]\n")]
+    said = closeout.closeout_state("# Plan: x\n\n" + text.format("**Completed:** 2026-12-01 — x") + "\n**Abandoned:** 2026-12-01 — y\n")
+    check(said == "abandoned", f"closeout_state, {trap}: the live line decides ({said})")
+    said = closeout.closeout_state("# Plan: x\n\n" + text.format("**Abandoned:** 2026-12-01 — y") + "\n")
+    check(said == "open", f"closeout_state, {trap}: an example closes nothing ({said})")
     want = (["MARKER-IN-FENCE"] if "{}" in text else []) + ["STATUS-OUT-OF-CONTRACT"]
     check(codes == want, f"contract_warnings, {trap}: {want} ({codes})")
 

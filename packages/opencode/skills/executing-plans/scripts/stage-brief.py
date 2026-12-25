@@ -1,34 +1,13 @@
 #!/usr/bin/env python3
-"""stage-brief.py — the sheet a stage is built to and the reports its gate is judged on.
+"""stage-brief.py — the two reports a stage gate is judged on, generated from the plan.
 
     python3 stage-brief.py premise --plan <plan> --repo <repo> --stage N
-    python3 stage-brief.py checks  --plan <plan> --repo <repo> --stage N
-    python3 stage-brief.py attack  --plan <plan> --repo <repo> --stage N
     python3 stage-brief.py demo    --plan <plan> --repo <repo> --stage N
 
 `premise` (Step 3.0, before the first task) writes proof/<plan>/stage-N/premise.md:
 the stage's Goal, Outcomes and Risk, and an entry per assumption to fill in —
 what was checked, on the real environment, and what came back. It prints the
 file's path and what to do with it.
-
-`checks` (Step 3.0, before the first task) writes proof/<plan>/stage-N/checks.md: each
-task's `Decides:` and `Cases:` lines, and one line per combination of the cases with
-`expected:` and `test:` to fill. A task the plan gives no such lines, as an old plan does,
-gets them empty; fill them in the sheet, never in the plan, and run it again for its
-combinations. Above 48 it asks for the values that get one answer to be grouped. It adds
-what is missing and never changes a line that is there, and prints what is still owed
-before the stage may start.
-
-`attack` (at the stage's gate, once its work is committed) is for a stage that builds a check:
-an agent that did not build it tries to break it. It writes the report's form,
-proof/<plan>/stage-N/attack.md, and prints the brief: the Outcomes, each check's rule, evidence
-and blind spot, and the cases tried with what each gives, never the code. Pass it on EXACTLY as
-printed. Run it again when the agent has answered: it prints what the gate still finds owed, and
-the one thing to do next: an answer to finish, a break to fix and commit, the retry's form and the
-message for the same agent, or a form and the brief for another attack. It only adds to the
-report; a form of its own that is still as it wrote it makes way for the next. For a stage that
-builds no check and has no break on record it says so and writes nothing. The copy it tells the
-agent to make is of --repo alone, one repository.
 
 `demo` runs once per plan, at the last stage's gate. There it writes
 proof/<plan>/stage-N/demo.md with every stage's Outcomes quoted word for word,
@@ -45,19 +24,17 @@ that names what a person would need to show it.
 
 The `Stage N green` commit carries the premise worksheet, and the last stage's
 commit the demo worksheet too; the git hook checks them (plan-flip-audit's
-demo_problems / premise_problems). An existing premise or demo file is never
-overwritten: delete it to start again.
+demo_problems / premise_problems). An existing file is never overwritten:
+delete it to start again.
 
 Exit 0 written, already present, or not owed at this stage · 2 bad arguments,
-the stage has no Outcomes (premise), the plan has none (demo; Step 3.0 derives them
-first), the plan has no task under that stage or a file cannot be read (checks, attack), or
-the stage's sheet is not ready or the repo has no commit (attack).
+the stage has no Outcomes (premise), or the plan has none (demo); Step 3.0
+derives them first.
 """
 import argparse
 import importlib.util
 import json
 import re
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -72,16 +49,7 @@ def _audit():
     return mod
 
 
-def _sheet():
-    spec = importlib.util.spec_from_file_location("check_sheet", HERE / "check_sheet.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 PFA = _audit()
-CS = _sheet()
-RR = PFA.rr
 
 # The staleness probe lives in the plugin's lib/, not beside this file: loaded by
 # explicit path, as in plan-flip-audit.py, so a stale plugin-cache copy says so before
@@ -243,251 +211,6 @@ def premise(plan, repo, stage, text):
     print("on the real environment. Commit it with the stage's work; `Stage N green` needs it.")
 
 
-def checks(plan, repo, stage, text):
-    if not any(t["stage"] == stage for t in CS.task_lines(text)):
-        print(f"stage-brief: the plan has no task under a `## Stage {stage}` heading; nothing written.",
-              file=sys.stderr)
-        return 2
-    path = CS.sheet_path(repo, plan, stage)
-    try:
-        old = CS.read_sheet(path)
-        new = CS.write_sheet(text, old, stage, Path(plan).stem)
-        if new != old:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(new, encoding="utf-8")
-    except (OSError, ValueError) as e:
-        print(f"stage-brief: cannot read or write the sheet {path}: {e}", file=sys.stderr)
-        return 2
-    print(f"{'wrote' if old is None else 'nothing to add to' if new == old else 'added to'}: {path}")
-    owed = CS.sheet_problems(text, new, stage, False)
-    if owed:
-        print(f"Owed before the stage's first task ({len(owed)}):")
-    else:
-        owed = CS.sheet_problems(text, new, stage, True)
-        print(f"Ready to start. Owed before the stage closes ({len(owed)}):" if owed else
-              "Ready to start, and to close.")
-    for task, what in owed:
-        print(f"  Task {task}: {what}")
-    if owed:
-        print("A result comes from the rule, never from what the code returns; a test is named by its "
-              "file and case. Then run this again.")
-    r = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--", str(path)],
-                       capture_output=True, text=True)
-    if r.returncode == 0 and r.stdout.strip():
-        print("Not committed yet: this repo keeps proof/ in git, and `Stage N green` is judged on "
-              "the sheet its commit holds.")
-    return 0
-
-
-def tried_cases(sheet, task):
-    """The sheet's cases of a task, each with what the rule gives there; never the test's name."""
-    return [f"- {case} → {expected}" for case, found in CS._rows(sheet).get(task, {}).items()
-            for expected, _ in found]
-
-
-def check_block(text, sheet, stage):
-    """Each check of the stage as the attacker is told it."""
-    out = []
-    for t, _ in CS.attacked(text, sheet, stage):
-        own = next((x for x in CS.task_lines(sheet) if x["task"] == t["task"]), t)
-        said = own if t["lacks"]["Decides"] else t
-        files = CS.program_files(text, t["task"])
-        out += [f"Task {t['task']}: {t['title']}", f"  Its rule: {said['rule']}", f"  It reads: {said['evidence']}",
-                f"  It says it cannot tell: {said['blind']}",
-                "  The program: " + (", ".join(files) if files else "see the README and each program's --help"),
-                "  Cases already tried, and what each gives:"]
-        out += ["    " + line for line in tried_cases(sheet, t["task"])] + [""]
-    return "\n".join(out)
-
-
-ATTACK_BRIEF = """You are trying to break a check that someone else built. You did not write it and you owe it
-nothing. A check is a program that reads some evidence and says whether a rule holds. It is
-broken when it stays silent on something its rule says it must report, when it reports
-something its rule says is fine, or when it promises more than its evidence can show.
-
-Work like this:
-1. Read what is promised, what each check reads, and the cases already tried (below).
-2. Ask what those cases have in common. What do they all take for granted about the evidence,
-   the names, the order, the environment? Write that down first, after `Assumption:`.
-3. Attack each "it says it cannot tell" too. It is a claim, not an excuse: ask whether the promise
-   still holds there, and call the check broken where the promise says more than the blind
-   spot allows. A listed case is not settled either: hold what it gives up against the promise.
-4. Build cases that break the assumption, not more of the same kind. Try what a person doing
-   ordinary work would really produce before the exotic.
-5. Run each case for real, on input you make up. Beside each one that seems broken run a
-   control: the same input with one thing changed, where the check answers correctly.
-
-Rules:
-- Work in your own copy of commit {commit}, and nowhere else:
-    D=$(mktemp -d) && git -C {repo} archive {commit} | tar -x -C "$D"
-  Build it the way its README says. Never change the project's own folder; the report below is
-  the one file outside your copy that you write.
-- Do not read the program's source, its tests or the plan. Run it, and read what its user
-  reads: its output, `--help`, the README and the docs. The question is what it does, not how.
-- At most 45 cases. Finding nothing is a fair result: say so, and say what you tried.
-- Wait on any background job you start by its own completion (the harness notification,
-  `wait <pid>`, or a sentinel file the job writes last), never by searching for its name. Return
-  only after your background work has finished or been stopped, and say which.
-
-What is promised:
-{outcomes}
-
-The checks:
-
-{checks}How to run it, on this platform —
-{howto}
-"""
-REPORT_RULES = """Write your report into {path}
-It has a form. Leave the `Agent:` and `Commit:` lines as they are, and fill in the rest: under each
-check, one entry for each case you ran, copying the blank one. `Case:` says the case in one line,
-in your own words; `Ran:` the commands that build and run it, complete enough to repeat; `Came
-back:` what was printed, and the exit code; `Control:` the one thing changed and what came back;
-`Verdict:` `holds`, or `broken: <which words of the promise fail>`. Put output of more than a line
-in a code fence, `~~~~` when it holds ``` itself; start each line of a quoted report with `> `. Each check needs at least one case that is not on its list above.
-Return the same entries in your reply, with the breaks first, worst first.
-"""
-
-
-def git_said(repo, *args):
-    """What git prints, or None when it fails or is not there."""
-    try:
-        r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, errors="replace")
-    except OSError:
-        return None
-    return r.stdout.strip() if r.returncode == 0 else None
-
-
-def attack(plan, repo, stage, text):
-    def stop(why):
-        print(f"stage-brief: {why}", file=sys.stderr)
-        return 2
-    if not any(t["stage"] == stage for t in CS.task_lines(text)):
-        return stop(f"the plan has no task under a `## Stage {stage}` heading; nothing written.")
-    path = CS.attack_path(repo, plan, stage)
-    try:
-        sheet = CS.read_sheet(CS.sheet_path(repo, plan, stage))
-    except (OSError, ValueError) as e:
-        return stop(f"cannot read the stage's sheet {CS.sheet_path(repo, plan, stage)}: {e}")
-    if owed := CS.sheet_problems(text, sheet, stage, False):
-        return stop(f"Stage {stage}'s sheet is not ready, and the brief is made from it "
-                    f"({PFA.shorter([f'Task {t}: {what}' for t, what in owed], 2)}). Run `checks` first.")
-    try:
-        report = CS.read_sheet(path, report=True)
-        if not CS.attacked(text, sheet, stage) and not CS.open_breaks(report) and not (report and RR.not_fixed(repo, plan, report)):
-            print(f"stage-brief: no attack is owed at Stage {stage}: none of its tasks builds a check; nothing written.")
-            return 0
-        head = git_said(repo, "rev-parse", "--verify", "--quiet", "HEAD")
-        if not head:
-            return stop(f"{repo} has no commit, and an attack is made on one: commit the stage's work first.")
-        head = head[:12]
-        if git_said(repo, "status", "--porcelain", "--", ".", ":(exclude)proof"):
-            print(f"stage-brief: some changes are not committed; the attack is on commit {head}, which does not hold them.",
-                  file=sys.stderr)
-        next_step(plan, repo, stage, text, sheet, path, report or "", head)
-    except (OSError, ValueError, RR.RecordError) as e:
-        return stop(f"cannot read the report {path}, or bring it up to date: {e}")
-    return 0
-
-
-def add_form(path, form, own):
-    """Put a form at the end of the report. Bytes that are there stay; only a form at the end that is
-    still, byte for byte, one of `own`, the ones this command wrote, makes way for it."""
-    data = path.read_bytes() if path.exists() else b""
-    for old in own:
-        if old and data.endswith(old.encode()):
-            data = data[:-len(old.encode())]
-            break
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data + (b"" if data.endswith(b"\n") or not data else b"\n") + form.encode())
-
-
-def next_step(plan, repo, stage, text, sheet, path, report, head):
-    """Say what the report owes and the one thing to do next: answers to finish come before a break to
-    try again, and that before another attack."""
-    rounds, same = CS.read_attack(report), lambda a, b: bool(a and b) and (a.startswith(b) or b.startswith(a))
-    owed, untold = RR.attack_owed(repo, plan, text, stage, sheet, report if report.strip() else None)
-    new = [what for what in owed if any(n in what for n in CS.NEW_ROUND)]
-    broke = [what for what in owed if any(n in what for n in CS.OPEN)]
-    waiting = []        # the forms at the end that nobody has answered
-    while rounds[:len(rounds) - len(waiting)] and rounds[-1 - len(waiting)]["blank"]:
-        waiting.insert(0, rounds[-1 - len(waiting)])
-    answered = len(waiting) < len(rounds)
-
-    def brief(commit):
-        outcomes = PFA.stage_outcomes(text, stage) or [PFA.stage_fields(text, stage).get("goal", {}).get("text", "(the plan states none)")]
-        print(ATTACK_BRIEF.format(commit=commit, repo=shlex.quote(repo), outcomes="\n".join(f"- {o}" for o in outcomes),
-                                  checks=check_block(text, sheet, stage), howto=PLATFORM_HOWTO[platform(repo)]))
-        print(REPORT_RULES.format(path=path))
-
-    def said(mark=""):
-        print(f"{mark}Owed before anyone builds on Stage {stage}'s checks ({len(owed)}), in {path}:")
-        for what in owed:
-            print(f"{mark}  {what}")
-    if not owed:
-        print(f"Nothing is owed: Stage {stage}'s checks were tried, and no break is open. Commit the report with the stage, "
-              "unless proof/ is kept out of git.")
-        if untold:
-            print(f"Not checked, so say it in the gate report: {untold}")
-        return
-    if len(new) + len(broke) < len(owed) and answered:
-        said()
-        print("Finish the report first: each line says what is missing or wrong in it. Ask the agent that wrote it for what only it can "
-              "say. If it cannot be reached any more, take its unfinished entry out. Then run this again.")
-        return
-    if broke:
-        no_fix = lambda broke_at, now: RR._no_fix(repo, plan, broke_at, now)  # noqa: E731
-        again = [(c, at) for c, at, _ in RR.not_fixed(repo, plan, report)]
-        retry = CS.retry_form(report, head, no_fix, again)
-        if not retry:
-            said()
-            print("Fix each break, or add the test that shows the case holds. Then run this again on a later commit: it "
-                  "writes the retry's form and the message for the same agent.")
-            return
-        key = lambda rs: {(r["agent"], c["task"], c["words"]) for r in rs for c in r["cases"]}  # noqa: E731
-        now = [r for r in waiting if r["kind"] == "Retry" and same(r["commit"], head)]
-        wanted = CS.read_attack(retry)
-        if key(wanted) <= key(now):
-            wanted = now
-        else:
-            add_form(path, retry, [CS.retry_form(report, r["commit"], no_fix, again, handed=False) for r in waiting if r["commit"]])
-        since = next((git_said(repo, "log", "--format=- %s", f"{at['commit']}..HEAD") for _, at in CS.open_breaks(report) + again if at["commit"]), None)
-        met = {r["agent"] for r in rounds if not r["blank"]}
-        said("# ")
-        print(f"# The retry's form is at the end of: {path}\n# Send everything below this line, unchanged, to the same agent"
-              f"{'s, each its own cases' if len(wanted) > 1 else ''}: {'; '.join(r['agent'] or '(not named)' for r in wanted)}.\n"
-              "# If it cannot be reached any more, who tries again is the owner's to decide: name the new agent after\n"
-              "# that round's `Agent:` with the owner's words, `<type and id> — owner: \"<words>\"`, and run this again.\n")
-        if any(r["agent"] not in met for r in wanted):
-            print("You take over from another agent. This is the brief it had; the cases for you come after it.\n")
-            brief(head)
-        print(f"The breaks reported were answered. Try them again on commit {head}, the rules of your brief as before:\n"
-              f"    D=$(mktemp -d) && git -C {shlex.quote(repo)} archive {head} | tar -x -C \"$D\"\n\nTo try again, each with its control:")
-        print("\n".join(f"- {c['words']}" for r in wanted for c in r["cases"]))
-        print(f"\nWhat changed since:\n{since or '- (not known)'}\n\nThe checks, as they stand now:\n\n{check_block(text, sheet, stage)}"
-              "Then try at most 10 new cases aimed at what changed.\n")
-        print(REPORT_RULES.format(path=path).replace("Each check needs at least one case that is not on its list above.\n",
-              "Your cases stand under the last `## Retry`; leave their words as they are, and add the new ones there.\n"))
-        return
-    if waiting and waiting[-1]["kind"] == "Attack" and waiting[-1]["agent"]:    # somebody is named on it: it is theirs, commit and all
-        commit = waiting[-1]["commit"] or head
-        print(f"# The blank form in {path} names {waiting[-1]['agent']}. Wait for its report. If it ended without one,\n"
-              f"# empty that `Agent:` line and run this again. Its brief, for commit {commit}, is below.\n")
-        brief(commit)
-        return
-    form = CS.attack_round(text, sheet, stage, head)
-    if not (rounds and report.endswith(form)):
-        add_form(path, form if report.strip() else CS.attack_form(text, sheet, stage, Path(plan).stem, head),
-                 [CS.attack_round(text, sheet, stage, r["commit"]) for r in waiting if r["commit"]])
-    if answered or not rounds and report.strip():
-        said("# ")
-    print(f"# The form is at the end of: {path}\n# Dispatch a fresh agent that built none of this, with the description `Stage {stage} attack`\n"
-          "# and everything below this line, unchanged. Then put its type and id after `Agent:` in the report,\n"
-          "# and run this command again: it says what is still owed.\n")
-    if answered:
-        print(f"The report holds an earlier round. Write only under its last `## Attack`, the one on commit {head}.\n")
-    brief(head)
-
-
 def demo(plan, repo, stage, text):
     nums = stage_numbers(text)
     last = nums[-1] if nums else stage
@@ -608,7 +331,7 @@ def main(argv=None):
     _warn_if_stale()
     ap = ExampleParser(description=__doc__.split("\n")[0], example=(
         'python3 <planning-plugin>/skills/executing-plans/scripts/stage-brief.py premise --plan <plan> --repo <repo> --stage 1'))
-    ap.add_argument("kind", choices=("premise", "checks", "attack", "demo"))
+    ap.add_argument("kind", choices=("premise", "demo"))
     ap.add_argument("--plan", required=True)
     ap.add_argument("--repo", default=".")
     ap.add_argument("--stage", required=True, type=int)
@@ -619,8 +342,6 @@ def main(argv=None):
         print(f"stage-brief: cannot read the plan: {e}", file=sys.stderr)
         return 2
     repo = str(Path(a.repo).resolve())
-    if a.kind in ("checks", "attack"):
-        return (checks if a.kind == "checks" else attack)(a.plan, repo, a.stage, text)
     if a.kind == "premise" and not PFA.stage_outcomes(text, a.stage):
         print(f"stage-brief: Stage {a.stage} has no **Outcomes:** — derive them first "
               "(executing-plans Step 3.0, item 1).", file=sys.stderr)

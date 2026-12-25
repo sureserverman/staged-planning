@@ -8,11 +8,13 @@ JSON, and asserts: silence when idle/broken (never a traceback), the Status
 counts via the shared lib/plan_parser.py regexes, the bar geometry, the per-phase
 glyphs, walk-up discovery from a subdirectory, and staleness marking.
 """
+import atexit
 import contextlib
 import hashlib
 import importlib.util
 import inspect
 import io
+import itertools
 import json
 import os
 import re
@@ -24,6 +26,11 @@ import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE.parent / "scripts" / "plan-progress.py"
@@ -801,16 +808,16 @@ def case_scan_cache():
     srcdir = tmp / "src"
     srcdir.mkdir()
     copies = []
-    for real in (Path(mod.__file__), Path(mod._PARSER)):
+    for real in (Path(mod.__file__), Path(mod._PARSER), Path(mod._CLOSEOUT)):
         dst = srcdir / real.name
         dst.write_bytes(real.read_bytes())
         copies.append(dst)
-    real_file, real_parser = mod.__file__, mod._PARSER
+    real_file, real_parser, real_closeout = mod.__file__, mod._PARSER, mod._CLOSEOUT
     try:
-        mod.__file__, mod._PARSER = str(copies[0]), copies[1]
+        mod.__file__, mod._PARSER, mod._CLOSEOUT = str(copies[0]), copies[1], copies[2]
         before = mod.rule_signature()
-        check(before is not None and len(before) == 2,
-              f"rule_signature() reads the two files it is pointed at ({before})")
+        check(before is not None and len(before) == 3,
+              f"rule_signature() reads the three files it is pointed at ({before})")
 
         # Timestamp-only change: content is the rule, so this must NOT invalidate.
         os.utime(copies[0], ns=(10 ** 18, 10 ** 18))
@@ -825,7 +832,11 @@ def case_scan_cache():
         # ...and so must one to the contract file the rule imports from.
         copies[1].write_bytes(copies[1].read_bytes() + b"\n# an edit\n")
         check(mod.rule_signature() not in (before, after_a),
-              "editing lib/plan_parser.py changes it too — both files are the rule")
+              "editing lib/plan_parser.py changes it too — each file is part of the rule")
+        after_b = mod.rule_signature()
+        copies[2].write_bytes(copies[2].read_bytes() + b"\n# an edit\n")
+        check(mod.rule_signature() not in (before, after_a, after_b),
+              "editing closeout_state.py changes it too")
 
         # A source file that vanishes must decline the cache, not raise.
         copies[0].unlink()
@@ -835,7 +846,7 @@ def case_scan_cache():
             gone = f"RAISED {type(e).__name__}: {e}"
         check(gone is None, f"an unreadable rule source returns None, never raises ({gone})")
     finally:
-        mod.__file__, mod._PARSER = real_file, real_parser
+        mod.__file__, mod._PARSER, mod._CLOSEOUT = real_file, real_parser, real_closeout
 
     print("  a broken cache is discarded, never raised on:")
     for label, blob in [("truncated JSON", '{"version": 1, "signa'),
@@ -1194,8 +1205,14 @@ def case_master_plans_are_countable():
     check((d2, t2) == (1, 1), f"`### Sub-plan 01 — title` is counted (got {d2}/{t2})")
 
     closed = MASTER_PLAN + "\n**Completed:** 2026-08-05 — all sub-plans green\n"
+    check(mod.plan_is_eligible(closed, by_heading), "a master closed over sub-plans that are not there stays eligible")
+    links = re.findall(r"\*\*Plan:\*\* (?:\[.*?\]\()?([^)\s]+)", MASTER_PLAN)
+    for link in links:
+        (tmp / link).write_text("# Project Plan: s\n\n**Completed:** 2026-08-04 — done\n")
     check(not mod.plan_is_eligible(closed, by_heading),
           "a master carrying **Completed:** is not eligible")
+    for link in links:
+        (tmp / link).unlink()
     # By design: the non-master rule ("authored, never started, earns no
     # bar") does not apply to masters. A master with no sub-plan yet begun is
     # work the project has committed to; its bar reads 0/N. Asserted, so the
@@ -3064,6 +3081,77 @@ def case_stage_order():
     shutil.rmtree(tmp, ignore_errors=True)
 
 
+MARKED = ("a person looks *(person-check: the owner looks at the screen)*", "a person taps (person-check: Ann (or Bo) taps it)",
+          "a **person** looks. *(Person-Check: owner, at the bench)*.", "a (b) c *(person-check: the owner)*  ")
+UNMARKED = {"there but empty": ("a *(person-check:)*", "a *(person-check: )*", "a *(person-check)*", "a *(person-check: <who does what>)*", "a (person-check: …)"),
+            "elsewhere in the line, in code or on the next line": (
+                "*(person-check: the owner looks)* and the log is clean", "a `*(person-check: the owner looks)*`",
+                "a ~~*(person-check: the owner looks)*~~", "a\n  *(person-check: the owner looks)*", "a\n*(person-check: the owner looks)*"),
+            "none": ("a", "a person looks", "pending the owner", "a (the owner looks)")}
+
+
+def case_person_check():
+    """A `[~]` that waits for a person lets the next stage open; no other `[~]` and no `[ ]` does."""
+    print("a gate box only a person can clear, at the stage order check:")
+    mod = load_module()
+    ran, wrong = 0, []
+    for note, texts in {"at the line's end": MARKED, **UNMARKED}.items():
+        for text in texts:
+            for box in ("- [x]", "- [ ]", "- [~]", "- [~ N/A]", "- [~blocked]", "* [~]", "1. [~]", "* [ ]", "- [-]"):
+                plan = (f"# Project Plan: x\n\n## Stage 1: a\n\n### Stage 1 Gate\n\n- [x] `true`\n{box} {text}\n\n---\n\n"
+                        "## Stage 2: b\n\n**Depends on:** Stage 1 gate passing\n")
+                opens = box == "- [x]" or "~" in box and note == "at the line's end"
+                got = mod.unpassed_dependencies(plan, 2)
+                ran += 1
+                if [n for n, _ in got] != ([] if opens else [1]) or got and got[0][1] != f"line 8: {(box + ' ' + text).splitlines()[0][:120].strip()}":
+                    wrong.append(f"{box} {text!r}: {got}")
+    check(not wrong and ran == 162, f"{ran} boxes hold the next stage or let it open, by the rule: " + "; ".join(wrong[:8]))
+    case_register_holds_a_sub_plan()
+
+
+def case_register_holds_a_sub_plan():
+    """A `[~]` in the master's `**Gate:**` of an entry this sub-plan depends on holds its stages."""
+    print("a sub-plan's stage, against its master's register:")
+    note, wrong, ran = "*(person-check: the owner looks)*", [], 0
+    for box in ("- [x] a", "- [ ] a", "- [~] a", "* [~ N/A] a", f"- [~] a {note}", f"- [~] a {note} <!-- wk 3 -->"):
+        for deps, needs in (("Sub-plan 1", True), ("none", False), ("Sub-plans 3 and 1", True), ("Sub-plan 3", False)):
+            for closing in ("", "**Blocked-accepted:** 2026-01-02 — no board\n"):
+                with tempfile.TemporaryDirectory() as d:
+                    entry = "### Sub-plan {}: s\n- **Status:** [{}]\n- **Plan:** ./s{}-plan.md\n- **Depends on:** {}\n**Gate:**\n{}\n\n"
+                    Path(d, "j-master-plan.md").write_text("# Master Plan: j\n\n## Sub-plans\n\n" + entry.format(1, "x", 1, "none", box)
+                        + entry.format(2, " ", 2, deps, "- [ ] b") + entry.format(3, "x", 3, "none", "- [x] c") + closing)
+                    Path(d, "s2-plan.md").write_text("# Project Plan: s\nMaster: ./j-master-plan.md\n\n## Stage 1: a\n\n### Task 1.1: t\n- **Status:** [ ]\n")
+                    r = subprocess.run([sys.executable, str(SCRIPT), "--stage-order-check", "--stage", "1", "--plan", str(Path(d, "s2-plan.md"))],
+                                       capture_output=True, text=True, cwd=d)
+                    ran, held = ran + 1, needs and ("[ ]" in box or "~" in box and note not in box and not closing)
+                    if r.returncode != (2 if held else 0) or held != ("Sub-plan 1" in r.stderr and box in r.stderr):
+                        wrong.append(f"{box!r}, depends on {deps}, accepted {bool(closing)}: {r.returncode} {r.stderr[:160]}")
+    check(not wrong, f"{ran} registers hold the sub-plan or let it go on: " + "; ".join(wrong[:5]))
+    for s1, code in (("**Abandoned:** 2026-01-02 — dropped\n", 0), ("", 2)):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "j-master-plan.md").write_text("# Master Plan: j\n\n" + entry.format(1, "~", 1, "none", "- [ ] a") + entry.format(2, " ", 2, "Sub-plan 1", "- [ ] b"))
+            Path(d, "s1-plan.md").write_text("# Project Plan: s\n\n" + s1)
+            Path(d, "s2-plan.md").write_text("# Project Plan: s\nMaster: ./j-master-plan.md\n\n## Stage 1: a\n")
+            r = subprocess.run([sys.executable, str(SCRIPT), "--stage-order-check", "--stage", "1", "--plan", str(Path(d, "s2-plan.md"))],
+                               capture_output=True, text=True, cwd=d)
+            check(r.returncode == code, f"an abandoned sub-plan holds nobody, another does: {s1.strip()!r} gives {r.returncode} {r.stderr[:120]}")
+    spec = importlib.util.spec_from_file_location("closeout_state", SCRIPT.with_name("closeout_state.py"))
+    co = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(co)
+    wrong = []
+    for box, blocked in (("- [x] a", False), ("- [ ] a", False), ("- [~] a", True), ("1. [~] a", True), (f"- [~] a {note}", True)):
+        for accepted in ("", "**Blocked-accepted:** 2026-01-02 — no board\n"):
+            with tempfile.TemporaryDirectory() as d:
+                done = "**Completed:** 2026-01-02 — commits: abc1234\n"
+                Path(d, "s1-plan.md").write_text("# Project Plan: s\n\n### Stage 1 Gate\n- [x] a\n\n" + done)
+                master = Path(d, "j-master-plan.md")
+                master.write_text(f"# Master Plan: j\n\n### Sub-plan 1: s\n- **Status:** [x]\n- **Plan:** ./s1-plan.md\n**Gate:**\n{box}\n\n" + done + accepted)
+                got = co.closeout_state(master.read_text(), master)
+                if got != ("blocked-unaccepted" if blocked and not accepted else "completed"):
+                    wrong.append(f"{box!r}, accepted {bool(accepted)}: {got}")
+    check(not wrong, "a master is not closed over a `[~]` in its own register, a person's check included: " + "; ".join(wrong))
+
+
 def case_palette_contrast():
     """Every palette colour is legible on a light terminal as well as a dark one.
 
@@ -3225,9 +3313,9 @@ def case_json_spans():
     cases = [
         ("blocked + dim note", dict(plan=str(pplan), phase="blocked", stage=1, task="1.2", note="budget gone"),
          head1 + [("✘ blocked", R, False), (" ", None, False), ("budget gone", None, True)]),
-        ("gate, round 1 of 2", dict(plan=str(plan), phase="gate", stage=2, remediation_round=1),
+        ("gate, round 1 of 2", dict(plan=str(plan), phase="gate", stage=2, remediation_round=1, remediation_budget=2),
          head2 + [("◆ S2 gate", P, False), (" ", None, False), ("↻1/2", Y, False)]),
-        ("gate, round 2 of 2", dict(plan=str(plan), phase="gate", stage=2, remediation_round=2),
+        ("gate, round 2 of 2", dict(plan=str(plan), phase="gate", stage=2, remediation_round=2, remediation_budget=2),
          head2 + [("◆ S2 gate", P, False), (" ", None, False), ("↻2/2", R, False)]),
         ("preflight, a task ticked: drawn as the first open task",
          dict(plan=str(plan), phase="preflight", stage=2),
@@ -3421,7 +3509,7 @@ def case_json_mode():
     write_state(repo, plan=str(plan), phase="gate", stage=2, remediation_round=1)
     g = (jdoc(run_json(repo, env=env)).get("groups") or [{}])[0]
     check((g.get("phase"), g.get("remediation_round"), g.get("remediation_budget"))
-          == ("gate", 1, 2), f"json: gate round 1 of the default budget 2 ({g})")
+          == ("gate", 1, 1), f"json: gate round 1 of the default budget 1 ({g})")
 
     write_state(repo, plan=str(plan), phase="task", stage=2, task="2.2",
                 updated=(datetime.now(timezone.utc) - timedelta(hours=30)).isoformat())
@@ -4170,6 +4258,198 @@ def case_reader_lock_fallbacks():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def case_closeout_state(progress):
+    """closeout_state.py: every combination of its rule, against what the rule gives."""
+    spec = importlib.util.spec_from_file_location("closeout_state", SCRIPT.with_name("closeout_state.py"))
+    co = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(co)
+    done, dropped = "**Completed:** 2026-12-01 — commits: abc1234", "**Abandoned:** 2026-12-01 — superseded"
+    lines = {"none": [], "Completed": [done], "Abandoned": [dropped], "both": [done, dropped]}
+    ways = {"a line of its own": [lambda ls: "\n".join(ls), lambda ls: "\r\n".join(ls)],
+            "in a code block or comment, or with nothing after its colon": [
+                lambda ls: "```markdown\n" + "\n".join(ls) + "\n```",
+                lambda ls: "~~~\n" + "\n".join(ls),               # a block nobody closed hides the rest
+                lambda ls: "<!--\n" + "\n".join(ls) + "\n-->",
+                lambda ls: "<!-- " + " ".join(ls) + " -->",
+                lambda ls: "\n".join(l.split(":**")[0] + ":**" for l in ls) + "\nThe next paragraph.",
+                lambda ls: "\n".join("  " + l for l in ls)]}      # indented: not at column 0
+    gates = {"every box ran": ("x", ""), "one box `[~]`": ("~", ""),
+             "one box `[~]`, accepted": ("~", "**Blocked-accepted:** 2026-12-01 — no board here\n")}
+    ran = 0
+    with tempfile.TemporaryDirectory() as td:
+        def plan(box, accepted):
+            return ("# Project Plan: X\n\n## Stage 1: S\n\n### Task 1.1: a\n- **Status:** [x]\n\n"
+                    f"### Stage 1 Gate\n\n- [x] `true`\n- [{box}] `the board answers`\n\n---\n\n{accepted}\n")
+        for (line, ls), (way, forms), (gate, (box, accepted)), master in itertools.product(
+                lines.items(), ways.items(), gates.items(), (False, True)):
+            if line == "none" and way != "a line of its own":
+                continue                                            # nothing is written anywhere
+            for n, form in enumerate(forms):
+                path = Path(td) / ("2026-12-01-x-master-plan.md" if master else "2026-12-01-x-plan.md")
+                text = plan(box, accepted)
+                if master:
+                    (Path(td) / "2026-12-01-x-sub-01-plan.md").write_text(text)
+                    text = ("# Master Plan: X\n\n## Sub-plans\n\n### Sub-plan 1: A\n- **Status:** [x]\n"
+                            "- **Plan:** ./2026-12-01-x-sub-01-plan.md\n\n")
+                text += form(ls) + "\n"
+                want = ("open" if line == "none" or way != "a line of its own" else
+                        "completed" if line == "Completed" and gate != "one box `[~]`" else
+                        "blocked-unaccepted" if line == "Completed" else "abandoned")
+                got = co.closeout_state(text, path)
+                ran += 1
+                if got != want:
+                    check(False, f"closeout state: {line}; {way} ({n}); {gate}; master {master}: {want} (got {got})")
+                over = co.closeout_state(text, path) in ("completed", "abandoned")
+                if progress.plan_closed_out(text, path) != over:
+                    check(False, f"closeout state: plan-progress agrees: {line}; {way} ({n}); {gate}; master {master}")
+    check(ran == 2 * 3 * 2 + 3 * 3 * 2 * 8, f"closeout state: every combination and form ran ({ran})")
+    accepted_in_block = plan("~", "```\n**Blocked-accepted:** 2026-12-01 — an example\n```\n") + done + "\n"
+    check(co.closeout_state(accepted_in_block) == "blocked-unaccepted",
+          "closeout state: an acceptance inside a code block accepts nothing")
+    no_reason = plan("~", "**Blocked-accepted:**\n\nThe next paragraph.\n") + done + "\n"
+    check(co.closeout_state(no_reason) == "blocked-unaccepted",
+          "closeout state: an acceptance with no reason accepts nothing")
+    shown = plan("x", "") + "```\n### Stage 9 Gate\n- [~] an example\n```\n" + done + "\n"
+    check(co.closeout_state(shown) == "completed", "closeout state: a `[~]` inside a code block blocks nothing")
+    case_gate_spellings(co)
+    case_master_links(co)
+    case_near_markers(co, plan("x", ""))
+
+
+DONE_LINE = "\n**Completed:** 2026-12-01 — commits: abc1234\n"
+
+
+def case_gate_spellings(co):
+    """Where a box stands decides whether it is a gate's, not how the gate is written: under any
+    heading it is one, except in Preflight, Deferred, a sub-plan's entry and a task's own steps."""
+    head = "# Project Plan: X\n\n## Stage 1: S\n\n### Task 1.1: a\n- **Status:** [x]\n\n"
+    gates = ["### Stage 1 Gate", "### Stage 1 gate", "### Stage 1 Gate (final)", "#### Stage 1 Gate", "## Stage 1 Gate", "### Stage 1: Gate",
+             "### Stage 1 Gate — device", "### Gate", "### **Stage 1 Gate**", "### Final Gate", "### Stage 7-light gate", "### Stage 1 Gate:",
+             "### Stage 1 Gate ###", "Stage 1 Gate\n------------", "Stage 1 Gate\n============", "**Stage Gate:**", "**Stage 1 Gate**", "- **Gate**", "### Stage gate", "### Stage A Gate",
+             "### Stage 1 Gate  ✅ PASSED 2026-12-01", "### The checks", "## Master Gate — run at close-out"]
+    inside = ["- [{}] run", "* [{}] run", "+ [{}] run", "1. [{}] run", "2) [{}] run", "  - [{}] run", "-\t[{}] run", "- [{}]: run", "- **Device:** [{}] run",
+              "#### Device\n\n- [{}] run", "##### Device\n\n* [{}] run", "Device\n------\n\n- [{}] run", "```\n### a comment\n```\n- [{}] run", "- [{}]"]
+    states = {"~": "blocked", "~ N/A": "blocked", " ~": "blocked", " ": "open", "  ": "open", "-": "open", "!": "open", "": "open", "N/A": "open",
+              " x": "open", "x": "done", "X": "done"}
+    wrong, ran = [], 0
+    for gate, box, (mark, state) in itertools.product(gates, inside, states.items()):
+        text = f"{head}{gate}\n\n- [x] `true`\n{box.format(mark)}\n\n## Deferred\n\n- [ ] later\n- [~] later\n"
+        got = ([s for _, s, _ in co.gate_boxes(text)], co.closeout_state(text + DONE_LINE), co.only_the_line_is_left(text))
+        want = (["done", state], "blocked-unaccepted" if state == "blocked" else "completed",
+                {"blocked": "two lines", "open": None, "done": "a line"}[state])
+        ran += 1
+        if got != want:
+            wrong.append(f"{gate!r} {box.format(mark)!r}: {got}, not {want}")
+    for section, own, (mark, state) in itertools.product(("## Preflight", "## Deferred"), ("### Stage 1 Gate", "### Gate"), states.items()):
+        text = f"{head}{section}\n\n- [~] not a gate's\n\n{own}\n\n- [{mark}] run\n"
+        ran += 1
+        if [s for _, s, _ in co.gate_boxes(text)] != [state]:
+            wrong.append(f"{own} under {section}, [{mark}]: {co.gate_boxes(text)}")
+    # What stands elsewhere, or is no box: it neither blocks a plan nor holds it open.
+    gate = "### Stage 1 Gate\n\n- [x] a\n"
+    for other in ("- [{}] a step of the task", "#### Steps\n\n- [{}] a", "## Preflight\n\n- [{}] a", "## Preflight\n\n### Tools\n\n- [{}] a",
+                  "Preflight\n---------\n\n- [{}] a", "### Deferred\n\n- [{}] a", "### Task 1.2: b\n- **Status:** [x]\n- [{}] a step",
+                  gate + "\n### Task 1.2: the gate's own script\n- **Status:** [x]\n- [{}] a step", gate + "- a [{}] in the middle",
+                  gate + "- [ x](a link)<!-- {} -->", gate + "```\n- [{}] an example\n```", gate + "<!--\n- [{}] a note\n-->"):
+        for mark in "~ ":
+            text = head + other.format(mark) + "\n"
+            got = (co.closeout_state(text + DONE_LINE), co.only_the_line_is_left(text))
+            ran += 1
+            if got != ("completed", "a line"):
+                wrong.append(f"{other.format(mark)!r}: {got}")
+    # The plan's title hides nothing, and a heading is a task's or a sub-plan's only in the form of one.
+    for title, gate in itertools.product(("# Project Plan: X", "# Sub-plan 2: the close-out", "# Preflight", "# Task 1.1: x", "# Deferred work"),
+                                         ("### Stage 1 Gate", "### Task 1.1 gate", "### Task gate", "## Sub-plan 2", "### Sub-plan dependencies", "---", "### Deferred device checks", "## Deferred device checks", "### Preflight for stage 2",
+                                          "**Verification:**", "**Acceptance criteria:**")):
+        for mark, state in (("~", "blocked"), (" ", "open")):
+            text = f"{title}\n\n### Task 1.1: a\n- **Status:** [x]\n\n{gate}\n\n- [{mark}] run\n"
+            ran += 1
+            if [s for _, s, _ in co.gate_boxes(text)] != [state]:
+                wrong.append(f"{title} over {gate}, [{mark}]: {co.gate_boxes(text)}")
+    # Brackets with a path or a time in them are no blocked check.
+    for line, held in (("- [~/.bashrc] edited", False), ("- [~/a.json](./a.json)", False), ("- [~5 min] full suite", False), ("- [~me/notes] read", False),
+                       ("- [~] ", True), ("- [~N/A] no board", True), ("- [~blocked] a", True), ("- [~: no phone] a", True), ("- [~(no phone)] a", True), ("- [~?] a", True)):
+        ran += 1
+        if (co.closeout_state(f"{head}{gate}\n\n{line}\n" + DONE_LINE) == "blocked-unaccepted") is not held:
+            wrong.append(line)
+    for plain in ("## Preflight", "## Preflight (once, before Stage 1)", "## Preflight checks", "### Deferred", "### Deferred: later", "## **Deferred**", "## Preflight ##"):
+        ran += 1
+        if co.closeout_state(f"{head}{gate}\n\n{plain}\n\n- [~] a\n" + DONE_LINE) != "completed":
+            wrong.append(plain)
+    check(not wrong and ran == (127 + 23 * 14 * 12 + 2 * 12 * 2 + 24), f"gate spellings: {len(wrong)} of {ran} wrong: " + "; ".join(wrong[:6]))
+
+
+def case_master_links(co):
+    """A master closed over a sub-plan's `[~]`: whatever form its link takes, and not over one that is
+    abandoned or accepted; what is named is the sub-plan's own line. One nobody could read blocks too."""
+    sub = "# Project Plan: S\n\n## Stage 1: S\n\n### Task 1.1: a\n- **Status:** [x]\n\n### Stage 1 Gate\n\n- [~] the board answers\n"
+    subs = {"closed": (sub + DONE_LINE, True), "no closing line": (sub, True), "abandoned": (sub + "\n**Abandoned:** 2026-12-01 — dropped\n", False),
+            "accepted": (sub + DONE_LINE + "**Blocked-accepted:** 2026-12-01 — no board\n", False), "no block": (sub.replace("[~]", "[x]") + DONE_LINE, False),
+            "accepted only in a code block": (sub + DONE_LINE + "```\n**Blocked-accepted:** 2026-12-01 — an example\n```\n", True),
+            "accepted with no reason": (sub + DONE_LINE + "**Blocked-accepted:**\n\nThe next paragraph.\n", True),
+            "abandoned only in a code block": (sub + "```\n**Abandoned:** 2026-12-01 — an example\n```\n" + DONE_LINE, True),
+            "a block only in a code block": (sub.replace("[~]", "[x]") + "\n```\n### Stage 9 Gate\n\n- [~] an example\n```\n" + DONE_LINE, False),
+            "gone": (None, "cannot be read"), "over the size limit": (sub.replace("[~]", "[x]") + DONE_LINE + "a line of text\n" * 80000, "cannot be read"),
+            "a folder": ("", "cannot be read"), "abandoned, and it lists none": ("# Master Plan: S\n\n**Abandoned:** 2026-12-01 — dropped\n", False),
+            "a master that lists none": ("# Master Plan: S\n" + DONE_LINE, "its register cannot be read")}
+    wrong, ran = [], 0
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "2026-12-01-x-master-plan.md"
+        for (name, (text, blocks)), link in itertools.product(subs.items(), (
+                "./s-plan.md", "s-plan.md", "[s-plan.md](./s-plan.md)", "`./s-plan.md`", "<./s-plan.md>", "./s-plan.md *(moved)*",
+                "[s](./s-plan.md#stage-1)", '[s](./s-plan.md "first")', "[s](<./s-plan.md>)", "./s-plan.md#stage-1")):
+            at = Path(td) / "s-plan.md"
+            at.rmdir() if at.is_dir() else at.unlink(missing_ok=True)
+            if name == "a folder":
+                at.mkdir()
+            elif text is not None:
+                at.write_text(text)
+            says = blocks if isinstance(blocks, str) else "s-plan.md line 10"
+            blocks = bool(blocks)
+            master = f"# Master Plan: X\n\n## Sub-plans\n\n### Sub-plan 1: A\n- **Status:** [x]\n- **Plan:** {link}\n" + DONE_LINE
+            state, owed = co.closeout_state(master, path), co.owed(master, path, "2026-12-02")
+            ran += 1
+            if state != ("blocked-unaccepted" if blocks else "completed") or bool(owed) != blocks \
+                    or blocks and says + (": - [~] the board answers" if "line" in says else "") not in owed:
+                wrong.append(f"{name}, {link}: {state}; {owed}")
+            if blocks and co.owed(master + "\n**Blocked-accepted:** 2026-12-01 — known\n", path, "2026-12-02"):
+                wrong.append(f"{name}, {link}: the master's own acceptance does not close it")
+            if blocks and says not in (co.owed(master + "\n**Blocked-accepted:**\n\nProse.\n", path, "2026-12-02") or ""):
+                wrong.append(f"{name}, {link}: an acceptance with no reason hides which box is owed")
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "2026-12-01-x-master-plan.md"
+        (Path(td) / "s-plan.md").write_text(sub.replace("[~]", "[x]") + DONE_LINE)
+        good = "### Sub-plan 1: A\n- **Status:** [x]\n- **Plan:** ./s-plan.md\n"
+        for entry, why in ((good, None), ("### Sub-plan 1: A\n- **Status:** [x]\n", "it links no plan file"),
+                           (good.replace("- **Plan", "* **Plan"), None), (good.replace("Plan:**", "Plan**:"), None), (good.replace("Plan:", "File:"), "it links no plan file"),
+                           (good + "\n### Sub-plan 1 handoff\n\nAll fine.\n", None), (good.replace("./s-plan.md", "[s][ref]"), "cannot be read"),
+                           ("- **Status:** [x]\n", "it lists no `### Sub-plan N:` entry"), (good + "\n### Subplan B\n- **Status:** [x]\n", "Subplan B cannot be read"),
+                           (good + "\n### Sub-plan dependencies\n\nB waits for A.\n", None), (good + "\n## Rollback\n\n- **Plan:** revert the merge\n", None),
+                           (good + "\n## Later\n\n- **Plan:** ./gone-plan.md\n", "gone-plan.md cannot be read"),
+                           (good.replace("### Sub-plan 1: A", "### 1. A"), None)):
+            owed = co.owed("# Master Plan: X\n\n" + entry + DONE_LINE, path, "2026-12-02")
+            ran += 1
+            if (owed is not None) if why is None else why not in (owed or ""):
+                wrong.append(f"the entry {entry!r}: {owed}")
+    check(not wrong and ran == 14 * 10 + 13, f"master links: {len(wrong)} of {ran} wrong: " + "; ".join(wrong[:4]))
+
+
+def case_near_markers(co, plan):
+    """Which spellings close a plan, and what the refusal says of one that does not."""
+    closes = ["**Completed:** 2026-12-01", "## Completed: 2026-12-01", "## **Completed:** 2026-12-01", "**Completed:** <!-- by hand --> 2026-12-01"]
+    not_so = {"Completed: tasks 1.1 and 1.2; stage 2 is next": "it is not written", "**Completed: tasks 1.1**": "it is not written",
+              "**Completed**: 2026-12-01": "it is not written", "### Completed: 2026-12-01": None, "##Completed: 2026-12-01": None, "##**Completed:** 2026-12-01": None, "Abandoned: the first approach": "it is not written",
+              "**Completed:** <!-- 2026-12-01 -->": "nothing stands after its colon", "**Completed:**": "nothing stands after its colon",
+              " **Completed:** 2026-12-01": "it does not start", "- **Completed:** 2026-12-01": None}
+    wrong = [f"{l!r} must close" for l in closes if co.closeout_state(plan + l + "\n") != "completed"]
+    for line, why in not_so.items():
+        text = plan + line + "\n"
+        said = co.owed(text, "x-plan.md", "2026-12-02") or ""
+        if co.closeout_state(text) != "open" or (f"does not count: {why}" not in said if why else "does not count" in said):
+            wrong.append(f"{line!r}: {co.closeout_state(text)}: {said}")
+    check(not wrong, "near markers: " + "; ".join(wrong))
+
+
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="plan-progress-test-"))
     repo = tmp / "repo"
@@ -4217,7 +4497,7 @@ def main():
     print("gate remediation round (optional schema field):")
     write_state(repo, plan=str(plan), phase="gate", stage=2, remediation_round=2)
     _, out = run(repo)
-    check("↻2/2" in out, "remediation round rendered against the default budget of 2")
+    check("↻2/1" in out, "remediation round rendered against the default budget of 1")
     write_state(repo, plan=str(plan), phase="gate", stage=2,
                 remediation_round=3, remediation_budget=4)
     _, out = run(repo)
@@ -4234,8 +4514,8 @@ def main():
         write_state(repo, plan=str(plan), phase="gate", stage=2,
                     remediation_round=1, remediation_budget=bad_budget)
         proc, out = run(repo)
-        check(proc.returncode == 0 and "↻1/2" in out,
-              f"malformed remediation_budget ({bad_budget!r}) falls back to default 2")
+        check(proc.returncode == 0 and "↻1/1" in out,
+              f"malformed remediation_budget ({bad_budget!r}) falls back to default 1")
 
     print("preflight / closeout / blocked phases:")
     # Nothing ticked: a ticked task under `preflight` is drawn as the next task instead.
@@ -4321,12 +4601,14 @@ def main():
     case_handoff_phase()
     case_alignment_and_composition()
     case_blocked_gate_renders()
+    case_closeout_state(load_module())
     case_status_lag_warns()
     case_label_first_open_task()
     case_budget_check()
     case_dispatch_check()
     case_dispatch_log()
     case_stage_order()
+    case_person_check()
     case_palette_contrast()
     case_json_mode()
     case_recovered_marker()

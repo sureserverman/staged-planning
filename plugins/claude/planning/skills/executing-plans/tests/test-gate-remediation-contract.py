@@ -495,23 +495,6 @@ def main():
           "completed/active accounts" in gate_fail and "begin-round" in gate_fail
           and "state_error" in gate_fail,
           "validated state, active completion or new-round admission is unnamed")
-    # The state tool refuses the round; a text that does not say so sends the agent to read a
-    # refusal it was never told of. Every host's fork is read, where the source tree has them.
-    src = next((p for p in Path(__file__).resolve().parents if (p / "hosts").is_dir() and (p / "core").is_dir()), None)
-    forks = {"this copy": (REFS / "gate-failure-procedure.md").read_text(encoding="utf-8")}
-    for host in ("codex", "opencode") if src else ():
-        forks[host] = (src / "hosts" / host / "overrides/skills/executing-plans/references/gate-failure-procedure.md"
-                       ).read_text(encoding="utf-8")
-    for host, fork in forks.items():
-        rethink = section(fork, r"(?m)^## The same failure forces a rethink", r"(?m)^## ")
-        for what, want in (("the refusal", r"strategy_review_due"), ("that a named failure is back", r"failure comes back"),
-                           ("that two rounds are complete", r"two rounds"), ("the assumption to record", r"`shared_assumption`"),
-                           ("the method to record", r"`new_method`"), ("what is named, and when", r"`failed`"),
-                           ("that it opens one round", r"opens one round"), ("the owner's limit", r"limit")):
-            check(f"the rethink, {host}: says {what}", re.search(want, rethink) is not None,
-                  "the section is absent" if not rethink else rethink[:200])
-    check("a repeat finding is sent to the rethink", re.search(r"The same failure forces a rethink",
-          (REFS / "bug-is-a-class.md").read_text(encoding="utf-8")) is not None, "bug-is-a-class.md does not name it")
     check("exhaustion routes to escalation, not to another round",
           re.search(r"escalat", gate_fail, re.I) is not None,
           "the on-exhaustion path is not named, so the natural next move is the "
@@ -1689,7 +1672,7 @@ def main():
                      r"### Step 3\.0 — Test the stage's premise", r"### Step 3\.1")
     check("Step 3.0 runs --stage-order-check before a stage opens",
           "--stage-order-check" in step30
-          and affirms_claim(step30, r"fully `\[x\]` gate"),
+          and affirms_claim(step30, r"has a passed gate"),
           "nothing stops a stage from opening ahead of the gate it waits on")
 
     # 15. Live-evidence remediation. A fix fitted to one capture passes its fake and fails
@@ -1722,7 +1705,7 @@ def main():
     # 16. Code rewritten late in a gate gets a reader. An Important fix is closed by
     #     re-running its own scope, with no second review, so new code written in the
     #     budget's final round could merge with nobody having read it. These pin both
-    #     definitions, the review (or its battery stand-in), its tier bound and the record.
+    #     definitions, the review, its tier bound and the record.
     redesign = section(gfp, r"(?m)^## A redesign the gate closes on", r"(?m)^## ")
     check("gate-failure-procedure: § A redesign the gate closes on present", bool(redesign),
           "no redesign section")
@@ -1732,12 +1715,11 @@ def main():
     check("redesign: a redesign is defined",
           affirms_claim(redesign, ws(r"A \*\*redesign\*\* is a new file or function, or a replacement of logic the review read")),
           "the redesign definition is absent")
-    check("redesign: closing on new code nobody read buys one review of that diff, or a battery entry",
+    check("redesign: closing on new code nobody read buys one review of that diff",
           # The subject is an absence ("no review has read"), so it is pinned by presence;
           # the obligation it carries is screened.
           re.search(ws(r"A redesign no review has read when the gate closes"), redesign) is not None
-          and affirms_claim(redesign, ws(r"gets one review of the redesign's diff alone"))
-          and affirms_claim(redesign, ws(r"or a deterministic substitute")),
+          and affirms_claim(redesign, ws(r"gets one review of the redesign's diff alone")),
           "new code nobody read can still close on its own scope re-run")
     check("redesign: keyed to the gate closing green or on an exhausted budget",
           affirms_claim(redesign, ws(r"whether the gate closes green or on an exhausted budget")),
@@ -1755,8 +1737,7 @@ def main():
           and re.search(ws(r"Below tier `light`, nothing is added"), redesign) is not None,
           "the tier bound, or the below-light clause, is absent")
     check("redesign: the review-line form is stated",
-          "`round K: redesign — reviewed by <subagent_type>`" in redesign
-          and "`round K: redesign — battery <name>`" in redesign,
+          "`round K: redesign — reviewed by <subagent_type>`" in redesign,
           "the record form is unspecified")
 
     # 16b. Both exceptions pinned, the one-review rule, the

@@ -37,7 +37,7 @@ class Finished(unittest.TestCase):
 
     def single(self):
         return ('# Project Plan: synthetic\n## Stage 1: Work\n### Task 1.1: Work\n'
-                '- **Status:** [x]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n### Stage 1 Gate\n- [x] synthetic check\n'
+                '- **Status:** [x]\n### Stage 1 Gate\n- [x] synthetic check\n'
                 '**Completed:** 2026-01-01 — synthetic\n')
 
     def op(self, name, payload):
@@ -114,7 +114,11 @@ class Finished(unittest.TestCase):
         self.assertFalse(self.finished().exists())
 
     def test_missing_closeout_and_pending_or_malformed_gate_are_refused(self):
-        for text in (self.single().replace('**Completed:** 2026-01-01 — synthetic\n', ''),
+        closed = '**Completed:** 2026-01-01 — synthetic\n'
+        for text in (self.single().replace(closed, ''),
+                     self.single().replace(closed, 'Completed: task 1.1\n'), self.single().replace(closed, '```\n' + closed + '```\n'),
+                     self.single().replace(closed, '**Completed:**\n\nThe next paragraph.\n'),
+                     self.single().replace('- [x] synthetic check', '- [x] synthetic check\n\n#### Device\n\n* [~] board'),
                      self.single().replace('- [x] synthetic check', '- [ ] synthetic check'),
                      self.single().replace('- [x] synthetic check', '- [~] synthetic check'),
                      self.single().replace('- [x] synthetic check', '- [x] synthetic check\n- [!] invalid'),

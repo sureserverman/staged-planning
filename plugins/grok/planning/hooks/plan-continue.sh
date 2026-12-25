@@ -4,9 +4,12 @@
 #
 # WHAT IT DOES. As on Claude Code: a Stop hook may return {"decision":"block","reason":…},
 # which keeps the turn going and hands `reason` to the model, and this one returns it only
-# when the session opted in, a plan is in flight (.claude/plan-progress.json, phase
-# preflight/task/gate or an owned run still working), and the last assistant message
-# matches the shared classifier's PROMISE or ASK and not its WAIT or `ACTION NEEDED:`.
+# when the session opted in and .claude/plan-progress.json holds one of these:
+#   * an owned run still working or repairing, whatever the last message says;
+#   * a finished one with only its master's close-out left, unless the message carries
+#     `ACTION NEEDED`;
+#   * a legacy state in phase preflight/task/gate, when the message matches the shared
+#     classifier's PROMISE or ASK and not its WAIT or `ACTION NEEDED:`.
 #
 # WHAT DIFFERS ON GROK, AND WHY (measured by scripts/probes/grok-probe.sh, grok 2.0.15):
 #   * The last message. Grok's Stop input carries it as `last_assistant_message` (clipped

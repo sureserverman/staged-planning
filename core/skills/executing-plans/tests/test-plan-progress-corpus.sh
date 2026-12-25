@@ -35,6 +35,8 @@ SCRIPT="$HERE/../scripts/plan-progress.py"
 
 TMP="$(mktemp -d)"
 trap 'chmod -R u+rwX "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
+# The reader keeps its lock files in the temporary folder: they go with TMP.
+export TMPDIR="$TMP"
 
 fail=0
 cases=0

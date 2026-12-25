@@ -58,6 +58,7 @@ def _load(name, filename):
 
 
 pp = _load("staged_planning_plan_parser", "plan_parser.py")
+co = _load("closeout_state", "../skills/executing-plans/scripts/closeout_state.py")
 
 # The sibling skills whose checks the open part is held to. They ship beside this skill
 # in every build, as lib/ does.
@@ -76,7 +77,7 @@ GAPS = {
     "G-OUTCOMES": "no open stage carries `**Outcomes:**` (before 1.0)",
     "G-OWNER-MISSING": "no `## Owner decisions` section (1.1.0)",
     "G-OWNER-FORM": "`owner-decision.py check` refuses the section (1.1.1)",
-    "G-RULES": "fewer than the four `Rule <kind>` entries (2.4.0)",
+    "G-RULES": "fewer than the five `Rule <kind>` entries (four since 2.4.0, person-check since 5.6.0)",
     "G-GATE-HEADING": "an open stage's gate is not a `### Stage N Gate` heading (1.2.0)",
     "G-GOAL": "the final gate has no `(goal)` check, or every gate has one (2.3.0)",
     "G-ROUTING": "the open part cites the retired `dispatching-parallel-agents` path (2.0.0)",
@@ -594,8 +595,8 @@ def inspect_master(path, text, s, repo):
         subs.append(row)
     acts = {r["action"] for r in subs}
     sts = {r["state"] for r in subs}
-    abandoned, _, _ = pp.plan_terminal_state(text)
-    if pp.COMPLETED_RE.search(text):
+    abandoned = co.stands("abandoned", text)
+    if co.stands("completed", text):
         state, action = "completed", "skip"
     elif abandoned:
         state, action = "abandoned", "skip"
@@ -631,13 +632,13 @@ def inspect_plan(path, repo=None, _sub=False):
         tasks.append({"id": t["id"], "title": t["title"], "stage": t["stage"],
                       "state": st, "evidence": ev})
     gates_open = any(g["state"] != "done" for st in s["stages"] for g in st["gate"])
-    abandoned, _, _ = pp.plan_terminal_state(text)
+    abandoned = co.stands("abandoned", text)
     states = {t["state"] for t in tasks}
     kind = kind_of(text, path)
     subs, files = None, [path]
     if kind == "master" and not _sub:
         state, action, subs, files = inspect_master(path, text, s, repo)
-    elif pp.COMPLETED_RE.search(text):
+    elif co.stands("completed", text):
         state, action = "completed", "skip"
     elif abandoned:
         state, action = "abandoned", "skip"
@@ -916,7 +917,7 @@ def _owner_name(owner):
 
 
 def _closed(text):
-    return bool(pp.COMPLETED_RE.search(text)) or bool(pp.plan_terminal_state(text)[0])
+    return co.closeout_state(text) != "open"
 
 
 def kept_findings(before, after):

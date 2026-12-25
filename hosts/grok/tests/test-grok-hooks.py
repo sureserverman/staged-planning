@@ -17,8 +17,10 @@ CLAUDE_PLUGIN_ROOT, CLAUDE_PROJECT_DIR, GROK_SESSION_ID).
   stop        opted in with GROK_PLAN_CONTINUE=1 and a plan in flight, a turn ending on a
               promise is blocked once; never again while stopHookActive is true; never on
               the session-end Stop (reason shutdown); not when the turn ends on a wait;
-              not in a session that did not opt in
+              not in a session that did not opt in; a finished run whose master has no
+              sub-plan left and no closing line is sent on, unless the message asks the owner
 """
+import atexit
 import datetime
 import json
 import os
@@ -27,6 +29,11 @@ import subprocess
 import sys
 import tempfile
 import shutil
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 FAILS = []
@@ -196,6 +203,29 @@ try:
           "a turn ending on a wait is not blocked")
     check(stop("Next is Task 2.3.", opt=None, sid="b4") == "allow",
           "a session that did not opt in is left alone")
+
+    # --- a finished run whose master has no sub-plan left
+    done = os.path.join(tmp, "done")
+    subprocess.run(["git", "init", "-q", "--template=", done], check=True)
+    with open(os.path.join(done, "one-plan.md"), "w") as fh:
+        fh.write("# Project Plan: one\nMaster: ./m-master-plan.md\n## Stage 1: W\n### Task 1.1: W\n- **Status:** [x]\n"
+                 "**Completed:** 2026-10-31 — done\n")
+    def master(line):
+        with open(os.path.join(done, "m-master-plan.md"), "w") as fh:
+            fh.write("# Master Plan: m\n## Sub-plans\n### Sub-plan 1: A\n- **Status:** [x]\n- **Plan:** ./one-plan.md\n"
+                     "- **Depends on:** none\n**Gate:**\n- [x] done\n\n" + line)
+    master("")
+    ps = os.path.join(out, "skills", "executing-plans", "scripts", "plan-state.py")
+    for rev, (op, payload) in enumerate((("init", {"plan": "one-plan.md", "scope": "fixture", "source": "owner: run it"}),
+                                         ("finish", {"evidence": "closed out"}))):
+        r = subprocess.run([sys.executable, ps, op, "--repo", done, "--expected-revision", str(rev), "--operation-id", f"d{rev}"],
+                           input=json.dumps(payload), capture_output=True, text=True, env=gitenv)
+        assert json.loads(r.stdout)["status"] == "ok", r.stdout + r.stderr
+    repo = done
+    check(stop("All done.", sid="c1") == "block", "finished run: the master's close-out is owed")
+    check(stop("ACTION NEEDED: which tag?", sid="c2") == "allow", "finished run: a turn that asks the owner ends")
+    master("**Completed:** 2026-10-31 — sub-plans: 1\n")
+    check(stop("All done.", sid="c3") == "allow", "finished run: a closed master lets the turn end")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

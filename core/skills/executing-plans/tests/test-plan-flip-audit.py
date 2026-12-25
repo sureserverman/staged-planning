@@ -22,7 +22,6 @@ and a named test here goes red.
 """
 import atexit
 import importlib.util
-import itertools
 import json
 import os
 import shlex
@@ -30,7 +29,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -54,10 +52,6 @@ def bad(msg, detail=""):
     if detail:
         for line in str(detail).splitlines():
             print(f"        | {line}")
-    if os.environ.get("SUITE_FAIL_FAST") == "1":   # the battery needs only the first FAIL
-        for d_ in _tmpdirs:
-            shutil.rmtree(d_, ignore_errors=True)
-        sys.exit(1)
 
 
 def run(*args, cwd=None):
@@ -106,7 +100,7 @@ def commit(repo, env, msg):
 
 
 # The checks that read the project repo: NOT RUN without --repo.
-NEEDS_REPO = {8, 9, 10, 12, 13, 14, 15, 16, 17}
+NEEDS_REPO = {8, 9, 10, 12, 13, 14, 15, 16}
 
 
 def newdir(label):
@@ -1384,7 +1378,7 @@ else:
 # M3: the same word twice is one signal, not two.
 d = newdir("dupw")
 (d / "p.md").write_text("# P\n\n**Gate:**\n"
-    "- [x] `make x` proves it. *(deferred pending a deferred bench slot — per §4, was: none)*\n")
+    "- [x] `make x` proves it. *(partial pending a partial bench slot — per §4, was: none)*\n")
 _, doc = run_json(str(d / "p.md"))
 if doc is not None and not findings_of(doc, 2):
     ok("the same qualifier twice is one signal, not two (kills M3)")
@@ -1424,9 +1418,10 @@ print("the two-signal rule, isolated from the lone-parenthetical rule")
 # Two weak terms in PROSE — no amendment parenthetical, so the lone-qualifier
 # rule cannot reach it and only the >=2 threshold can. Without this the two
 # rules mask each other: a mutation raising the threshold to 3 stays green
-# when every two-term fixture also sits inside a parenthetical.
+# when every two-term fixture also sits inside a parenthetical. A task's box, because in a
+# gate's the box's own words ("deferred to …") are reported whatever the threshold.
 d = newdir("two")
-(d / "p.md").write_text("# P\n\n**Gate:**\n"
+(d / "p.md").write_text("# P\n\n### Task 1.1: a step\n"
                         "- [x] The skipped step was deferred to a bench slot.\n")
 _, doc = run_json(str(d / "p.md"))
 hits = findings_of(doc, 2) if doc else []
@@ -1501,6 +1496,84 @@ else:
 # with no trace of the owner ever being asked. The owner's words are the only
 # evidence such a box can have, so a tick without them is the executor's say-so.
 print()
+print("finding 2 on a gate box — its own words say the check, or part of it, did not run")
+# case: unrun_words
+SAYS = {
+    "deferred as a predicate": ["ARM half deferred to Stage 6", "live restore deferred until the board is back", "sign-off deferred with owners",
+                                "**Deferred:** synthetic run only", "the live half is still deferred", "managed restore deferred.",
+                                "live eyeball deferred by the owner's rig", "restore deferred till May (a later stage)", "ARM deferred for now", "deferred on ARM",
+                                "image loading is deferred until the image is in view"],
+    "beside a negation, a count or a name of something else": [
+        "passes with no failures; ARM deferred to Stage 6", "passes with no failures (ARM skipped)", "does not touch the driver; ARM deferred to Stage 6",
+        "couldn't run here, deferred to Stage 6", "build (no ARM runner, skipped)", "amd64 passes; arm64 deferred to Stage 6", "Task 4.2 deferred to Stage 6",
+        "green (Windows 11 skipped)", "stage 3 deferred to the release", "on 14 of 16 boards, 2 deferred to Stage 6"],
+    "in a short last remark, or before a commit": ["passes on x86 — ARM skipped", "passes on x86; the ARM half omitted.", "passes — ARM skipped for now", "passes — the two ARM boards were skipped",
+                                                   "passes — ARM skipped due to a broken board", "passes — ARM skipped at Ana's request", "passes — skipped on ARM, a broken board",
+                                                   "passes — ARM skipped when the board went offline", "passes — x86 ran and ARM skipped", "passes — Ana skipped the ARM half",
+                                                   "passes — skipped the ARM half", "passes — skipped ARM", "passes -- ARM skipped", "passes - skipped ARM", "passes — ARM skipped; " + "x" * 80, "passes — ARM tried once and skipped",
+                                                   "passes — the ARM half of the matrix that needs the lab board was skipped", "passes; omitted on ARM",
+                                                   "passes — ARM skipped; the board is broken", "passes — ARM skipped: broken board", "passes — skipped: broken board", "passes (ARM skipped) — abc1234",
+                                                   "passes (ARM skipped) — `abc1234`"],
+    "in the closing note": ["green (`cargo clean` omitted once to save time)", "all pass. *(the nested (ARM) case skipped)*.",
+                            "runs on\ninto the next line (ARM omitted)"],
+    "pending the owner or user": ["prose matches the screen, **pending the owner.**", "looks right (pending the user)"],
+}
+SILENT = {
+    "elsewhere in the text": ["rejects an omitted variant", "every deferred item is in the backlog", "a skipped case fails the run (12 cases)",
+                              "the omitted flag is named (see Task 1.2)", "pending the build",
+                              "passes\n  the tool printed (ARM omitted)", "M2 deferred as an item of its own",
+                              "a screen with no arrangement fails rather than being skipped", "passes — a screen added later fails if its case was skipped",
+                              "passes; the runner rejects a missing or omitted variant", "passes — the skipped rows are listed", "passes — the runner fails on one case skipped", "passes — one case skipped is reported as a hole", "passes, ARM skipped", "passes. ARM skipped.",
+                              "passes — when the board went offline ARM was skipped", "passes — ARM skipped; the board is broken; Ana knows", "passes — ARM skipped; " + "x" * 81,
+                              "passes — ARM skipped in May, x86 since; " + "the board came back and every case of the matrix ran on it too, " * 2],
+    "in code, struck, negated or counted": ["`pytest -k deferred.`", "clean (`skipped` is not printed)", "~~deferred to Stage 6~~ ran", "none is left out (no case skipped)",
+                                            "8545 passed, 114 skipped", "green (8545 passed, 114 skipped)", "nothing was deferred.", "it isn't deferred to Stage 6",
+                                            "green (no check skipped, omitted or deferred)", "green (nothing was skipped)", "1840 passed; 31 skipped", "all ran, 3 deferred.",
+                                            "0 deferred to later", "green — nothing skipped", "green — no real tmux or live case of the older kind is still skipped", "green — 3 skipped by design", "green; 204 passed, 3 skipped on Windows", "no box deferred to Stage 6"],
+}
+# Words an older reading already names, on any box: that one report stands.
+OLDER = {"passes *(amd64 only; ARM deferred Stage 6)*": "advisory", "both hosts (macOS skipped here)": "advisory",
+         "live eyeball deferred, manual walk done": "advisory", "both hosts (the third one not run)": "blocking"}
+WORDS = [(w, True) for ws in SAYS.values() for w in ws] + [(w, False) for ws in SILENT.values() for w in ws]
+PLACES = {      # name: (file name, the heading over the boxes, is it a gate's)
+    "a stage gate": ("p-plan.md", "### Stage 1 Gate", True),
+    "a stage gate, written another way": ("q-plan.md", "#### Final gate", True),
+    "a master's Sub-plan entry": ("m-master-plan.md", "### Sub-plan 1: a\n- **Status:** [x]\n\n**Gate:**", True),
+    "a task": ("t-plan.md", "### Task 1.1: a", False),
+    "Preflight": ("f-plan.md", "## Preflight", False),
+}
+wrong, tried = [], 0
+for place, (name, head, gate) in PLACES.items():
+    rows = [(mark, words, says, older) for mark in "x ~" for older in (False, True)
+            for words, says in WORDS + ([(w, None) for w in OLDER] if older else [])]
+    text, at = ("# Master Plan: x\n\n" if "master" in name else "# Project Plan: x\n\n") + head + "\n\n", {}
+    for mark, words, says, older in rows:
+        at[text.count("\n") + 1] = (mark, words, says, older)
+        text += f"- [{mark}] the check, " + ("*(exit 2)* " if older and says is not None else "") + words + "\n"
+    d = newdir("unrun-" + name)
+    (d / name).write_text(text)
+    _, doc = run_json(str(d / name))
+    got = {}
+    for f in findings_of(doc, 2) if doc else []:
+        got.setdefault(f["line"], []).append((f["severity"], "did not run" in f["rule"] and "[~]" in f["rule"]))
+    for n, (mark, words, says, older) in at.items():
+        tried += 1
+        want = ([] if mark != "x" else [(OLDER[words], False)] if says is None else [("blocking", False)] if older
+                else [("advisory", True)] if says and gate else [])
+        if got.get(n, []) != want or not doc:
+            wrong.append(f"{place}: - [{mark}] {words!r} (older reading: {older}): {got.get(n, [])}, not {want}")
+if wrong:
+    bad(f"unrun_words: {len(wrong)} of {tried} wrong", "\n".join(wrong[:12]))
+else:
+    ok(f"a ticked gate box is reported by its own words, and no other box is: {tried} combinations")
+d = newdir("unrun-names-the-words")
+(d / "w-plan.md").write_text("# Project Plan: x\n\n### Stage 1 Gate\n\n- [x] passes on x86, ARM\ndeferred to Stage 6\n")
+shown = run(str(d / "w-plan.md")).stdout
+if '"deferred to"' in shown:
+    ok("the printed finding quotes the words, on a wrapped line too")
+else:
+    bad("the printed finding must quote the words, on a wrapped line too", shown[:600])
+
 print("finding 6 — an owner decision needs the owner's words")
 OWNER_BOX = ("- [x] Owner approves the fan-curve presets as the shipped defaults "
              "for the rig panel — Task 2.4 notes the call")
@@ -3922,8 +3995,7 @@ said("findings 1, 3, 5 and 11 then run (red if the baseline lies elsewhere)",
      {1, 3, 5, 11} <= set(doc["checks_run"]) and not {1, 3, 5, 11} & {c["finding"] for c in doc["checks_not_run"]}
      and "no baseline" not in r.stdout + r.stderr, (doc.get("checks_run"), doc.get("checks_not_run")))
 before = taken()[0].read_bytes()
-# its tasks were built in this run, so they say what they decide before it may end
-plan.write_text(plan.read_text().replace("- **Status:**", "- **Decides:** nothing — a page\n- **Cases:** one — a page\n- **Status:**"))
+plan.write_text(plan.read_text() + "\n**Completed:** 2026-12-01 — done\n")
 said("the run finishes", start(proj, plan, "finish", 1, evidence="Completed")[0] == 0, "")
 rc, again = start(proj, plan, source="owner: again", scope="plan", plan=str(plan))
 said("a second init after finish keeps the first baseline",
@@ -4609,314 +4681,6 @@ for label, commits, why in (
         ok(f"{why} is no finding 16")
     else:
         bad(f"{label}: {why} is no finding 16", json.dumps(got)[:600])
-
-# ---------- finding 17: a stage with no sheet ready to close
-# Every combination of the stage, its sheet, the run on record and where the plan lies. The
-# expected severities are the sheet of the plan that brought this in, written before the code.
-SHEET_LINES = ("- **Decides:** whether it is late — from its date — cannot tell: a moved clock → a note\n"
-               "- **Cases:** log: open | closed\n")
-SHEET_PLAN = ("# Project Plan: x\n\n## Stage 1: one\n\n### Task 1.1: a\n- **Status:** [{a}]\n" + SHEET_LINES
-              + "\n### Stage 1 Gate\n\n- [{g}] `true`\n\n## Stage 2: two\n\n### Task 2.1: b\n- **Status:** [ ]\n" + SHEET_LINES
-              + "\n### Stage 2 Gate\n\n- [ ] `true`\n")
-ATTACKED = ("# Stage 1 attack — x\n\n## Attack\nAgent: {agent}\nCommit: {commit}\n\n### Task 1.1: a\n"
-            "- Case: the log is a folder\n  Came back: exit 0\n  Verdict: {verdict}\n")
-OWNER = 'a friend — owner, 2026-10-02: "they tried it"'
-SHEET_KINDS = {"absent": None, "ready to start": "", "ready to close": "t.py::a", "unreadable": b"\xff\xfe\x00"}
-
-
-def sheet_world(label, stage, where):
-    """A repo at the point where Stage 1 is `stage`, with the plan in it or beside it."""
-    proj, env = newrepo(f"f17-{label}")
-    home = proj if where == "in git" else newdir(f"f17-{label}-records")
-    plan = home / "2026-10-02-x-plan.md"
-    plan.write_text(SHEET_PLAN.format(a=" " if stage == "not begun" else "x", g="x" if stage == "already green" else " "))
-    (proj / ".gitignore").write_text(".claude/\nproof/\n")
-    (proj / "m.py").write_text("x = 1\n")
-
-    commit(proj, env, "base")
-    if stage != "not begun":
-        (proj / "m.py").write_text("x = 2\n")
-        commit(proj, env, "Stage 1 Task 1.1: a\n\nExecutor: inline")
-    if stage == "already green":
-        (proj / "m.py").write_text("x = 3\n")
-        commit(proj, env, "Stage 1 green")
-    return plan, proj
-
-
-def set_sheet(proj, kind, stage=1):
-    path = proj / "proof" / "2026-10-02-x-plan" / f"stage-{stage}" / "checks.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    body = SHEET_KINDS[kind]
-    path.with_name("attack.md").unlink(missing_ok=True)
-    if kind == "ready to close":    # ready also means that somebody else tried the check
-        path.with_name("attack.md").write_text(ATTACKED.format(agent=OWNER, commit="abc1234", verdict="holds"))
-    if body is None:
-        path.unlink(missing_ok=True)
-    else:
-        path.write_bytes(body if isinstance(body, bytes) else (
-            f"## Task {stage}.1: a\n{SHEET_LINES}- log: open — expected: late — test: {body}\n"
-            f"- log: closed — expected: not late — test: {body}\n").encode())
-
-
-def set_run(proj, plan, whose, stage):
-    path = proj / ".claude" / "plan-progress.json"
-    path.parent.mkdir(exist_ok=True)
-    path.unlink(missing_ok=True)
-    if whose != "none":
-        at = {"not begun": (1, "preflight"), "under test": (1, "gate"), "already green": (2, "task")}[stage]
-        path.write_text(json.dumps({"schema_version": 2, "disposition": "working", "stage": at[0], "phase": at[1], "task": "",
-                                    "plan": str(plan if whose == "on this plan" else plan.with_name("2026-10-03-y-plan.md"))}))
-
-
-wrong, n = [], 0
-for stage, where in itertools.product(("under test", "already green", "not begun"), ("in git", "outside git")):
-    plan, proj = sheet_world(f"{stage}-{where}".replace(" ", "-"), stage, where)
-    for kind, whose in itertools.product(SHEET_KINDS, ("on this plan", "on another", "none")):
-        n += 1
-        set_sheet(proj, kind)
-        set_run(proj, plan, whose, stage)
-        found, notes = _gm.scan_sheets(plan, plan.read_text(), proj)
-        got = [f["severity"] for f in found] + ["note"] * len(notes)
-        if stage == "not begun" or kind == "ready to close":
-            want = []
-        elif whose != "on this plan":
-            want = ["note"]
-        else:
-            want = ["blocking"] if stage == "under test" else ["advisory"]
-        said = json.dumps([found, notes], ensure_ascii=False)
-        if got != want or (want and "Stage 1" not in said) or "Stage 2" in said:
-            wrong.append((stage, kind, whose, where, got, want))
-if n == 72 and not wrong:
-    ok("finding 17: every stage, sheet, run and place gives the severity the rule gives")
-else:
-    bad(f"finding 17: {len(wrong)} of {n} combinations are wrong", json.dumps(wrong[:6], indent=1))
-
-plan, proj = sheet_world("cli", "under test", "outside git")
-set_run(proj, plan, "on this plan", "under test")
-for kind, code, part in (("absent", 1, "the stage's sheet"), ("ready to start", 1, "the test of `log: open`"),
-                         ("unreadable", 1, "cannot be read")):
-    set_sheet(proj, kind)
-    r, doc = run_json(str(plan), "--repo", str(proj))
-    f17 = findings_of(doc or {}, 17)
-    if r.returncode == code and len(f17) == 1 and part in f17[0]["text"] and "stage-brief.py checks" in f17[0]["evidence"] \
-            and "before the code" in f17[0]["rule"] and 17 in doc["checks_run"]:
-        ok(f"finding 17, {kind}: exit {code}, the missing part, the command, and what it cannot tell")
-    else:
-        bad(f"finding 17, {kind}", json.dumps(f17)[:700] + r.stderr[:300])
-set_sheet(proj, "ready to close")
-r, doc = run_json(str(plan), "--repo", str(proj))
-if not findings_of(doc or {}, 17) and 17 in (doc or {}).get("checks_run", []):
-    ok("finding 17: a sheet ready to close reports nothing, and the check ran")
-else:
-    bad("a sheet ready to close is no finding 17", json.dumps(doc)[:600])
-r, doc = run_json(str(plan))
-if any(c["finding"] == 17 for c in (doc or {}).get("checks_not_run", [])):
-    ok("finding 17 with no --repo is NOT RUN, and says so")
-else:
-    bad("finding 17 must be NOT RUN without --repo", json.dumps(doc)[:600])
-# while the stage's tasks are still being built, only what it needed to start is asked
-two = SHEET_PLAN.replace("### Stage 1 Gate", "### Task 1.2: later\n- **Status:** [ ]\n- **Decides:** nothing — a page\n"
-                         "- **Cases:** one — a page\n\n### Stage 1 Gate")
-plan.write_text(two.format(a="x", g=" "))
-for kind, phase, want in (("ready to start", "task", []), ("ready to start", "gate", ["close"]), ("absent", "task", ["start"])):
-    set_sheet(proj, kind)
-    set_run(proj, plan, "on this plan", "under test")
-    state = json.loads((proj / ".claude" / "plan-progress.json").read_text())
-    (proj / ".claude" / "plan-progress.json").write_text(json.dumps({**state, "phase": phase}))
-    got = [f["rule"] for f in _gm.scan_sheets(plan, plan.read_text(), proj)[0]]
-    if len(got) == len(want) and all(f"not ready to {w}" in g for w, g in zip(want, got)):
-        ok(f"finding 17: a stage still being built, phase {phase}, sheet {kind}: {want or 'nothing'}")
-    else:
-        bad(f"finding 17: being built, phase {phase}, sheet {kind}", str(got))
-# what makes a stage begun, one sign at a time, with no sheet
-for sign in ("a task's commit", "the run's state", "a ticked task", "none"):
-    plan, proj = sheet_world(f"sign-{sign}".replace(" ", "-").replace("'", ""), "under test" if sign == "a task's commit" else "not begun", "outside git")
-    plan.write_text(SHEET_PLAN.format(a="x" if sign == "a ticked task" else " ", g=" "))
-    set_run(proj, plan, "on this plan", "not begun")
-    if sign == "the run's state":
-        (proj / ".claude" / "plan-progress.json").write_text(json.dumps(
-            {"plan": str(plan), "stage": 1, "phase": "task", "task": "1.1", "disposition": "working"}))
-    got = [f["severity"] for f in _gm.scan_sheets(plan, plan.read_text(), proj)[0]]
-    if got == ([] if sign == "none" else ["blocking"]):
-        ok(f"finding 17: begun by {sign}: {got or 'nothing'}")
-    else:
-        bad(f"finding 17: begun by {sign}", str(got))
-# a `Stage 1 green` of another plan stands after this plan's file and before its work
-for order, box in itertools.product(("before the plan", "before its work", "after its work", "with no task named"), (" ", "x")):
-    plan, proj = sheet_world(f"whose-{order.replace(' ', '-')}-{box}", "not begun", "outside git")
-    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
-    inside = proj / plan.name
-    inside.write_text(SHEET_PLAN.format(a=box, g=box))
-    steps = {"before the plan": ("Stage 1 green", "plan", "Task 1.1: a"), "before its work": ("plan", "Stage 1 green", "Task 1.1: a"),
-             "after its work": ("plan", "Task 1.1: a", "Stage 1 green"),
-             "with no task named": ("plan", "the reader", "Stage 1 green")}[order]
-    for n, subject in enumerate(steps):
-        subprocess.run(["git", "add", inside.name] if subject == "plan" else ["git", "add", "m.py"], cwd=proj, check=True, env=env)
-        subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", subject], cwd=proj, check=True, env=env)
-        (proj / "m.py").write_text(f"x = {n + 10}\n")
-    set_run(proj, inside, "on this plan", "already green")     # the run has gone on to Stage 2
-    got = [f["severity"] for f in _gm.scan_sheets(inside, inside.read_text(), proj)[0]]
-    # no commit names a task and nothing is ticked: nobody can tell that this plan's stage was begun
-    if got == ([] if (order, box) == ("with no task named", " ") else ["advisory"] if order in ("after its work", "with no task named") else ["blocking"]):
-        ok(f"finding 17: a green {order}, gate [{box}]: {got}")
-    else:
-        bad(f"finding 17: a green {order}, gate [{box}]", str(got))
-# where the run is: the stage an unfinished run is in is never excused, and one it left owes all of it
-for stage, at in itertools.product(("already green", "under test"), ((1, "gate", "working"), (1, "task", "working"), (1, "closeout", "complete"),
-                                                                    (2, "task", "working"), (2, "closeout", "complete"))):
-    plan, proj = sheet_world(f"at-{stage}-{'-'.join(map(str, at))}".replace(" ", "-"), stage, "outside git")
-    if stage == "under test":       # one task committed, none ticked: the stage is half built
-        plan.write_text(SHEET_PLAN.format(a=" ", g=" "))
-    set_sheet(proj, "ready to start")
-    set_run(proj, plan, "on this plan", stage)
-    (proj / ".claude" / "plan-progress.json").write_text(json.dumps(
-        {"plan": str(plan), "stage": at[0], "phase": at[1], "task": "", "disposition": at[2]}))
-    got = [f["severity"] for f in _gm.scan_sheets(plan, plan.read_text(), proj)[0] if "Stage 1" in f["rule"] + f["text"]]
-    want = ((["blocking"] if at in ((1, "gate", "working"), (1, "task", "working")) else ["advisory"]) if stage == "already green" else
-            [] if at in ((1, "task", "working"), (2, "closeout", "complete")) else ["blocking"])
-    said = f"finding 17: a stage {stage}, the run at Stage {at[0]}, {at[1]}, {at[2]}"
-    ok(f"{said}: {want or 'nothing'}") if got == want else bad(said, f"{got}, not {want}")
-# the run may live in another worktree
-plan, proj = sheet_world("worktree", "under test", "outside git")
-subprocess.run(["git", "worktree", "add", "-q", "-b", "side", str(proj / ".claude" / "side")], cwd=proj, check=True, capture_output=True)
-set_run(proj, plan, "on this plan", "under test")
-got = [f["severity"] for f in _gm.scan_sheets(plan, plan.read_text(), proj / ".claude" / "side")[0]]
-ok("finding 17: the run in the main worktree is found from a linked one") if got == ["blocking"] else bad("a run in another worktree", str(got))
-
-# one sheet, every reader: the state tool, the audit, the commit check and `checks` give one answer
-sys.path.insert(0, str(SCRIPT.parent))
-import plan_state as _ps  # noqa: E402
-WHOLE = SHEET_LINES + "- log: open — expected: late — test: t.py::a\n- log: closed — expected: in time — test: t.py::a\n"
-ONE = {"whole": (WHOLE, "ready"), "no file": (None, "not ready"), "a test missing": (WHOLE.replace("in time — test: t.py::a", "in time — test:"), "not ready"),
-       "a note under the last line": (WHOLE.replace("in time — test: t.py::a", "in time — test:") + "Still to do.\n", "not ready"),
-       "a case twice": (WHOLE + "- log: open — expected: early — test:\n", "not ready"),
-       "another rule": (WHOLE.replace("from its date", "from its size"), "not ready"),
-       "one byte that is not UTF-8": (WHOLE.replace("late", "caf\udce9"), "unreadable"), "a symlink": (WHOLE, "unreadable")}
-for (kind, (body, want)), proof in itertools.product(ONE.items(), ("local", "tracked")):
-    plan, proj = sheet_world(f"one-{len(kind)}-{proof}", "under test", "outside git")
-    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
-    if proof == "tracked":
-        (proj / ".gitignore").write_text(".claude/\n")
-    (proj / ".claude").mkdir(exist_ok=True)
-    (proj / ".claude" / "plan-progress.json").write_text(json.dumps({"plan": str(plan), "phase": "gate", "stage": 1}))
-    path = proj / "proof" / plan.stem / "stage-1" / "checks.md"
-    path.parent.mkdir(parents=True)
-    if body is not None:
-        real = path.with_name("elsewhere.md") if kind == "a symlink" else path
-        real.write_bytes(("## Task 1.1: a\n" + body).encode("utf-8", "surrogateescape"))
-        if real != path:
-            path.symlink_to(real.name)
-    path.with_name("attack.md").write_text(ATTACKED.format(agent=OWNER, commit="abc1234", verdict="holds"))
-    answers = {}
-    found, _ = _gm.scan_sheets(plan, plan.read_text(), proj)
-    answers["audit"] = "ready" if not found else "unreadable" if "cannot be read" in found[0]["text"] else "not ready"
-    try:
-        got = _ps.sheet_gate({"owner": {"root": str(proj)}, "plan": str(plan), "stage": 1, "phase": "gate", "task": "1.1"},
-                             "transition", {"phase": "task", "stage": 2})
-        answers["state"] = "unreadable" if "note" in got else "ready"
-    except _ps.StateError:
-        answers["state"] = "not ready"
-    r = subprocess.run([sys.executable, str(SCRIPT.with_name("stage-brief.py")), "checks", "--plan", str(plan), "--repo", str(proj),
-                        "--stage", "1"], capture_output=True, text=True)
-    answers["checks"] = "unreadable" if r.returncode == 2 else "ready" if "and to close." in r.stdout else "not ready"
-    if body is None:
-        path.unlink()   # `checks` has just written it
-    HOOK = SCRIPT.parents[3] / "hooks" / "commit-check.sh"
-    hook = lambda command: subprocess.run(["bash", str(HOOK)], capture_output=True, text=True, env=env, input=json.dumps(  # noqa: E731
-        {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(proj)})).stdout
-    hook("git status")
-    commit(proj, env, "Stage 1 green") if proof == "tracked" else subprocess.run(
-        ["git", "commit", "-q", "--allow-empty", "-m", "Stage 1 green"], cwd=proj, check=True, env=env)
-    text = hook("git commit")
-    answers["commit check"] = "ready" if "Stage 1 sheet" not in text else "unreadable" if "cannot be read" in text else "not ready"
-    if set(answers.values()) == {want}:
-        ok(f"one sheet ({kind}, proof/ {proof}): every reader says {want}")
-    else:
-        bad(f"one sheet ({kind}, proof/ {proof}): {want}", f"{answers}\n{text[:500]}")
-
-# the attack on the stage's checks: every report and log, for the audit, the state tool and the commit check
-
-
-def attack_answers(numbered):
-    """None when every reader gives the rule's answer, else what each said."""
-    n, ((where, proof), report, log) = numbered
-    plan, proj = sheet_world(f"attack-{n}", "under test", where)
-    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
-    if proof == "tracked":
-        (proj / ".gitignore").write_text(".claude/\n")
-        commit(proj, env, "chore: keep the records")
-    (proj / ".claude").mkdir(exist_ok=True)
-    (proj / ".claude" / "plan-progress.json").write_text(json.dumps({"plan": str(plan), "phase": "gate", "stage": 1}))
-    set_sheet(proj, "ready to close")
-    path = proj / "proof" / plan.stem / "stage-1" / "attack.md"
-    sha, when = (subprocess.run(["git", "log", "-1", f"--format={f}"], cwd=proj, capture_output=True, text=True).stdout.strip() for f in ("%h", "%cI"))
-    path.unlink()
-    if report == "not text":
-        path.write_bytes(b"\xff\xfe\x00")
-    elif report == "a folder":
-        path.mkdir()
-        (path / "x").write_text("x")
-    elif report != "absent":
-        path.write_text(ATTACKED.format(agent="general-purpose a1", commit=sha, verdict="holds" if report == "holds" else "broken: silent"))
-    later, opened = (_gm.rr.ts(when) + _gm.rr.datetime.timedelta(minutes=m) for m in (1, -1))
-    rows = [] if log == "not known to be open" else [{"event": "open", "plan": str(plan), "ts": opened.isoformat()}]
-    rows += {"has the row": [{"event": "dispatch", "description": "Stage 1 attack"}],
-             "no dispatch rows": [{"event": "start"}, {"event": "stop"}]}.get(log, [{"event": "dispatch", "description": "Stage 1 Tier-2 review"}])
-    (proj / ".claude" / "dispatch-log.jsonl").write_text("".join(json.dumps({"ts": later.isoformat(), "session_id": "s", **r}) + "\n" for r in rows))
-    want = ("blocking" if report != "holds" or log == "open, no row" else "nothing" if log == "has the row" else "note")
-    found, notes = _gm.scan_sheets(plan, plan.read_text(), proj)
-    got = {"audit": found[0]["severity"] if found else "note" if notes else "nothing"}
-    try:
-        r = _ps.sheet_gate({"owner": {"root": str(proj)}, "plan": str(plan), "stage": 1, "phase": "gate", "task": "1.1"},
-                           "transition", {"phase": "task", "stage": 2})
-        got["state"] = "note" if "note" in r else "nothing"
-    except _ps.StateError:
-        got["state"] = "blocking"
-    if report == "a folder" and got["state"] == "note":
-        got["state"] = "blocking"   # the move goes on with a note; the audit and the commit check fail it
-    hook = lambda command: subprocess.run(["bash", str(HOOK)], capture_output=True, text=True, env=env, input=json.dumps(  # noqa: E731
-        {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(proj)})).stdout
-    hook("git status")
-    subprocess.run(["git", "add", "-A"], cwd=proj, check=True, env=env)
-    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "Stage 1 green"], cwd=proj, check=True, env=env)
-    text = hook("git commit")
-    named = _gm.re.findall(r"Stage 1 (?!green)[^;]*", text.replace("Stage 1 Task", "Task"))     # whatever it says of the stage, a crash of its own included
-    got["commit check"] = "nothing" if not named else "note" if all("NOT CHECKED" in n for n in named) else \
-        "crash" if "unreadable (" in text else "blocking"
-    if set(got.values()) != {want} or found and "stage-brief.py attack" not in found[0]["evidence"]:
-        return where, proof, report, log, want, got, found and found[0]["text"], text[150:900]
-    return None
-
-
-rows = list(enumerate(itertools.product((("in git", "local"), ("outside git", "local"), ("outside git", "tracked")),
-                                        ("absent", "holds", "broken", "not text", "a folder"),
-                                        ("has the row", "open, no row", "not known to be open", "no dispatch rows"))))
-with ThreadPoolExecutor(8) as pool:
-    wrong, n = [w for w in pool.map(attack_answers, rows) if w], len(rows)
-ok(f"finding 17, the attack: {n} reports, logs and places, one answer from every reader") if not wrong else bad(
-    f"finding 17, the attack: {len(wrong)} of {n} are wrong", json.dumps(wrong[:4], indent=1))
-plan, proj = sheet_world("attack-green", "already green", "outside git")
-set_run(proj, plan, "on this plan", "already green")
-set_sheet(proj, "ready to close")
-(proj / "proof" / plan.stem / "stage-1" / "attack.md").unlink()
-got = _gm.scan_sheets(plan, plan.read_text(), proj)[0]
-ok("finding 17: a stage green before with no attack is advisory") if [f["severity"] for f in got] == ["advisory"] and "an attack" in got[0]["text"] \
-    else bad("a green stage with no attack", str(got))
-
-plan, proj = sheet_world("ticked", "under test", "outside git")
-set_run(proj, plan, "on this plan", "under test")
-# the gate's boxes are ticked before the green commit: the stage is still the one under test
-plan.write_text(SHEET_PLAN.format(a="x", g="x"))
-set_sheet(proj, "absent")
-got = [f["severity"] for f in _gm.scan_sheets(plan, plan.read_text(), proj)[0]]
-ok("finding 17: a ticked gate with no green commit is still under test") if got == ["blocking"] else bad("ticked, not green", str(got))
-nothing = SHEET_PLAN.replace(SHEET_LINES, "- **Decides:** nothing — a page\n- **Cases:** one — a page\n").format(a="x", g=" ")
-got = _gm.scan_sheets(plan, nothing, proj)
-ok("finding 17: a stage whose tasks build no check owes no sheet") if got == ([], []) else bad("no check, no sheet", str(got))
-(proj / "proof" / plan.stem / "stage-1" / "attack.md").write_text(ATTACKED.format(agent=OWNER, commit="abc1234", verdict="broken: silent"))
-got = _gm.scan_sheets(plan, nothing, proj)
-ok("finding 17: a break on record stays owed when the plan says the task builds nothing") if [f["severity"] for f in got[0]] == ["blocking"] \
-    and "broke at abc1234" in got[0][0]["text"] else bad("a break and no check", str(got))
 
 print(f"passed {passed}, failed {failed}")
 sys.exit(1 if failed else 0)

@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { call, fire, loadIndex, makePackage, pluginOf, recordingCtx, scratch, SHIPPED, SRC } from "./helpers.mjs";
 
@@ -17,7 +17,7 @@ const { createRunCard } = await import(join(SRC, "run-card.ts"));
 function repoWithRun(run = true) {
   const dir = scratch("card");
   execFileSync("git", ["init", "-q", "--template=", dir]);
-  writeFileSync(join(dir, "plan.md"), "# Plan\n\n## Stage 1: s\n\n### Task 1.1: count the herons\n- **Status:** [ ]\n- **Decides:** nothing — a page\n- **Cases:** one — a page\n");
+  writeFileSync(join(dir, "plan.md"), "# Plan\n\n## Stage 1: s\n\n### Task 1.1: count the herons\n- **Status:** [ ]\n");
   const op = (verb, rev, payload) => execFileSync("python3", [STATE, verb, "--repo", dir, "--expected-revision", String(rev),
     "--operation-id", `o${rev}`], { input: JSON.stringify(payload), stdio: ["pipe", "ignore", "pipe"] });
   if (run) {
@@ -129,6 +129,7 @@ test("a session whose own run is stale or finished gets no other worktree's card
   age(mine);
   assert.deepEqual(await step(rec), [], "red if a stale run is swapped for the other session's");
   const again = await plugin({ directory: mine });
+  appendFileSync(join(mine, "plan.md"), "\n**Completed:** 2026-12-01 — done\n");
   op(mine, "finish", 2, { evidence: "test" });
   assert.deepEqual(await step(again), [], "red if a finished run is swapped for the other session's");
 });

@@ -12,12 +12,19 @@ CLI and must report what is in the resolver's home, never the decoy:
 A caller that still reads the repo default while a resolver is configured fails here.
 Stdlib only; every fixture is built at run time.
 """
+import atexit
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 HERE = Path(__file__).resolve().parent
 SKILLS = HERE.parents[1]

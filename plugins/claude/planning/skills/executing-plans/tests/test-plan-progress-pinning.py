@@ -5,14 +5,21 @@ Every case builds its own repo, records home and records resolver, so it never r
 the machine's records home. The resolver answers the main checkout with the records
 home and any other path with an empty home: the shape a linked worktree gets.
 """
+import atexit
 import datetime
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 HERE = Path(__file__).resolve().parent
 PROGRESS = HERE.parent / 'scripts' / 'plan-progress.py'
@@ -23,8 +30,7 @@ GIT_ID = ('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid')
 def plan_text(statuses, completed=False):
     lines = ['# Plan: fixture', '', '## Stage 1: only', '']
     for n, mark in enumerate(statuses, 1):
-        lines += [f'### Task 1.{n}: step {n}', f'- **Status:** [{mark}]',
-                  '- **Decides:** nothing — a page', '- **Cases:** one — a page', '']
+        lines += [f'### Task 1.{n}: step {n}', f'- **Status:** [{mark}]', '']
     if completed:
         lines += ['**Completed:** 2026-11-12 — commits: fixture', '']
     return '\n'.join(lines)

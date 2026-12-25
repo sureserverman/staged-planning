@@ -13,13 +13,20 @@ The 7 bad stops below cover the stop phrasings the references name
 plan-continue-hook.md § When it blocks, and the hook suite's PROMISE_TEXT / ASK_TEXT).
 """
 
+import atexit
 import datetime
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 sys.dont_write_bytecode = True
 
@@ -633,6 +640,164 @@ except subprocess.TimeoutExpired:
 ok("finished() on a plan that is a FIFO: not shown finished, no hang", got == "False\n", repr(got))
 os.unlink(fifo)
 os.rmdir(os.path.dirname(fifo))
+
+
+print("an owned run sent on is told when only the closing line is left")
+STATE_TOOL = os.path.join(os.path.dirname(os.path.dirname(HERE)), "skills", "executing-plans", "scripts", "plan-state.py")
+DONE = "**Completed:** 2026-12-01 \u2014 commits: abc1234\n"
+ACCEPTED = "**Blocked-accepted:** 2026-12-01 \u2014 no board here\n"
+
+
+def plan_of(one="x", two="x", box="x", closing=""):
+    return ("# Project Plan: x\n\n## Preflight\n\n- [ ] a tool\n\n## Stage 1: s\n\n### Task 1.1: a\n- **Status:** [%s]\n\n"
+            "### Task 1.2: b\n- **Status:** [%s]\n\n### Stage 1 Gate\n\n- [x] `true`\n- [%s] `the board answers`\n\n---\n\n"
+            "## Deferred\n\n- [ ] an idea for later\n\n%s" % (one, two, box, closing))
+
+
+def owned(text, disposition="working"):
+    """The state of a real run over a plan holding `text`; None leaves the plan file out."""
+    repo = tempfile.mkdtemp()
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    rev = [0]
+
+    def call(op, payload):
+        r = subprocess.run([sys.executable, STATE_TOOL, op, "--repo", repo, "--expected-revision", str(rev[0]),
+                            "--operation-id", "o%d" % rev[0]], input=json.dumps(payload), capture_output=True, text=True)
+        got = json.loads(r.stdout)
+        assert got["status"] == "ok", got
+        rev[0] = got["revision"]
+    call("init", {"plan": "x-plan.md", "source": "owner: run it", "scope": "plan"})
+    call("transition", {"phase": "gate", "gate": {"id": "stage-1", "repair_revision": "a", "checks": ["t"]}})
+    if disposition != "working":
+        call("begin-round", {"gate_id": "stage-1"})
+    if disposition == "working in a round":     # back from a wait: the disposition says working, the round is open
+        for back in ("waiting_external", "working"):
+            call("set-blocker", {"disposition": back, "prevented_operation": "the check", "evidence": "e", "dependency": "a service", "remaining_work": ["1.1"]})
+    plan = os.path.join(repo, "x-plan.md")
+    if text == "a folder":
+        os.mkdir(plan)
+    elif text == "a pipe":
+        os.mkfifo(plan)
+    elif text is not None:
+        with open(plan, "w") as fh:
+            fh.write(text)
+    state = pcc.read_state(repo)
+    assert state["disposition"] == disposition.split()[0], state
+    return state
+
+
+NO_TASK = "# Project Plan: x\n\n## Stage 1: s\n\n### Stage 1 Gate\n\n- [x] `true`\n\n%s"
+OVER = "over an unaccepted [~]"
+# the plan's boxes: [a plan's text for a closing text]
+BOXES = {"all ticked": [lambda c: plan_of(closing=c)],
+         "a gate [~]": [lambda c: plan_of(box="~", closing=c)],
+         "a task open or [~]": [lambda c: plan_of(two=" ", closing=c), lambda c: plan_of(one="~", closing=c), lambda c: plan_of(two=" ", box="~", closing=c),
+                                lambda c: plan_of(closing=c).replace("### Task 1.2: b\n- **Status:** [x]", "### Task 1.2: b")],
+         "a gate box open": [lambda c: plan_of(box=" ", closing=c)],
+         "no task": [lambda c: NO_TASK % c]}
+CLOSING = {"none": ["", "```\n" + DONE + "```\n"], "a line": [DONE, "**Abandoned:** 2026-12-01 \u2014 dropped\n"]}
+ran = 0
+# case: only_the_line_is_left
+for disposition in ("working", "repairing", "working in a round"):
+    texts = [(boxes, line, form(closing + (ACCEPTED if boxes == "a gate [~]" and line == "a line" else "")))
+             for boxes, forms in BOXES.items() for form in forms for line, closings in CLOSING.items() for closing in closings]
+    texts += [("a gate [~]", OVER, plan_of(box="~", closing=DONE)), ("a task open or [~]", OVER, plan_of(two=" ", box="~", closing=DONE)),
+              ("a gate box open", OVER, plan_of(box=" ", closing=DONE).replace("- [x] `true`", "- [~] `true`")),
+              ("no task", OVER, (NO_TASK % DONE).replace("- [x] `true`", "- [~] `true`")), ("gone", "none", None), ("not readable", "none", "a folder"),
+              ("not readable", "none", "a pipe")]
+    for boxes, line, text in texts:
+        state = owned(text, disposition)
+        got = safe(pcc.classify, {"state": state, "last_text": "Done for now.", "count": 0, "max": 3})
+        want = boxes in ("all ticked", "a gate [~]") and line == "none" and disposition == "working"
+        ran += 1
+        ok("%s; closing line %s; %s: sent on, %s" % (boxes, line, disposition, "close-out owed" if want else "today's reason"),
+           isinstance(got, dict) and got.get("decision") == "block" and "Continue authorized work for x-plan.md" in got["reason"]
+           and "Use plan-state.py to record" in got["reason"]
+           and ("close-out owed: write the plan's close-out line (close-out.md step 5)" in got["reason"]) == want
+           and ("**Blocked-accepted:**" in got["reason"]) == (want and boxes == "a gate [~]"), str(got))
+ok("every combination ran", ran == 3 * (8 * 4 + 7), str(ran))
+state = owned(plan_of())
+ok("the cap still lets the turn end", pcc.classify({"state": state, "last_text": "x", "count": 3, "max": 3})["decision"] == "allow")
+ok("the command line says the same", cli({"state": state, "last_text": "x", "count": 0, "max": 3}) ==
+   pcc.classify({"state": state, "last_text": "x", "count": 0, "max": 3}))
+
+print("a finished run is sent on to its master's close-out when no sub-plan is left")
+OWED = "master close-out owed: master-plans.md step 5"
+ENTRY = "### Sub-plan %d: s\n- **Status:** [%s]\n- **Plan:** ./%s\n- **Depends on:** none\n**Gate:**\n- [%s] `true`\n\n"
+# its plan: [(the entry's Status, the second sub-plan is there and open, the master's own line)]
+PLACES = {"the last sub-plan of an open master": [("x", False, ""), (" ", False, ""), ("x", False, ACCEPTED)],
+          "a sub-plan with others left": [("x", True, ""), (" ", True, "")],
+          "a sub-plan of a closed master": [("x", False, DONE), ("x", False, "**Abandoned:** 2026-12-01 \u2014 dropped\n")],
+          "a plan with no master": [None]}
+
+
+def ended(disposition, place):
+    """The state of a real run over a sub-plan that is closed out, ended or held."""
+    repo = tempfile.mkdtemp()
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    text = plan_of(closing=DONE)
+    if place:
+        mark, more, line = place
+        text = text.replace("# Project Plan: x\n", "# Project Plan: x\nMaster: ./m-master-plan.md\n")
+        with open(os.path.join(repo, "m-master-plan.md"), "w") as fh:
+            fh.write("# Master Plan: m\n\n## Sub-plans\n\n" + ENTRY % (1, mark, "x-plan.md", mark)
+                     + (ENTRY % (2, " ", "y-plan.md", " ") if more else "") + "\n" + line)
+        with open(os.path.join(repo, "y-plan.md"), "w") as fh:
+            fh.write(plan_of(two=" ").replace("# Project Plan: x\n", "# Project Plan: y\nMaster: ./m-master-plan.md\n"))
+    with open(os.path.join(repo, "x-plan.md"), "w") as fh:
+        fh.write(text)
+    held = {"disposition": disposition, "prevented_operation": "p", "evidence": "e", "dependency": "d", "remaining_work": ["w"]}
+    if disposition == "handoff":
+        held.update(reason="rule context: 89% > 80%", handoff_id="h-0123456789abcdef0123")
+    for rev, (op, payload) in enumerate((("init", {"plan": "x-plan.md", "source": "owner: run it", "scope": "plan"}),
+                                         ("finish", {"evidence": "closed out"}) if disposition == "complete" else ("set-blocker", held))):
+        r = subprocess.run([sys.executable, STATE_TOOL, op, "--repo", repo, "--expected-revision", str(rev), "--operation-id", "o%d" % rev],
+                           input=json.dumps(payload), capture_output=True, text=True)
+        assert json.loads(r.stdout)["status"] == "ok", r.stdout
+    state = pcc.read_state(repo)
+    assert state["disposition"] == disposition, state
+    return state, json.loads(r.stdout)
+
+
+ran = 0
+# case: master_owed
+for disposition in ("complete", "waiting_external", "handoff"):
+    for where, places in PLACES.items():
+        for place in places:
+            state, receipt = ended(disposition, place)
+            for count in (0, 3):
+                for text in ("All done.", "ACTION NEEDED: which tag?"):
+                    got = safe(pcc.classify, {"state": state, "last_text": text, "count": count, "max": 3})
+                    sent = disposition == "complete" and "open master" in where and text == "All done."
+                    ran += 1
+                    ok("%s; %s %s; count %d; %r" % (disposition, where, place, count, text), isinstance(got, dict) and (
+                        got["decision"] == "block" and got["reason"].startswith(OWED) and "m-master-plan.md" in got["reason"] if sent and not count
+                        else got["decision"] == "allow" and ("3 continuations with no movement" in got.get("system_message", "")) == sent), str(got))
+            if disposition == "complete":
+                says = receipt.get("next", "")
+                ok("the finish receipt: %s %s" % (where, place), {
+                    "the last sub-plan of an open master": "m-master-plan.md" in says and "step 5" in says,
+                    "a sub-plan with others left": "Sub-plan 2 (y-plan.md)" in says and "step 5" not in says,
+                    "a sub-plan of a closed master": not says, "a plan with no master": not says}[where], says)
+ok("every combination ran", ran == 3 * 8 * 2 * 2, str(ran))
+state, _ = ended("complete", ("x", False, ""))
+os.unlink(os.path.join(state["owner"]["root"], "m-master-plan.md"))
+ok("a master that is gone lets the turn end", pcc.classify({"state": state, "last_text": "x", "count": 0, "max": 3}) == pcc.ALLOW)
+state, _ = ended("complete", ("x", False, ""))
+ok("a stale run lets the turn end", pcc.classify({"state": dict(state, updated="2026-01-01T00:00:00+00:00"), "last_text": "x", "count": 0,
+                                                  "max": 3, "check_updated": True})["decision"] == "allow")
+
+print("a master's register that nobody can read rightly is not called done")
+folder = tempfile.mkdtemp()
+m, a = os.path.join(folder, "m-master-plan.md"), os.path.join(folder, "a-plan.md")
+with open(a, "w") as fh:
+    fh.write("# Project Plan: a\nMaster: ./m-master-plan.md\n\n" + DONE)
+rules = pcc.closeout_rules()
+for more, owed in (("", True), ("### Sub-plan 2b: s\n- **Status:** [ ]\n", False), ("### Sub-plan 1 handoff\n\nok\n", True),
+                   ("**Completed:** YYYY-MM-DD \u2014 sub-plans: <list>\n", True), ("**Completed:** 2026-12-01 \u2014 sub-plans: 1\n", False)):
+    with open(m, "w") as fh:
+        fh.write("# Master Plan: m\n\n## Sub-plans\n\n" + ENTRY % (1, "x", "a-plan.md", "x") + more)
+    ok("%r: owed %s" % (more[:40], owed), (rules.master_owed(a) is not None) == owed)
 
 print("\n%d passed, %d failed" % (passed, failed))
 sys.exit(0 if failed == 0 else 1)

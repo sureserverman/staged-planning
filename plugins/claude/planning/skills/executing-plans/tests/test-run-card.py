@@ -10,6 +10,8 @@ Each case is a scratch git repo whose run is started and moved by plan-state.py 
   each phase   a gate lists begin-round and the audit, a stop says why it stopped
   the gate     a later stage's gate is named afresh, an open round gets the calls that close
                it, a spent budget offers no round
+  after finish the closeout card names the master's entry and gate, then its close-out or the
+               next sub-plan; a plan with no master names none of it
   length       a long description is cut; a card over the limit drops whole calls, never part
   silence      no run, a finished run, a stale one, a state file with no owner and a corrupt
                one print nothing, exit 0; a plan that is a FIFO does not hang the card
@@ -67,8 +69,7 @@ def plan_text(done=7, total=12, master=False, decisions=0):
         for t in range(1, total // 3 + 1):
             n += 1
             out += [f"### Task {stage}.{t}: work {n}",
-                    f"- **Status:** [{'x' if n <= done else ' '}]",
-                    "- **Decides:** nothing — a page", "- **Cases:** one — a page"]
+                    f"- **Status:** [{'x' if n <= done else ' '}]"]
         out += [f"### Stage {stage} Gate", "- [ ] a check: `true`"]
     return "\n".join(out) + "\n"
 
@@ -81,7 +82,7 @@ class Repo:
         self.plan = Path(tmp) / f"{name}-plan.md"
         self.plan.write_text(plan_text(**plan), encoding="utf-8")
         self.rev = self.n = 0
-        self.op("init", {"plan": str(self.plan), "source": "run it", "scope": "plan"})
+        self.op("init", {"plan": str(self.plan), "source": "run it", "scope": "plan", "budget": 2})
 
     def op(self, operation, payload):
         self.n += 1
@@ -92,8 +93,11 @@ class Repo:
         assert got["status"] == "ok", (operation, r.stdout, r.stderr)
         self.rev = got["revision"]
 
-    def card(self, *args, cwd=None):
-        return sh(sys.executable, CARD, *args, cwd=cwd or self.root)
+    def card(self, *args, cwd=None, room=("--max-chars", "9000")):
+        """What a card says is read with room for every call: at the default limit a call
+        drops out where the checkout's or the temporary folder's path is long. `room=()` is
+        the default limit, for the length cases."""
+        return sh(sys.executable, CARD, *room, *args, cwd=cwd or self.root)
 
     def print_call(self, words, **fill):
         """Run the card's call that has `words` in it or in its label, as its reader would."""
@@ -188,7 +192,7 @@ def main():
         check(f"1 in {a.plan}" in card and "2 in " in card and "m-master-plan.md" in card,
               "the plan's owner decisions and its master's are counted, each with its file")
         calls = call_lines(card)
-        for name in ("plan-state.py transition", "prove-claim.py claim", "stage-brief.py premise", "stage-brief.py checks",
+        for name in ("plan-state.py transition", "prove-claim.py claim", "stage-brief.py premise",
                      "context-usage.py"):
             check(any(name in ln for ln in calls), f"the card lists {name}")
         check("begin-round" not in card, "no begin-round while a task runs")
@@ -215,7 +219,7 @@ def main():
             lines = call_lines(text)
             bad = [(ln, why) for ln in lines if (why := refused(ln))]
             check(lines and not bad, f"{label}: all {len(lines)} call lines parse ({bad[:1]})")
-        for want in ("begin-round", "plan-flip-audit.py", "stage-brief.py attack", "§ Step 3.5", "8/12"):
+        for want in ("begin-round", "plan-flip-audit.py", "§ Step 3.5", "8/12"):
             check(want in gate, f"a gate's card names {want}")
         check("finish" in close and "§ Phase Close-out" in close, "close-out's card names finish")
 
@@ -238,6 +242,7 @@ def main():
               f"a stage just opened: its premise comes before a task ({labels})")
         status, line, out = c.print_call("finish", id="x1")
         check("fill in evidence" in out, f"the finish call unfilled ends nothing ({out[-200:]})")
+        c.plan.write_text(c.plan.read_text() + "\n**Completed:** 2026-12-01 — done\n")
         status, line, out = c.print_call("finish", id="x2", **{"the Completed line and its commit": "Completed, abc1234"})
         check(status == "ok", f"the finish call is accepted ({out[-200:]})")
 
@@ -252,7 +257,7 @@ def main():
         b.op("transition", {"phase": "gate", "stage": 2, "gate": {
             "id": "stage-2", "repair_revision": head, "checks": ["it's green"]}})
         for n in (1, 2):
-            step("fix round starts", 10 * n, **{"what it is to fix": f"case {n} is misread"})
+            step("fix round starts", 10 * n)
             text = b.card().stdout
             check("begin-round" not in text and f"{n - 1} of 2 fix rounds used, one open" in text,
                   "an open round: no second begin-round, and the card says it is open")
@@ -269,12 +274,12 @@ def main():
         b.op("transition", {"phase": "gate", "stage": 3})
         text = b.card().stdout
         check(b.state()["gate"]["id"] == "stage-2" and "Name this stage's gate" in text
-              and '{"gate_id": "stage-3", "failed": [' in text and "stage-2" not in text,
+              and '{"gate_id": "stage-3"}' in text and "stage-2" not in text,
               "at the next stage's gate, the last stage's gate is not offered")
-        check("stage-brief.py demo" in text and "stage-brief.py attack" in text and "next stage opens" not in text,
-              "the last gate asks for the attack and the demo brief")
+        check("stage-brief.py demo" in text and "next stage opens" not in text,
+              "the last gate asks for the demo brief")
         step("Name this stage's gate", 51, commit=head, check="c")
-        step("fix round starts", 52, **{"what it is to fix": "a case is misread"})
+        step("fix round starts", 52)
         check(b.state()["gate_accounts"]["stage-2"]["completed"] == 2
               and b.state()["rounds"]["active"]["number"] == 1, "the round is charged to stage 3's gate")
         b.op("transition", {"phase": "task", "stage": 3, "task": "3.1", "task_desc": "fixing"})
@@ -307,6 +312,81 @@ def main():
         check(text and "stage-brief.py" not in text and "next stage" not in text,
               "a plan that cannot be read: neither the demo nor a next stage")
 
+        print("what the closeout card names after `finish`")
+        entry = "### Sub-plan %d: s\n- **Status:** [ ]\n- **Plan:** ./%s\n- **Depends on:** %s\n**Gate:**\n- [ ] `true`\n\n"
+        places = {"the last sub-plan": [("run-plan.md", "none")],
+                  "a sub-plan with others left": [("run-plan.md", "none"), ("next-plan.md", "Sub-plan 1"), ("later-plan.md", "Sub-plan 2")],
+                  "a plan with no master": None, "a sub-plan whose master cannot be read": []}
+        after, ran = "After `finish`: ", 0
+        for n, (where, register) in enumerate(places.items()):
+            folder = Path(tmp) / f"after-{n}"
+            folder.mkdir()
+            for name, _ in register or []:
+                (folder / name).write_text(plan_text(done=0, master=True))
+            master = folder / "m-master-plan.md"
+            if register:
+                master.write_text("# Master Plan: m\n\n## Sub-plans\n\n" + "".join(
+                    entry % (i, name, needs) for i, (name, needs) in enumerate(register, 1)))
+            k = Repo(folder, "run", done=12, master=register is not None)
+            # case: after_finish
+            for phase in ("gate", "closeout"):
+                k.op("transition", {"phase": phase, "stage": 3} if phase == "gate" else {"phase": phase})
+                got = [ln for ln in k.card(room=()).stdout.splitlines() if ln.startswith(after)]
+                ran += 1
+                line = got[0] if got else ""
+                if phase != "closeout" or register is None:
+                    check(not got and "master-plans.md" not in k.card().stdout, f"{where}, {phase}: none of these steps ({got})")
+                elif not register:
+                    check(str(master) in line and "could not be read" in line and "step 5" not in line,
+                          f"{where}, {phase}: the master, and that it could not be read ({line})")
+                else:
+                    last = len(register) == 1
+                    check(len(got) == 1 and f"in {master}, tick Sub-plan 1's entry and run its **Gate:** checks" in line
+                          and ("master-plans.md step 5" in line) == last and ("Sub-plan 2 (next-plan.md)" in line) != last
+                          and "later-plan" not in line, f"{where}, {phase}: the entry, its gate, then what is next ({line})")
+        check(ran == 8, f"every combination ran ({ran})")
+
+        print("the card once the run has finished")
+        # case: finished_card
+        over = "PLAN RUN FINISHED, ITS MASTER PLAN IS NOT — read this after a compaction"
+        for n, (where, register) in enumerate(places.items()):
+            folder = Path(tmp) / f"over-{n}"
+            folder.mkdir()
+            for name, _ in register or []:
+                (folder / name).write_text(plan_text(done=0, master=True))
+            master = folder / "m-master-plan.md"
+            if register:
+                master.write_text("# Master Plan: m\n\n## Sub-plans\n\n" + "".join(
+                    entry % (i, name, needs) for i, (name, needs) in enumerate(register, 1)))
+            k = Repo(folder, "run", done=12, master=register is not None)
+            k.plan.write_text(k.plan.read_text().replace("- [ ] a check", "- [x] a check") + "\n**Completed:** 2026-12-01 — commits: abc1234\n")
+            k.op("transition", {"phase": "closeout"})
+            k.op("finish", {"evidence": "done"})
+            text = k.card(room=()).stdout
+            if register is None:
+                check(text == "", f"{where}: no card ({text[:200]!r})")
+                continue
+            check(text.startswith(over + "\n") and str(k.plan) in text and str(master) in text and "references/master-plans.md" in text
+                  and not call_lines(text) and ("could not be read" in text) == (not register), f"{where}: what its master is owed, and no call ({text!r})")
+            if not register:
+                continue
+            own, other = folder / "own.jsonl", folder / "other.jsonl"
+            receipt = json.dumps({"operation": "finish", "operation_id": "x", "revision": k.rev, "run_id": k.state()["run_id"], "status": "ok"})
+            own.write_text(json.dumps({"type": "user", "text": receipt}) + "\n")
+            other.write_text("{}\n")
+            check(k.card("--session-transcript", own, room=()).stdout == text == k.card("--session-transcript", other, room=()).stdout,
+                  f"{where}: the session that finished it gets it, and one with no run of its own in this folder")
+            state = k.state()
+            file = k.root / ".claude" / "plan-progress.json"
+            kept = file.read_text()
+            file.write_text(json.dumps(dict(state, updated="2026-01-01T00:00:00Z")))
+            check(k.card(room=()).stdout == "", f"{where}: a stale one gets none")
+            file.write_text(kept)
+            master.write_text(master.read_text().replace("[ ]", "[x]") + "\n**Completed:** 2026-12-02 — sub-plans: all\n")
+            for name, _ in register:
+                (folder / name).write_text(k.plan.read_text())
+            check(k.card(room=()).stdout == "", f"{where}: nothing once the master is closed")
+
         print("a stop on purpose")
         e = Repo(tmp, "stopped")
         e.op("transition", {"phase": "task", "stage": 2, "task": "2.3", "task_desc": "x"})
@@ -323,7 +403,7 @@ def main():
         f = Repo(tmp, "long")
         f.op("transition", {"phase": "task", "stage": 2, "task": "2.3",
                             "task_desc": "word " * 80 + "\x1b[31mred\nsecond line"})
-        text = f.card().stdout
+        text = f.card(room=()).stdout
         check(text and len(text.rstrip("\n")) <= 2400 and "word " * 40 not in text and "word word" in text,
               f"a 400-character description is cut, the card within 2400 ({len(text)})")
         check("\x1b" not in text, "no control character reaches the card")
@@ -336,9 +416,13 @@ def main():
         text = f.card("--max-chars", "1200").stdout
         check(re.search(r"^Left out: .*After a gate's commit", text, re.M) and str(SCRIPTS) in text,
               "a card that dropped a call names it and the scripts' folder")
-        deep = Repo(tmp, "a-rather-long-folder-name-as-worktrees-have/" * 3 + "r")
+        # The card holds the root's path and the scripts' own. The two together are at most 240
+        # characters, wherever the temporary folder and this checkout are.
+        name = "a-rather-long-folder-name-as-worktrees-have/" * 3
+        long = min(160, 240 - len(str(SCRIPTS)))
+        deep = Repo(tmp, name[:max(1, long - 3 - len(tmp))].rstrip("/") + "/r")
         deep.op("transition", {"phase": "gate", "stage": 3})
-        text = deep.card().stdout
+        text = deep.card(room=()).stdout
         check(len(text) <= 2401 and "transition" in text and "begin-round" in text
               and "plan-flip-audit" in text, f"at a long path the gate's first three calls stay ({len(text)})")
 
@@ -353,7 +437,10 @@ def main():
         check((r.returncode, r.stdout) == (0, ""), f"a finished run: nothing, exit 0 ({r.stdout[:200]!r})")
         g = Repo(tmp, "left-open", done=3)
         g.op("transition", {"phase": "closeout"})
+        text = g.plan.read_text()
+        g.plan.write_text(text + "\n**Completed:** 2026-12-01 — stopped early\n")
         g.op("finish", {"evidence": "stopped early"})
+        g.plan.write_text(text)             # as a version before 5.6.0 could leave it
         r = g.card()
         check((r.returncode, r.stdout) == (0, ""),
               f"a finished run whose plan still has open tasks: nothing ({r.stdout[:200]!r})")

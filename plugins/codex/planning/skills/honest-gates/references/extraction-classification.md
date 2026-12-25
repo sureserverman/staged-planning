@@ -2,7 +2,7 @@
 
 Classifies this trunk's sections; the reasons behind its rules live in `reasons.md`. The
 `bytes` column is each section's size in the trunk, measured with
-`python3 scripts/trunk-sections.py core/skills/honest-gates/SKILL.md`: **14574 B** across
+`python3 scripts/trunk-sections.py core/skills/honest-gates/SKILL.md`: **14080 B** across
 **8 headings**, plus 674 B of scaffolding (frontmatter, title, preamble); the two sum to the
 file size exactly. The `markers` column counts the section's rows in the retention-marker
 table. Both are re-taken from the current tree, and a figure here that disagrees with the
@@ -27,21 +27,21 @@ only the reason behind it may.
 
 ## The table
 
-### unconditional — 3 sections, 2946 B
+### unconditional — 3 sections, 2941 B
 
 | bytes | markers | section | reason |
 |---|---|---|---|
 | 802 | 2 | The one rule | the definition of green and BLOCKED; every gate report is written under it |
-| 1354 | 6 | When a gate is BLOCKED | the five-step procedure and the `[~]` rule; binds the moment a check cannot run |
+| 1349 | 6 | When a gate is BLOCKED | the five-step procedure and the `[~]` rule; binds the moment a check cannot run |
 | 790 | 6 | Reporting | the three states, the collapse prohibition, the substrate line and the reproducible-figure rule; every status report is written under it |
 
-### rule+elaboration — 4 sections, 11290 B
+### rule+elaboration — 4 sections, 10801 B
 
 | bytes | markers | section | reason |
 |---|---|---|---|
 | 3963 | 13 | Prohibited (these are gate-faking) | nine prohibitions stay whole (the authored-artifact one among them); the amendment bullet's second half is elaboration of the pointer it already carries |
 | 2624 | 6 | A behavioral claim is a gate too | the cite-your-source rule, the absence/aggregate shapes and the two teeth stay; why a correction is a new claim is the elaboration |
-| 3722 | 8 | A test does not exist until its mutant dies | the mechanism question, the two ways out, the three numbered rules and the discriminating-cause rule stay; why the mechanism question comes first, why fixtures come from the requirement and the "why this is not covered" paragraph are the elaboration |
+| 3233 | 7 | A test does not exist until its mutant dies | the mechanism question, the two ways out, the three numbered rules and the discriminating-cause rule stay; why the mechanism question comes first, why fixtures come from the requirement and the "why this is not covered" paragraph are the elaboration |
 | 981 | 3 | Changing a contract reclassifies everything already written | the do-not-ship rule, the inventory-is-a-command rule and the tier line stay; the marker-change worked example is the elaboration |
 
 ### conditional — 1 section, 338 B
@@ -109,7 +109,6 @@ prohibitions; pinned by one string, eight could be demoted with this sweep green
 | A test does not exist until its mutant dies | Write the set down before the fix. |
 | A test does not exist until its mutant dies | Revert the fix; the suite must go red. |
 | A test does not exist until its mutant dies | independently reachable from a named test |
-| A test does not exist until its mutant dies | battery, one mutation per guard |
 | A test does not exist until its mutant dies | Build fixtures from the requirement, never from observed behavior. |
 | A test does not exist until its mutant dies | Assert the discriminating cause, not the outcome. |
 | Changing a contract reclassifies everything already written | A change to a parsing contract, marker vocabulary or classification rule does not ship |

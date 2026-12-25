@@ -11,6 +11,7 @@ Each case works in a scratch repo whose plan has two tasks, one done; the bar mu
 `1/2 (50%)`. Each build renders it from Claude Code's statusline stdin and from Grok's,
 which carries the same `cwd` and adds `workspace.repo_root`.
 """
+import atexit
 import json
 import os
 import re
@@ -19,6 +20,11 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 HERE = Path(__file__).resolve()
 REPO = next((d for d in HERE.parents if (d / "core").is_dir() and (d / "hosts").is_dir()
@@ -36,8 +42,6 @@ PLAN = """# Project Plan: Cross-host
 
 ### Task 1.1: First
 - **Status:** [x]
-- **Decides:** nothing — a page
-- **Cases:** one — a page
 - **Depends on:** none
 - **Blocks:** Task 1.2
 - **Dispatch:** NO
@@ -45,8 +49,6 @@ PLAN = """# Project Plan: Cross-host
 
 ### Task 1.2: Second
 - **Status:** [ ]
-- **Decides:** nothing — a page
-- **Cases:** one — a page
 - **Depends on:** Task 1.1
 - **Blocks:** none
 - **Dispatch:** NO

@@ -129,9 +129,10 @@ class Leftovers(Case):
         self.assertNotEqual(new['run_id'], old)
 
     def test_b1_a_finished_run_is_still_read_from_its_state_file(self):
-        (self.repo/OLD).write_text(OPEN_PLAN)
+        # As 5.5.0 and before could end it: over a plan with an open task and no closing line.
         self.start(OLD)
         receipt = self.call('finish', {'evidence': 'Completed'}, op_id='last')
+        (self.repo/OLD).write_text(OPEN_PLAN)
         self.assertEqual(self.state()['disposition'], 'complete')
         self.assertEqual([(g['name'], g['phase']) for g in self.progress()['groups']], [('2026-11-20-old', 'closeout')])
         # Neither a retried finish nor a refused later call brings the pointer back.
@@ -786,7 +787,7 @@ class Leftovers(Case):
         gate = {'id': 'g', 'repair_revision': 'a', 'checks': ['t']}
         self.start(OLD)
         self.call('transition', {'phase': 'gate', 'gate': gate})
-        self.call('begin-round', {'gate_id': 'g', 'failed': ['x']})
+        self.call('begin-round', {'gate_id': 'g'})
         with mock.patch.object(plan_state, 'filled', lambda payload: None):
             saved = plan_state.result(self.repo, 'record-verification', {'gate_id': 'g', 'repair_revision': 'a',
                 'evidence': '<what ran, and its result>', 'checks': {'t': 'passed'}}, self.rev, 'old')
@@ -806,7 +807,7 @@ class Leftovers(Case):
     def test_says_an_open_repair_round(self):
         self.start(OLD)
         self.call('transition', {'phase': 'gate', 'gate': {'id': "stage 1's", 'repair_revision': 'a', 'checks': ['t']}})
-        self.call('begin-round', {'gate_id': "stage 1's", 'failed': ['x']})
+        self.call('begin-round', {'gate_id': "stage 1's"})
         self.says(OLD, self.branch, 'repairing', 'round 1', asked=('init', 'release'))
         answer = self.call('finish', {'evidence': 'Completed'}, status='conflict')
         for message in (answer['message'], self.ask('init', self.repo)['message']):

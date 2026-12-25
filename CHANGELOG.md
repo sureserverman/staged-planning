@@ -1,5 +1,35 @@
 # Changelog
 
+## 5.6.0 — 2026-12-25
+
+- **The checking loop of 5.5.0 is gone.** The attack on each check, the case sheets, the forced
+  rethink before a fix round, and the `Decides:` and `Cases:` lines are removed.
+  Every fix brought a new search for breaks, so stages went on for up to nine rounds after
+  they worked. A plan written for 5.5.0 still runs; its extra lines and files are ignored.
+- **A gate gets one fix round, not two.** After it, the plan's `spent-rounds` answer decides: cut
+  the promise back to what works, or stop and ask. An Outcome is never cut without the
+  owner's words. A plan can still set its own number.
+- **Tasks the owner did not ask for are a question of their own** before a plan is presented.
+  One they do not accept leaves the plan.
+- **A project is no longer told to build a battery of deliberate breakages.** `Proof: required`
+  still proves the claims a plan marks.
+- **A run cannot finish on a plan with no closing line.** `plan-state.py finish` refuses it, and
+  one that closes over a check that never ran and nobody accepted. It prints the line to write.
+- **After the last sub-plan the run goes on to the master's own close-out.** The boundary check,
+  the run card and `finish` say so. The continue hook sends a turn back that ends before it: on
+  by default on OpenCode, where it is switched on elsewhere.
+- **A check only a person can do no longer holds a run.** It is marked `[~]` with
+  `*(person-check: <who does what>)*`, the next stage opens, and close-out lists it. Planning
+  asks once what close-out does about it (`Rule person-check`, the fifth standing question).
+- **The record audit names a ticked gate box whose own words say the check did not run**
+  ("deferred to Stage 6"). Advisory.
+- **Known limits.** A master closed on another branch, or by a squash merge the checkout does not
+  have, reads as open there. A sub-plan that lists itself under `Depends on` is named as one
+  that can start. `finish` does not check that every task and gate box is ticked. A review
+  described as "Stages 1-2" counts for neither stage: describe each stage's review by its own
+  number. On Codex, Grok and OpenCode this ran through the shipped scripts and hooks, not in a
+  live session.
+
 ## 5.5.0 — 2026-12-23
 
 - **A check is made from its rule, not from one example.** A new plan's task that builds a

@@ -717,7 +717,8 @@ def verdict(result):
     """Return (verdict, reason) for a result dict built by main().
 
     Rules, in order — each reason names its rule and the numbers:
-      requested          owner's rollover request for this session -> handoff, always
+      master close-out   at a boundary with no sub-plan left and the master open -> continue
+      requested          owner's rollover request for this session -> handoff
       other repository   next sub-plan runs elsewhere and a v2 reader is advertised -> handoff
       sub-plan boundary  handoff unless pct < 25
       first stage        no stage committed green this session -> continue up to
@@ -726,6 +727,11 @@ def verdict(result):
       dead weight        next stage disjoint from this session's stages and pct > 25 -> handoff
     Every percentage is of `limit`. Anything unproven is `unknown`, which never stops a run.
     """
+    if result.get("_closeout_owed"):
+        return "continue", ("rule sub-plan boundary: no sub-plan left; master close-out owed "
+                            "(master-plans.md step 5)"
+                            + ("; the rollover the owner asked for is not carried out: no sub-plan "
+                               "is left to hold a handoff" if result.get("_requested") else ""))
     if result.get("_requested"):
         return "handoff", "rule requested: owner asked for a rollover"
     if result.get("_other_root"):
@@ -766,6 +772,29 @@ def verdict(result):
     return "continue", (f"rule context: {nums}, projected {proj}% <= {FIT_PCT:g}%{tail}")
 
 
+def closeout_owed(args, cwd):
+    """Whether this is a sub-plan boundary with no sub-plan left and the master still open, by
+    closeout_state.py's rule. --plan, else the plan the run state names. False when that cannot
+    be told, said on stderr when the rule cannot be loaded: the other rules decide then."""
+    plan = args.sub_plan_boundary and (args.plan or state_plan(cwd))
+    if not plan:
+        return False
+    prior = sys.dont_write_bytecode
+    try:
+        sys.dont_write_bytecode = True
+        spec = importlib.util.spec_from_file_location(
+            "closeout_state", pathlib.Path(__file__).resolve().parent / "closeout_state.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.master_owed(plan) is not None
+    except Exception as e:  # noqa: BLE001 — reported, then the other rules decide
+        print(f"context-usage: cannot tell whether the master's close-out is owed "
+              f"({type(e).__name__}: {e})", file=sys.stderr)
+        return False
+    finally:
+        sys.dont_write_bytecode = prior
+
+
 def other_root(args, env, cwd):
     """(root, why) for a sub-plan boundary: where the next sub-plan runs when that is another
     repository a reader can carry it to, and why that could not be decided, if so. A helper
@@ -800,8 +829,10 @@ def build(args, env, cwd, home):
            "model": None, "transcript": None, "compactions": None, "disjoint": None,
            "_sub_plan_boundary": args.sub_plan_boundary,
            "_requested": owner_requested(env, cwd),
-           "_other_root": None, "_other_root_why": None}
-    res["_other_root"], res["_other_root_why"] = other_root(args, env, cwd)
+           "_other_root": None, "_other_root_why": None,
+           "_closeout_owed": closeout_owed(args, cwd)}
+    if not res["_closeout_owed"]:
+        res["_other_root"], res["_other_root_why"] = other_root(args, env, cwd)
     path, why = locate_transcript(args.transcript, env, home)
     res["transcript"] = path
     if path is None:

@@ -26,7 +26,10 @@ through the BUILT statusline-chain.sh, as Grok runs the row, so the wiring is un
               green` counts, and a later sub-plan's Stage 1 counts again
   unredrawn   a gate commit the row has not redrawn on: counted from a shell-route
               reading, unknown from a daemon-route one
+  owed        at a sub-plan boundary with no sub-plan left and the master open: continue,
+              whatever the reading
 """
+import atexit
 import datetime
 import importlib.util
 import json
@@ -36,6 +39,11 @@ import subprocess
 import sys
 import tempfile
 import time
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 FAILS = []
@@ -274,6 +282,25 @@ try:
     rc, d = read(ud)
     check(d.get("verdict") == "unknown" and "daemon route" in d.get("reason", ""),
           f"a daemon-route reading from before the gate commit is unknown ({d.get('reason')!r})")
+
+    # owed
+    o, plans = repo_with_plan("o"), os.path.join(tmp, "o-plans")
+    os.makedirs(plans)
+    row(o, "s1", 200000)
+    def register(last):
+        box = "x" if last else " "
+        for name, text in (("m-master-plan.md", "# Master Plan: m\n## Sub-plans\n### Sub-plan 1: A\n- **Status:** [%s]\n"
+                            "- **Plan:** ./one-plan.md\n- **Depends on:** none\n**Gate:**\n- [%s] done\n" % (box, box)),
+                           ("one-plan.md", "# Project Plan: one\nMaster: ./m-master-plan.md\n## Stage 1: W\n### Task 1.1: W\n"
+                            "- **Status:** [%s]\n%s" % (box, "**Completed:** 2026-10-31 — done\n" if last else ""))):
+            with open(os.path.join(plans, name), "w") as fh:
+                fh.write(text)
+        return read(o, "--sub-plan-boundary", "--plan", os.path.join(plans, "one-plan.md"))[1]
+    d = register(last=False)
+    check(d.get("verdict") == "handoff", f"a sub-plan is left, over the floor -> handoff ({d.get('reason')!r})")
+    d = register(last=True)
+    check(d.get("verdict") == "continue" and "no sub-plan left; master close-out owed" in d.get("reason", ""),
+          f"no sub-plan left, over the floor -> continue, the master is owed ({d.get('reason')!r})")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

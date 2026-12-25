@@ -13,7 +13,8 @@
 # this hook returns that on every final stop, except the documented ways to stop, each
 # read from the execution state rather than from the message:
 #
-#   * a recorded stop: plan-state.py set-blocker or a finished owned run; on a legacy
+#   * a recorded stop: plan-state.py set-blocker or a finished owned run, unless only its
+#     master's close-out is left and the message has no ACTION NEEDED; on a legacy
 #     state file, phase `blocked`, `closeout` or `handoff`. An `ACTION NEEDED:` block
 #     alone is not one: record the blocker first (stage-gate.md § ACTION NEEDED);
 #   * on a legacy state file, a `RESUME HERE` block carrying context-usage.py's `reason:`
@@ -171,7 +172,8 @@ except Exception:
 
 # `count` is the continuations already forced at this key.
 # An owned execution snapshot is decided by the shared module: it continues a run whose
-# disposition is working or repairing, whatever the message says. On a legacy state
+# disposition is working or repairing, whatever the message says, and a finished one whose
+# master is owed its close-out, unless the message carries ACTION NEEDED. On a legacy state
 # file the module would let a waiting or quiet stop end, which suits a host that
 # resumes a turn by itself; Codex does not, so every final stop continues there except
 # the documented ones.

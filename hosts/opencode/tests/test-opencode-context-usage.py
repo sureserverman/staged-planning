@@ -21,6 +21,7 @@ the repo):
 
 Stdlib only.
 """
+import atexit
 import base64
 import gzip
 import importlib.util
@@ -33,6 +34,11 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
@@ -597,6 +603,16 @@ def main():
     check(out.get("verdict") == "continue" and "was not checked (no --plan)" in str(out.get("reason")),
           f"a v2 reader at a boundary with no --plan says the repository was not checked "
           f"({out.get('reason')})")
+
+    print("no sub-plan left: the master's close-out is owed (core's group 14c)")
+    one = cross_plans(roots["alder"])
+    rc, out = run(db, roots["alder"], "--window", "20000", "--sub-plan-boundary", "--plan", one)
+    check(out.get("verdict") == "handoff", f"a sub-plan is left, over the floor -> handoff ({out.get('reason')})")
+    for name, line in (("m-master-plan.md", ""), ("two-plan.md", "**Completed:** 2026-10-31 — done\n")):
+        (records / name).write_text((records / name).read_text().replace("[ ]", "[x]") + line)
+    rc, out = run(db, roots["alder"], "--window", "20000", "--sub-plan-boundary", "--plan", one)
+    check(out.get("verdict") == "continue" and "no sub-plan left; master close-out owed" in str(out.get("reason")),
+          f"no sub-plan left, over the floor -> continue, the master is owed ({out.get('reason')})")
 
     print("a broken writer beside the fork fails open: said on stderr, the measurement decides")
     writer = os.path.join(os.path.dirname(SHIPPED), "handoff-envelope.py")

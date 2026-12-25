@@ -14,15 +14,22 @@ smuggle a field) writes nothing.
 
 Stdlib only.
 """
+import atexit
 import importlib.util
 import json
 import os
 import pathlib
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # --scripts DIR runs the same cases against another scripts folder, such as a host's built

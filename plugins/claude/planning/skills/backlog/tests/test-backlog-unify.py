@@ -9,11 +9,18 @@ the repo. Every fixture is synthetic and built at run time.
 
 Stdlib only.
 """
+import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# What this suite makes, and what the programs it starts leave in the temporary folder,
+# goes in one folder that is removed at exit.
+os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, tempfile.tempdir, ignore_errors=True)
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE.parent / "scripts" / "backlog-unify.py"

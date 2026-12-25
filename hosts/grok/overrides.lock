@@ -1,29 +1,29 @@
 README.md:
-  base_sha256: 12f5b763fe5d07bc438f1ccb83abfaf0d21095468b467f5c445482d8d727d441
+  base_sha256: ff8a95d93980d39cdccffde8a54b77ca0f774b9fd4869bb425b1cebf015aaea3
 agents/code-reviewer.md:
   base_sha256: 53f272065e491fa4bddf92a4e857a05608d92a4fb404593f4a2e43eeacf0f981
 hooks/dispatch-log.sh:
   base_sha256: 954760feb1e0484770ca2ac5b1e1068b691458af48ba1a0e6322b0d10737a388
   host_fact: Grok's subagent tool is spawn_subagent, and SubagentStart and SubagentStop carry the agent's id and type as subagentId and subagentType with no agent_id or agent_type (grok-probe.sh, grok 2.0.15), so the fork matches that tool and reads those fields.
   depends_on:
-    hooks/plan_continue_classify.py: 2c1182a3ffb3d73430d82de7ceaf6cb14265f6245ccc00c43ddd6e5eb41bd209
+    hooks/plan_continue_classify.py: 559363ef80e04072038f2b968eddaec0ff42432dd87430a2d2fd2c2bc8111845
 hooks/plan-continue.sh:
-  base_sha256: faad5a7de1e4b551406aa7c5afc3301787220cdaaeb3f3a6a79fe0f7c8bd422c
+  base_sha256: 9172eded495360cd2aa6a16c95be0df24c717cbadbc4226de64bb4fa8c632776
   host_fact: Grok's Stop input carries the last message as last_assistant_message (its transcript_path is a file in Grok's own format, not read), continues a blocked stop in the same turn with stop_hook_active true on the next Stop, and sends a session-end Stop with reason shutdown (grok-probe.sh, grok 2.0.15), so the fork reads that field, blocks once per turn and reads only end_turn, opted in with GROK_PLAN_CONTINUE=1.
   depends_on:
-    hooks/plan_continue_classify.py: 2c1182a3ffb3d73430d82de7ceaf6cb14265f6245ccc00c43ddd6e5eb41bd209
+    hooks/plan_continue_classify.py: 559363ef80e04072038f2b968eddaec0ff42432dd87430a2d2fd2c2bc8111845
 skills/executing-plans/references/session-handoff.md:
-  base_sha256: 3d7932faefeed41bf42884fc7267b8b8a4f02ca0a32c8c488e24d90d0f3823e4
+  base_sha256: 9ef6b0354c04c1e6472cb9c70411035ab0cfce107414d278a2962979ca03b906
 skills/executing-plans/scripts/context-usage.py:
-  base_sha256: ac59f9805a0faed544df0f5b48720011bbaf91a711ff27b720f13c422c9a2eee
+  base_sha256: 54ec7151392624d7030671076a98b87b5bb537d6be6b46dbb8efa52bb747c7a4
   host_fact: Grok's usage.json holds billed totals and its session.sqlite content-addressed blobs; the context a session occupies was read from a status-line command row's stdin (context_window.context_tokens of .context_window_size, grok-probe.sh, grok 2.0.15; updates.jsonl was not examined), and Grok documents no session id in a shell command's environment, so the fork reads what the status row records and takes the session whose context changed last.
   depends_on:
     skills/executing-plans/scripts/handoff-envelope.py: 69c426c737ef5c6f688a53c2fc1a61c1c9e3340a9dab83c4ea8aea6164f58819
-    skills/executing-plans/scripts/handoff_destination.py: f848b68f2230f25c547ce597dd02e581b5a8f863bb26b7af2dad892527eb3dda
-    skills/executing-plans/scripts/plan-progress.py: 780886f9e174a8d8e5c0ad583f464c70d17c204bfda4942c44d906069e8219bb
+    skills/executing-plans/scripts/handoff_destination.py: 5005cbb1d2efde52ef402cca1d8d523f1787caa6751d676c580f23736773ca82
+    skills/executing-plans/scripts/plan-progress.py: 1ae4d744df94ea5cb84e48b95a9b314235eabeed01f148f82890b812efcf70dc
 skills/executing-plans/scripts/statusline-chain.sh:
   base_sha256: 930df5bf1e77fdf09366ff3723369e7bfe6aad6980feff674cff2219ad4c1fd2
   host_fact: On Grok the context a session occupies reaches a script through a status-line command row's stdin (grok-probe.sh, grok 2.0.15), and Grok kills a row's run at 10 seconds (25-status-line.md), so the row hands that stdin to context-usage.py --write-statusline first and, where timeout or gtimeout exists, bounds each step under that limit.
   depends_on:
-    skills/executing-plans/scripts/context-usage.py: ac59f9805a0faed544df0f5b48720011bbaf91a711ff27b720f13c422c9a2eee
-    skills/executing-plans/scripts/plan-progress.py: 780886f9e174a8d8e5c0ad583f464c70d17c204bfda4942c44d906069e8219bb
+    skills/executing-plans/scripts/context-usage.py: 54ec7151392624d7030671076a98b87b5bb537d6be6b46dbb8efa52bb747c7a4
+    skills/executing-plans/scripts/plan-progress.py: 1ae4d744df94ea5cb84e48b95a9b314235eabeed01f148f82890b812efcf70dc

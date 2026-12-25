@@ -12,8 +12,6 @@ names, so those three agree on it.
   dispatch_rows(repo)         the dispatch log's `dispatch` rows, or why there are none
   log_opened(repo, plan)      since when a row that is missing from the log was never written
   gate_rows(rows, N, role)    the ones that count for Stage N's gate review or evaluator
-  attack_seen(repo, plan, N, sha)  whether an attack on Stage N's checks was dispatched
-  attack_owed(repo, plan, text, N, sheet, report)  what a stage still owes of its attack
 
 THE PLAN'S RANGE. A branch can hold several plans, and each has a `Stage 1 green`. The history
 is cut into parts, one per plan: after a master's `Sub-plan K green`, unless the commits after
@@ -62,9 +60,7 @@ as made before it; an author time alone can be set later than the commit. Neithe
 both are written by whoever commits. A time git cannot give is None, and the other one is used.
 """
 import datetime
-import fnmatch
 import hashlib
-import importlib.util
 import json
 import re
 import subprocess
@@ -141,38 +137,12 @@ def subject_tasks(subject):
 # A dispatch counts toward a stage's claim only when its description names that stage and
 # the claim's role; one naming a task (`Task 2.1`) is per-task work, never the stage's pass.
 ROLE = {"review": re.compile(r"\breview|\bpass\b", re.I),
-        "evaluator": re.compile(r"evaluat", re.I),
-        "attack": re.compile(r"^(?!.*\breview).*(?:\battack|\bbreak\b)", re.I)}
+        "evaluator": re.compile(r"evaluat", re.I)}
 GATE_REVIEW = re.compile(r"\bTier[- ]?2\b.*(?:review|pass)|\bwhole[- ](?:plan|diff)\b.*review", re.I)
 NAMES_STAGE = re.compile(r"(?:Sub-plan\s+\d+\s+)?Stage\s+(\d+)\b", re.I)
 NOT_UNNAMED = re.compile(r"\b(?:Stage|Task)s?\s*\d|\bTier[- ]?1\b|"
                          r"^\s*(?:fix(?:e[sd]|ing)?|appl(?:y|ie[sd]|ying)|(?:address|implement|repair)(?:e?s|ed|ing)?|"
                          r"(?:resolv|triag|remediat)(?:e[sd]?|ing|ion))\b", re.I)
-# Which stages a description says were reviewed. It is not matched against wordings that count:
-# there is always one more. What is only mentioned is taken out (`before Stage 3 starts`, `then
-# Stage 3`, `Stage 3 waits`), a repair and a review of something else are no gate review, and of
-# what is left the first stages named are the ones reviewed. Read off every such row in one
-# owner's logs (2026-12-23: 151 rows of 65 shapes). It cannot tell a second list of stages
-# from a mention, so `the Stage 2 diff and the Stage 3 diff` counts for Stage 2 alone.
-_NEXT = r"(?:(?:\s*,)?\s*(?:&|\band\b|\bto\b|\bthrough\b)\s*(?:Stages?\s*)?|\s*,\s*Stages?\s*|[-\u2013](?=\d)(?:Stages?\s*)?)"
-_NEXT_OF_MANY = r"(?:\s*(?:,\s*and\b|,|&|\band\b|\bto\b|\bthrough\b|-|\u2013)\s*(?:Stages?\s*)?)"
-_FIRST = r"\d+(?!\w|\.\d)"
-# `Stages 1-2, 6 files changed`: a count of something is no stage.
-_NUMBER = _FIRST + r"(?!\s+(?:\w+\s+)?(?:files?|commits?|lines?|tests?|findings?|issues?)\b)"
-STAGE_LIST = re.compile(rf"(?:\b|(?<=\d))(?:Stages\s*{_FIRST}(?:{_NEXT_OF_MANY}{_NUMBER})*"
-                        rf"|Stage\s*{_FIRST}(?:{_NEXT}{_NUMBER})*)", re.I)
-MENTION = re.compile(r"\b(?:before|after|until|then|while|when|once|since|so that|ahead of|blocks|waits? for)\b[^,;()]*"
-                     r"|\bStages?\s*\d+\s+(?:waits?|starts?|begins?|opens?|needs?|is|can|will)\b[^,;()]*", re.I)
-ACT = {"review": re.compile(r"\b(?:re-?)?review(?:s|ing)?\b|\b(?:second|independent|adversarial|deep|review|Tier[- ]?2)"
-                            r"\b[\w\s-]{0,40}\bpass\b", re.I),
-       "evaluator": re.compile(r"\bevaluat\w*", re.I),
-       "attack": re.compile(r"\battack(?:s|ing)?\b(?![\s-]*(?:brief|report|form|trial)\b)|\bbreak\b", re.I)}
-OTHER_THING = re.compile(r"(?<!sub-)(?<!sub )(?<!whole-)(?<!whole )\bplan\b(?!-|\s+diff\b)|\bpremises?\b", re.I)
-REPAIR_OF = re.compile(r"\b(?:review|pass|evaluation|evaluator|attack)\b[\s:-]*(?:fix(?:es|ed|ing)?|findings|notes|comments)\b"
-                       r"|\bStages?\s*[\d,\s&-]+(?:findings|comments)\b|\bfix(?:es|ing)?\s+(?:the\s+)?Stages?\b", re.I)
-REPAIR = re.compile(r"^\s*(?:fix(?:e[sd]|ing)?|appl(?:y|ie[sd]|ying)|(?:address|implement|repair)(?:e?s|ed|ing)?|"
-                    r"(?:resolv|triag|remediat)(?:e[sd]?|ing|ion))\b", re.I)
-NAMES_SUB_PLAN = re.compile(r"\bSub(?:-plan)?[- ]*(\d+)\b", re.I)
 TASK_REF = re.compile(r"\bTask\s+\d+\.\d+\b", re.I)
 TASK_ID = re.compile(r"\bTask\s+(\d+)\.(\d+)\b", re.I)
 
@@ -631,232 +601,23 @@ def dispatch_rows(repo):
     return out, None if out else "no dispatch rows"
 
 
-def stages_of(description, role):
-    """The stages a dispatch reviewed (or evaluated), by its description; a range is all of it."""
-    d = MENTION.sub(" ", " ".join(description.split()))
-    m = STAGE_LIST.search(d)
-    # An attack is on the checks of tasks, and may name them; a review that names one is that task's.
-    if (m is None or REPAIR.match(d) or role != "attack" and TASK_REF.search(description) or not ACT[role].search(d)
-            or OTHER_THING.search(d) or REPAIR_OF.search(d)):
-        return set()
-    out, last = set(), None
-    for sep, number in re.findall(r"(\bto\b|\bthrough\b|-|\u2013)?\s*(?:Stages?\s*)?(\d+)", m.group(0), re.I):
-        n = int(number)
-        out |= set(range(last, n + 1)) if sep and last is not None and 0 <= n - last < 30 else {n}
-        last = n
-    return out
-
-
-def counts_for(row, stage, role, task=None, own=None):
-    """A stage claim takes a dispatch that reviewed Stage N (stages_of), not one that mentions
-    it, and in sub-plan `own` none that names another sub-plan. A per-task
+def counts_for(row, stage, role, task=None):
+    """A stage claim takes a dispatch naming `Stage N` and the role and no task. A per-task
     (Tier-1) claim, `task` = (N, M), takes one naming that `Task N.M` and the role: the
     task's own number carries its stage, so N must be this gate's."""
     d = row.get("description") or ""
-    sub = NAMES_SUB_PLAN.search(d)
-    if ROLE[role].search(d) is None or sub and own is not None and int(sub.group(1)) != own:
-        return False
-    if role == "attack" and sub and own is None:    # another plan's: this one has no sub-plans
+    if ROLE[role].search(d) is None:
         return False
     if task is not None:
         named = [(int(a), int(b)) for a, b in TASK_ID.findall(d)]
         return task[0] == stage and named == [task]
-    return stage in stages_of(d, role)
+    return (re.search(rf"\bStage\s+{stage}\b", d, re.I) is not None
+            and not TASK_REF.search(d))
 
 
-def gate_rows(rows, stage, role, own=None):
+def gate_rows(rows, stage, role):
     """The dispatch rows that count for Stage N's gate in that role, as logged."""
-    return [r for r in rows if counts_for(r, stage, role, own=own)]
-
-
-def stages_done(repo, plan, text, skip=()):
-    """(stages with a green of their own, tasks its commits name, stages excused from the attack).
-    A `Stage N green` is this plan's when a commit naming a task of that stage stands before it: one
-    of another plan's can stand after this plan's file and before its work. Where no commit before it
-    names a task of the stage, the plan's own ticked gate says whose it is.
-    A stage is excused when git holds its green and no later commit names a task of it: it may have
-    closed before anybody asked for an attack, or skipped it, and the two look the same. Nothing else
-    excuses one, not a tick, a date or a log. A later commit that names no task cannot be told.
-    The one answer of the state tool, the audit and the commit check. A green among the commits `skip`
-    is not counted."""
-    if _git(repo, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")[0] is None and _git(repo, "rev-parse", "--git-dir")[0] is not None:
-        return set(), set(), set()      # no commit yet
-    cs = _sheets()
-    own, tasks = own_sub_plan(plan), {t["task"]: t["stage"] for t in cs.task_lines(text)}
-    greens, closed = {g["sha"]: int(g["stage"]) for g in green_commits(repo, plan)}, cs.closed_stages(text)
-    done, worked, unsure, again = set(), set(), set(), set()
-    for c in plan_commits(repo, plan):
-        sub = OF_SUB_PLAN.match(c["subject"])
-        if c["sha"] in greens:
-            stage = greens[c["sha"]]
-            if c["sha"] not in skip:
-                (done if any(tasks.get(t) == stage for t in worked) else unsure).add(stage)
-                again.discard(stage)
-        elif sub is None or int(sub.group(1)) == own:
-            named = set(own_tasks(c["subject"]))
-            worked |= named
-            again |= {tasks.get(t) for t in named}
-    greens = done | (unsure & closed)
-    return greens, worked, greens - again
-
-
-def attackers(repo, plan, stage, commit):
-    """The types of the agents the log says attacked Stage N's checks after `commit`; empty when a
-    row of theirs names no type."""
-    when = _time((_git(repo, "log", "-1", "--format=%cI", f"{commit}^{{commit}}")[0] or "").strip())
-    rows = gate_rows([r for r in dispatch_rows(repo)[0] if ts(r["ts"]) >= when], stage, "attack", own=own_sub_plan(plan))
-    kinds = {str(r.get("subagent_type") or r.get("agent_type") or r.get("agent_name") or "") for r in rows}
-    return set() if "" in kinds else kinds
-
-
-def attack_seen(repo, plan, stage, commit):
-    """(True, None) when the log holds a dispatch of an attack on Stage N's checks made after
-    `commit`, the one the report says was attacked; (False, None) when it can tell that there was
-    none; (None, why) when it cannot: no such commit here, a log that names no dispatch, one not
-    known to have been open by then, or agents of a session that names none."""
-    out, _ = _git(repo, "log", "-1", "--format=%cI", f"{commit}^{{commit}}")
-    when = _time((out or "").strip())
-    if when is None:
-        return None, f"this repository has no commit {commit}"
-    try:
-        rows, why = dispatch_rows(repo)
-        if why:
-            return None, why
-        if gate_rows([r for r in rows if ts(r["ts"]) >= when], stage, "attack", own=own_sub_plan(plan)):
-            return True, None
-        opened = log_opened(repo, plan)
-        if opened is None or opened > when:
-            return None, f"the dispatch log is not known to have been open at {commit}, the commit attacked"
-        if any(t >= when for t, _ in undescribed(repo)):
-            return None, f"agents ran after {commit} in a session whose log names no dispatch"
-    except (RecordError, OSError) as e:
-        return None, str(e)
-    return False, None
-
-
-def _sheets():
-    spec = importlib.util.spec_from_file_location("check_sheet", Path(__file__).resolve().with_name("check_sheet.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def _in(repo, old, new):
-    """Whether commit `new` holds commit `old`."""
-    return _git(repo, "merge-base", "--is-ancestor", old, new)[0] is not None
-
-
-def _holds(repo, old, new):
-    """Whether commit `new` holds commit `old`, or the one a rebase or an amend made of it: a commit
-    of the same author time and title. What an amend changed is not compared here."""
-    if _in(repo, old, new):
-        return True
-    mark = _git(repo, "log", "-1", "--format=%at %s", old)[0]
-    return bool(mark) and mark.strip() in (_git(repo, "log", "--format=%at %s", new)[0] or "").splitlines()
-
-
-def _changed(repo, old, new, plan):
-    """The files that differ between two commits, the stage's records and the plan itself left out."""
-    out, err = _git(repo, "diff", "--name-only", "-z", old, new)
-    if out is None:
-        raise RecordError(err)
-    return [f for f in out.split("\0") if f and not f.startswith("proof/") and Path(f).name != Path(plan).name]
-
-
-def _no_fix(repo, plan, broke, held):
-    """Why the commit a break is said to hold on cannot hold its fix, or None."""
-    if _git(repo, "rev-parse", "--verify", "--quiet", f"{held}^{{commit}}")[0] is None:
-        return f"this repository has no commit {held}"
-    if _git(repo, "rev-parse", "--verify", "--quiet", f"{broke}^{{commit}}")[0] is None:
-        return None     # rewritten since: which came first cannot be told
-    if _in(repo, held, broke):
-        return f"{held} is not later than {broke}, where it broke"
-    tree = _git(repo, "rev-parse", f"{held}^{{tree}}")[0]
-    if not _holds(repo, held, "HEAD") and tree.strip() not in (_git(repo, "log", "--format=%T")[0] or "").split():
-        return f"{held} is not in this branch"      # nor one with the same files, as an amended title leaves
-    return None if _changed(repo, broke, held, plan) else f"nothing but the plan and its records changed between {broke} and {held}"
-
-
-def not_fixed(repo, plan, report):
-    """[(the case, the round it broke in, why)]: the breaks a report closes on commits none of which
-    can hold the fix. The owner's words beside the agent stand for that round."""
-    cs, out = _sheets(), []
-    for case, broke, rounds in cs.closed_breaks(report):
-        whys = [None if cs.OWNER_SAID.search(r["agent"] or "") else _no_fix(repo, plan, broke["commit"], r["commit"]) for r in rounds]
-        if all(whys):
-            out.append((case, broke, whys[-1]))
-    return out
-
-
-def _since_tried(repo, plan, text, cs, task, on, rounds):
-    """(what the attack on one check owes because of when the check was built, what cannot be told of
-    a change made since). `on`: the rounds that tried it on a case of its own, as check_sheet.tried gives
-    them; of all `rounds`, the last one that tried it on anything says since when."""
-    here = [c for c in (r["commit"] for r, _ in on) if c and _git(repo, "rev-parse", "--verify", "--quiet", f"{c}^{{commit}}")[0] is not None]
-    if not here:
-        return None, None
-    built = next((c["sha"] for c in plan_commits(repo, plan) if task in own_tasks(c["subject"])), None)
-    if built and not any(_holds(repo, built, c) for c in here) and not any(cs.OWNER_SAID.search(r["agent"] or "") for r, _ in on):
-        return (f"Task {task}: an attack on a commit that holds its check: the first commit of the task is {built[:12]}, "
-                f"which {here[-1]} does not hold"), None
-    last = [r["commit"] for r in rounds if r["commit"] and not cs.INLINE.match(r["agent"] or "") and any(c["task"] == task and c["verdict"] and c["came"] for c in r["cases"])]
-    here = [c for c in last if _git(repo, "rev-parse", "--verify", "--quiet", f"{c}^{{commit}}")[0] is not None] or here
-    files, named = _changed(repo, here[-1], "HEAD", plan), cs.program_files(text, task)
-    if named:
-        files = [f for f in files if any(f == n or f.endswith("/" + n) or f.startswith(n.rstrip("/") + "/") or fnmatch.fnmatch(f, n)
-                                         for n in named)]
-    return None, files and (f"whether Task {task}'s check still holds: NOT CHECKED, it was last tried at {here[-1]} and "
-                            f"{', '.join(files[:3])}{f' and {len(files) - 3} more' if len(files) > 3 else ''} changed since")
-
-
-def attack_owed(repo, plan, text, stage, sheet, report):
-    """(what Stage N still owes of its attack, a phrase each; what could not be told, or None).
-    The one answer of the state tool, the audit and the commit check. `text`, `sheet` and `report`
-    are the files' text, `report` None where there is none; `repo` holds the run's dispatch log.
-    Beside what the report says of itself (check_sheet.attack_problems), git says whether a break was
-    tried again on a later commit that changes something, and whether each check was there when it
-    was attacked; the log says who ran it. An `Agent:` line that quotes the owner is taken at the
-    owner's word: a retry's for the breaks it closes, an attack's for the checks it tried and for
-    who ran it. A commit that is gone cannot be compared, and then nothing is owed for it.
-    It cannot tell whether a change made after an attack alters what was tried: it names the files."""
-    cs, stage = _sheets(), int(stage)
-    own = cs.sheet_path(repo, plan, stage).relative_to(repo) if Path(repo) in cs.sheet_path(repo, plan, stage).parents else None
-    then = lambda commit: own and _git(repo, "show", f"{commit}:{own.as_posix()}")[0]     # None with proof/ out of git
-    owed = cs.attack_problems(text, sheet, report, stage, then)
-    if report is None:
-        return owed, None
-    untold = []
-    for case, _, why in not_fixed(repo, plan, report):
-        task = f"Task {case['task']}: " if case["task"] else ""
-        owed.append(f"{task}`{case['words']}` tried again on a commit that can hold its fix: {why}")
-    if not cs.attacked(text, sheet, stage):
-        return owed, None
-    rounds = [r for r in cs.read_attack(report) if r["agent"] and not r["blank"]]
-    rounds = [r for r in rounds if r["kind"] == "Attack"] or rounds     # a report of retries alone is asked who ran it too
-    vouched = any(cs.OWNER_SAID.search(r["agent"]) for r in rounds)
-    for task, on in cs.tried(text, sheet, stage, report, then).items():
-        late, since = _since_tried(repo, plan, text, cs, task, on, cs.read_attack(report))
-        owed += [late] if late else []
-        untold += [since] if since else []
-        if on and not any(known for _, known in on):
-            untold += [f"whether Task {task}'s check met a case its sheet did not list: NOT CHECKED, the sheet lists it now "
-                       "and git holds none from the time"]
-    if owed:
-        return owed, None
-    others = [r for r in rounds if not cs.INLINE.match(r["agent"])]
-    if not vouched and others:      # one of the attacks the log shows is enough: a second one adds to it
-        seen = {r["commit"]: attack_seen(repo, plan, stage, r["commit"]) for r in others}
-        shown = [r for r in others if seen[r["commit"]][0]]
-        whys = [why for got, why in seen.values() if got is None]
-        if not shown and not whys:
-            return [f"a dispatch of the attack: the log was open and names none after {others[0]['commit']}. Its description is "
-                    f"`Stage {stage} attack`; one that ran under another name is the owner's to vouch for, quoted after `Agent:`"], None
-        kinds = set().union(*(attackers(repo, plan, stage, r["commit"]) or {""} for r in shown))
-        if shown and "" not in kinds and not any(k.lower().split(":")[-1] in r["agent"].lower() for r in others for k in kinds):
-            return [f"the agent that ran the attack, after `Agent:`: the log says {' or '.join(sorted(kinds))}, "
-                    f"the report `{others[0]['agent']}`"], None
-        untold += [f"who ran the attack on Stage {stage}: NOT CHECKED, {whys[0]}"] if not shown else []
-    return [], "; ".join(untold) or None
+    return [r for r in rows if counts_for(r, stage, role)]
 
 
 def unnamed_review(row):
@@ -874,7 +635,7 @@ def unnamed_review(row):
 
 TASK_OPENS = re.compile(r"^\s*(?:Sub-plan\s+\d+\s+)?(?:Stage\s+\d+\s+)?Task\s+\d+\.\d+\s*:", re.I)
 CHECKS_WORK = re.compile(r"\b(?:re-?)?reviews?\b(?!-)|\bTier[- ]?\d|\bsecond pass\b|\bevaluat|\bverif|"
-                         r"\bprov(?:e|es|ing)\b|\battack(?:s|ing)?\b", re.I)
+                         r"\bprov(?:e|es|ing)\b", re.I)
 
 
 def does_task(row, task, own=None):

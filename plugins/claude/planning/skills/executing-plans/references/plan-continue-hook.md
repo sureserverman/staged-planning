@@ -31,6 +31,9 @@ was read.
 For owned v2 runs, the shared execution-state contract supplies the decision:
 working/repairing continues recorded authority; external waits, owner decisions,
 measured handoff and completion allow actual Stop. Qualification is separate.
+A finished run ends the turn too, but for one case: no sub-plan of its master is left and
+the master has no closing line. That turn is sent back with `master close-out owed`, unless its last message
+carries `ACTION NEEDED`: a finished run cannot be recorded as waiting.
 Legacy message classification is retained only for unowned legacy state.
 Commentary does not itself establish a turn boundary on every host. Each host layer
 adapts its actual Stop envelope and keeps that host's trust/opt-in boundaries.

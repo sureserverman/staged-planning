@@ -25,7 +25,12 @@ done, the gate and its fix rounds, the section of this build's SKILL.md to read 
 calls that phase uses, and how many owner decisions there are and where. Each call is the
 script's own `example:` line, asked of the script itself, with this build's paths and the
 run's values put in. Only a plan-state.py payload is built here, for the step its label
-names. What is left in <angle brackets> is for the reader to fill.
+names. What is left in <angle brackets> is for the reader to fill. At close-out, a sub-plan's
+card also says what its master is owed after `finish`, as `plan-state.py finish` does.
+
+AFTER `finish` the run in DIR's own worktree still gets a short card while its master has work
+left: what that is, and the reference that says how. Its own calls are over, so it lists none.
+A finished run in another worktree gets none.
 
 LENGTH. At most N characters (default 2400). A call is printed whole or not at all: the
 last calls of the phase go first, and the card names what it left out.
@@ -51,6 +56,7 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 SKILL = HERE.parent / "SKILL.md"
 FIRST_LINE = "PLAN RUN IN FLIGHT — read this after a compaction"
+FINISHED_LINE = "PLAN RUN FINISHED, ITS MASTER PLAN IS NOT — read this after a compaction"
 MAX_CHARS = 2400
 DESC_CHARS = 120
 EXAMPLE_TIMEOUT_S = 4
@@ -106,7 +112,7 @@ def calls_of(phase, state, stages):
             Call("After the fix's commit, bind the gate to it", STATE, ["transition", "--help"],
                  {"phase": "gate", "stage": stage,
                   "gate": {"id": gid, "repair_revision": "<commit>", "checks": checks}}),
-            Call('Then record what the checks gave; one failed: add "failed": ["<its name>"]', STATE, ["record-verification", "--help"],
+            Call("Then record what the checks gave", STATE, ["record-verification", "--help"],
                  {"gate_id": gid, "repair_revision": "<commit>",
                   "evidence": "<what ran, and its result>",
                   "checks": {str(c): "<passed or failed>" for c in checks}}),
@@ -118,12 +124,10 @@ def calls_of(phase, state, stages):
                      {"phase": "task", "stage": 1})]
     if phase == "task":
         brief = Call("A stage with Outcomes opens: before its first task", "stage-brief.py", [])
-        sheet = Call("The stage's sheet: filled before its first task, each test named as its task goes green",
-                     "stage-brief.py", [], swap=("stage-brief.py premise", "stage-brief.py checks"))
         rows = [Call("A task of this stage starts", STATE, ["transition", "--help"],
                      {"phase": "task", "stage": stage, "task": "<N.M>", "task_desc": "<title>"}),
                 Call("A claim of a `Proof: required` task", "prove-claim.py", ["claim"])]
-        return rows + [sheet, brief, context] if state["task"] else [brief, sheet] + rows + [context]
+        return rows + [brief, context] if state["task"] else [brief] + rows + [context]
     if phase == "closeout":
         return [Call("The last step", STATE, ["finish", "--help"]), audit]
     out = []
@@ -135,18 +139,16 @@ def calls_of(phase, state, stages):
         rounds = {"done": 0, "budget": 1}
     if mine and rounds["done"] < rounds["budget"]:
         out.append(Call("Only if the gate failed: a fix round starts", STATE, ["begin-round", "--help"],
-                        {"gate_id": gid, "failed": ["<what it is to fix>"]}))
+                        {"gate_id": gid}))
     if stages is None:
         return out + [audit, context]
-    out += [audit, Call("The stage's attack", "stage-brief.py", [],
-                        swap=("stage-brief.py premise", "stage-brief.py attack"))]
     after = [n for n in stages if n > stage]
     if after:
         opens = Call("Once the gate is green and committed: the next stage opens", STATE,
                      ["transition", "--help"], {"phase": "task", "stage": min(after)})
-        return out + [context, opens]
-    return out + [Call("The last gate's demo brief", "stage-brief.py", [],
-                       swap=("stage-brief.py premise", "stage-brief.py demo")), context]
+        return out + [audit, context, opens]
+    return out + [audit, Call("This last gate's demo brief", "stage-brief.py", [],
+                              swap=("stage-brief.py premise", "stage-brief.py demo")), context]
 
 
 def load(name):
@@ -223,8 +225,33 @@ def decisions_line(text, plan):
     return f"Owner decisions: {', '.join(held)} § Owner decisions. Read them before asking the owner."
 
 
-def run_of_session(pp, cwd, transcript):
-    """current_run(), but the run the session drives when its transcript says which."""
+def after_finish_line(pp, plan):
+    """What the run's end leaves to do in the plan's master, or None: no master, or a fault."""
+    try:
+        text = load("closeout_state").after_finish(plan)
+    except Exception:
+        return None
+    return "After `finish`: " + pp.plain(text) + "." if text else None
+
+
+def finished_run(pp, cwd):
+    """(state file, state) of this worktree's finished run when its master still has work left,
+    else None: also for a stale one, and for any fault."""
+    try:
+        state_file = pp.find_state(cwd)
+        state = pp.projection_state(state_file) if state_file else None
+        if state and state.get("schema_version") == 2 and isinstance(state.get("run_id"), str) \
+                and state.get("disposition") == "complete" and pp.stale_hours(state) is None \
+                and after_finish_line(pp, pp.pinned_plan_path(state, state_file)):
+            return state_file, state
+    except Exception:
+        pass
+    return None
+
+
+def run_of_session(pp, cwd, transcript, over=None):
+    """current_run(), but the run the session drives when its transcript says which. over: the
+    finished run it may also have driven, as finished_run() gives it."""
     run = pp.current_run(cwd)
     own = run["state_file"] is not None and run["state_file"] == run["own_state_file"]
     runs = [(run["state_file"], run["state"])] if own and not run["state_error"] else []
@@ -233,7 +260,7 @@ def run_of_session(pp, cwd, transcript):
     except Exception:
         pass                    # the other worktrees cannot be read: this one's run is left
     try:
-        found = pp.classify_module().driven_run(transcript, [r for r in runs if in_flight(pp, r[1])])
+        found = pp.classify_module().driven_run(transcript, [r for r in runs if in_flight(pp, r[1])] + ([over] if over else []))
     except Exception:
         found = None            # no hooks reader
     if found:
@@ -247,12 +274,31 @@ def in_flight(pp, state):
         and state.get("disposition") != "complete" and pp.stale_hours(state) is None
 
 
+def finished_card(pp, state_file, state, max_chars):
+    """The card of a run that is over while its master is not, or "" when it does not fit."""
+    root, plan = str(state_file.parent.parent), str(pp.pinned_plan_path(state, state_file))
+    if any(pp.plain(p) != p for p in (root, plan)):
+        return ""
+    lines = [FINISHED_LINE, f"Plan: {plan}",
+             f"Run: {pp.clip(pp.plain(state['run_id']), DESC_CHARS)}, finished, root {root}",
+             after_finish_line(pp, plan), f"FIRST read {HERE.parent / 'references' / 'master-plans.md'}, the step named above."]
+    try:
+        lines.append(decisions_line(pp._read_plan(Path(plan)), plan))
+    except (OSError, ValueError):
+        pass
+    text = "\n".join(ln for ln in lines if ln)
+    return text if len(text) <= max_chars else ""
+
+
 def card(cwd, max_chars, transcript=None):
     """The card's text, or "" when there is no run to describe. transcript: the session's, or
     None when a person asks for the card."""
     pp = load("plan-progress")
-    run = pp.current_run(cwd) if transcript is None else run_of_session(pp, cwd, transcript)
+    over = finished_run(pp, cwd)
+    run = pp.current_run(cwd) if transcript is None else run_of_session(pp, cwd, transcript, over)
     state = run["state"]
+    if over and (state is None or state is over[1]):
+        return finished_card(pp, *over, max_chars)
     if state is None or run["state_error"] or not in_flight(pp, state):
         return ""
     root, plan = str(run["state_file"].parent.parent), str(run["pinned"])
@@ -297,14 +343,15 @@ def card(cwd, max_chars, transcript=None):
     if phase in ("blocked", "handoff"):
         head.append("Stopped on purpose: " + short(pp.blocker_note(state)))
     head += [ln for ln in [section_line(phase)] if ln]
-    tail = [ln for ln in [decisions_line(text, plan) if text is not None else None] if ln]
+    tail = [ln for ln in [after_finish_line(pp, plan) if phase == "closeout" else None,
+                          decisions_line(text, plan) if text is not None else None] if ln]
     intro = ("Calls, each for the step it names. <id> is new per call, --expected-revision is the "
              "last receipt's; fill what is in <>:")
 
     rows = call_rows(calls_of(phase, state, stages), state, plan, root)
     for keep in range(len(rows), -1, -1):
         shown = [(label, line) for label, line in rows[:keep] if line]
-        out = [label.split(",")[0] for label, line in rows if (label, line) not in shown]
+        out = [label for label, line in rows if (label, line) not in shown]
         lines = head + ([intro] if shown else [])
         for label, line in shown:
             lines += [f"{label}:", line]

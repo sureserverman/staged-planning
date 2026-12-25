@@ -16,6 +16,8 @@ set -uo pipefail
 HOOK="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../hooks" && pwd)/plan-continue.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+# The hook keeps its counters in the temporary folder: they go with WORK.
+export TMPDIR="$WORK"
 
 REPO="$WORK/repo"
 mkdir -p "$REPO/.git" "$REPO/.claude"

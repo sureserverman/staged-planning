@@ -56,7 +56,6 @@ Run every item before showing the plan to the user.
 **Task fields**
 
 - [ ] Every task that changes more than one artifact carries a `Scope:` naming that set, derived from a command that was actually run rather than recalled; single-artifact tasks correctly omit it, except a `Dispatch: YES` task, which always carries one (`../SKILL.md` § Task and stage fields)
-- [ ] Every task states what its check decides, from what evidence, when it cannot tell, and over which cases, or that it builds none — `../scripts/validate-gate-checks.py --authoring <plan>` reports zero CHECK-UNSTATED; no Outcome promises an answer where a `cannot tell:` gives up (`task-fields.md` § `Decides:` and `Cases:`)
 - [ ] Every task has both `Depends on` and `Blocks` fields — and they're symmetric
 - [ ] Every path, directory or API that a later task, gate check or rollback names is named in the task that creates it (`../SKILL.md` § Task and stage fields; `task-fields.md` § Names other tasks rely on)
 - [ ] Every task has a `Dispatch` field (YES/NO) consistent with its dependencies — `../scripts/validate-dispatch.py <plan>` exits 0
@@ -70,7 +69,7 @@ Run every item before showing the plan to the user.
 - [ ] Workflow specs in scope were read; any altered or removed behavior is declared on the corresponding task (`Changes WF-NNN` / `Removes WF-NNN`); new flows have a capture/extend task (`../SKILL.md` § Workflow-spec scan)
 - [ ] If an architecture doc exists for this topic: every structure-creating task cites its ARCH-ID, the final stage gate carries the architecture-conformance check, and no task contradicts an approved ARCH section (`../SKILL.md` § Architecture doc scan)
 - [ ] The decisions scan ran and its result is written into `## Decisions in force` (including the explicit `none — registers consulted: …` form, and `project register: absent` on a new project); tasks constrained by an entry cite it (`Honors DEC-NNN`), any deliberate override cites it (`Supersedes …— <why>`), and the final stage gate carries the decisions-conformance check (`../SKILL.md` § Decisions scan)
-- [ ] Before the plan was presented, the draft was swept against `owner-decisions.md` and every question it triggers was asked in one batched round; each answer is in `## Owner decisions` as `OD-N`, quoted and dated, naming the case it covers in the place words `owner-decisions.md` § The record lists, and `owner-decision.py check <plan>` exits 0 — or the section carries the `none` bullet; the four standing questions (`owner-decisions.md` § Standing rules) were asked, and `check` prints no `note: no entry for Rule` line (`../SKILL.md` § Ask execution's questions now)
+- [ ] Before the plan was presented, the draft was swept against `owner-decisions.md` and every question it triggers was asked in one batched round; each answer is in `## Owner decisions` as `OD-N`, quoted and dated, naming the case it covers in the place words `owner-decisions.md` § The record lists, and `owner-decision.py check <plan>` exits 0 — or the section carries the `none` bullet; the five standing questions (`owner-decisions.md` § Standing rules) were asked, and `check` prints no `note: no entry for Rule` line (`../SKILL.md` § Ask execution's questions now)
 
 ## Additionally, for a decomposed project (master plan + sub-plans)
 
@@ -86,7 +85,7 @@ Run every item before showing the plan to the user.
 For a **Light** plan (`../SKILL.md` § Phase -0.5 — Format triage selected it), verify only
 these twelve — the Standard checklist does not apply:
 
-- [ ] Every task has a concrete, runnable `Test:` that asserts the outcome and could go red, and its `Decides:` and `Cases:` lines — the same bar as any plan; `../scripts/validate-gate-checks.py --authoring <plan>` reports zero CHECK-UNSTATED
+- [ ] Every task has a concrete, runnable `Test:` that asserts the outcome and could go red — the same bar as any plan
 - [ ] Tasks are in dependency order; any `Depends on` points only backward within the stage
 - [ ] Exactly one stage, with 2–5 tasks (a 6th task or a second stage means re-issue as Standard)
 - [ ] Outcomes name the person or program that uses the product, with a failure line only for a failure that user can cause through the product's own interface as the plan changes it; a stage whose result only a later stage or the project's own tests consume omits Outcomes; an Outcome the session cannot show by its user's route, with what exists today, ends with `*(needs: <what a person would need to show it>)*` (`../SKILL.md` § Phase 2 — Stage Breakdown)
@@ -95,7 +94,7 @@ these twelve — the Standard checklist does not apply:
 - [ ] A task that adds a member to a closed set (an enum, event list, migration count, snapshot baseline) updates every test that pins that set, in the same task (`task-fields.md` § `Test:`)
 - [ ] The `Format: Light — …` line is present at the top; the file is saved to `<records home>/plans/` as `*-light-plan.md`
 - [ ] Open backlog items in scope were reviewed (the scan runs at every size); folded-in items carry `Closes BL-NNN`
-- [ ] `## Owner decisions` records the batched round's answers, or the `none` bullet, and `owner-decision.py check <plan>` exits 0 — the catalog sweep runs at every size, like the scans, and the four standing questions were asked, so `check` prints no `note: no entry for Rule` line (`owner-decisions.md`)
+- [ ] `## Owner decisions` records the batched round's answers, or the `none` bullet, and `owner-decision.py check <plan>` exits 0 — the catalog sweep runs at every size, like the scans, and the five standing questions were asked, so `check` prints no `note: no entry for Rule` line (`owner-decisions.md`)
 - [ ] If `docs/workflows/` exists and the change touches a documented flow, the altered/removed behavior is declared on the task (`Changes WF-NNN` / `Removes WF-NNN`) — behavior contracts don't get a size exemption
 - [ ] On an expensive-suite project, every task's `Test:` is path- or suite-scoped, or the **task** carries a `full-suite: accepted` field with a reason — the same bar as any plan, and an **authoring-time** check (`test-scope-tiers.md`). A Light plan has task `Test:` fields, so this is not one of the items the format drops; it also carries the `**Test-scope commands**` block that arms the check (`light-plan-format.md` § Preflight collapses into the gate), without which this item is unenforceable
 

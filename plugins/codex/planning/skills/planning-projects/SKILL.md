@@ -337,17 +337,13 @@ Stage N: [Name]
                   keeps it in the main session)
       Scope:      [the SET this task changes — omit when it changes exactly one thing,
                   unless Dispatch is YES]
-      Decides:    [the rule] — from [the evidence] — cannot tell: [when] → [what it says then]
-      Cases:      [name]: [a] | [b]; [name]: [c] | [d]
-      Test:       [a command that runs every combination of the cases]
+      Test:       [concrete pass/fail criterion]
       Review:     skip   (OPTIONAL, and only on the user's say-so — see below)
 
     Task N.2: [description]
       Depends on: Task N.1
       Blocks:     Task N.3, Task N.4
       Dispatch:   NO  (blocked by N.1)
-      Decides:    nothing — [what the task makes]
-      Cases:      one — [why]
       Test:       [concrete pass/fail criterion]
 
   Stage gate:
@@ -365,7 +361,7 @@ At the end `executing-plans` appends `**Completed:** YYYY-MM-DD — commits: <li
 
 ### Task and stage fields
 
-Each task carries `Status`, `Depends on`, `Blocks`, `Dispatch`, `Decides:`, `Cases:`, `Test:` and
+Each task carries `Status`, `Depends on`, `Blocks`, `Dispatch`, `Test:` and
 `Red-Green max cycles:`; a task sweeping a set also carries `Scope:`, and each stage carries
 `Risk:` and `Rollback:`. These rules are load-bearing enough to state here rather than defer:
 
@@ -373,9 +369,6 @@ Each task carries `Status`, `Depends on`, `Blocks`, `Dispatch`, `Decides:`, `Cas
 - **`Scope:` is only as good as the sweep behind it** — a truncated authoring command is a
   documented way for one to arrive short, and a gate failure then repairs an instance while
   its siblings survive.
-- **`Decides:` and `Cases:` are written before `Test:`, on every task** — the rule its check
-  holds, the evidence, when it cannot tell, and what varies; a task that builds no check says
-  so. The test covers the combinations of the cases, never the example that prompted the work.
 - **`Depends on` and `Blocks` are both required on every task, and they are symmetric** — if
   A lists B under `Blocks`, B lists A under `Depends on`. An asymmetric pair is how a task
   becomes dispatchable before the work it needs exists.
@@ -523,7 +516,7 @@ After all tasks in a stage pass their individual tests, run a stage-level integr
   service blocks its live claim. Continue other runnable authorized work, and use a
   structured wait only when the next actual operation depends on it. This early
   smoke does not replace the whole-artifact `(goal)` check or final live validation.
-- **Live artifact over static checks** — **once per plan**, at the final gate of the last stage shipping user-visible behaviour, and only what this session can drive itself (adb, a probed VM, an endpoint). Unit tests pass on stubbed features; only live interaction catches them. A check needing a person the session cannot reach — a fluent reviewer, an accessibility tester, the owner's phone — is not a gate check but a close-out `ACTION NEEDED:` item: a gate waiting on a person stalls. Why once: 167 VM calls, one master.
+- **Live artifact over static checks** — **once per plan**, at the final gate of the last stage shipping user-visible behaviour, and only what this session can drive (adb, a probed VM, an endpoint). Unit tests pass on stubbed features; only live interaction catches them. A check needing a person the session cannot reach — a fluent reviewer, an accessibility tester, the owner's phone — is not a gate check but a close-out `ACTION NEEDED:` item; one found in a gate is a `person-check`. Why once: 167 VM calls, one master.
 
 ### Every fact has one owner
 
@@ -603,7 +596,7 @@ Six command-decided items are restated here:
 - [ ] `python3 scripts/validate-gate-checks.py <plan>` reports **zero INSTANCE-SHAPED** and **zero GOAL-CHECK-MISSING** — no check names one artifact where the goal spans many items or widens past its set; a `(goal)` check sweeps the goal (`references/set-valued-checks.md`, `gate-authoring.md`)
 - [ ] **Every gate check can pass as authored**: the same validator reports **zero SELECTOR-UNMATCHED** — every `pytest <file> -k <expr>` selector in a gate is one some task's `Test:` builds toward, so no gate names a filter that collects nothing (`executing-plans` re-checks it at Preflight with `--collect-only`)
 - [ ] **No task's own `Test:` runs the whole suite**: on a plan declaring expensive-suite tiering, the same validator reports **zero TASK-TEST-UNSCOPED** — every task `Test:` is path- or suite-scoped, or its task carries an explicit `full-suite: accepted` (`references/test-scope-tiers.md`)
-- [ ] `python3 scripts/validate-gate-checks.py --authoring <plan>` reports **zero DRY-RUN-MISSING** — the planner ran what the plan's checks can run today and recorded it in `## Preflight` (`references/dry-run.md`) — and **zero CHECK-UNSTATED** — every task states its rule and cases (`references/task-fields.md` § `Decides:` and `Cases:`)
+- [ ] `python3 scripts/validate-gate-checks.py --authoring <plan>` reports **zero DRY-RUN-MISSING** — the planner ran what the plan's checks can run today and recorded it in `## Preflight` (`references/dry-run.md`)
 - [ ] `python3 scripts/validate-dispatch.py <plan>` exits 0 (§ Phase 5 — Dispatch)
 - [ ] The plan is saved to the project's `<records home>/plans/`, resolved through `lib/records_home.py --for-write` (exit 2 stopped the save and created nothing)
 

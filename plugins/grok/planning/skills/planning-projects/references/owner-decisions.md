@@ -63,7 +63,7 @@ checkboxes: a raw `- [ ]` there would read as deferred work to the plan parser.
   words nor `ask at execution`; an `applies to:` word the reader cannot place, which it names
   (`gate` in "the Stage 1 gate"); a code span that holds no command; and a line that is not
   an entry, which voids every entry in the section. Exit 0 is clean.
-- **A standing rule is `applies to: Rule <kind>`**, one of the four kinds in
+- **A standing rule is `applies to: Rule <kind>`**, one of the five kinds in
   § Standing rules: asked in every plan, and nothing else beside it (in a master, `Sub-plan N` may sit beside it). It covers
   the whole plan, wherever the run meets that kind of event, and in a master every
   sub-plan. A sub-plan's own entry for the kind replaces the master's, and a master entry
@@ -91,6 +91,8 @@ checkboxes: a raw `- [ ]` there would read as deferred work to the plan parser.
   wrote it.** An option that adds scope says what it adds, in tasks or stages, and carries
   the mark only when the request asks for it. The mark is advice; the answer stays the
   owner's.
+- **Tasks the owner did not ask for are a question of their own**: name each with its reason.
+  One they do not accept leaves the plan.
 - **A standing question offers, first, the answer the project's most recent plan recorded
   for that kind**, when there is one, so the owner confirms it rather than answers anew;
   with no earlier answer, the smaller option comes first. Offered first is not marked
@@ -105,7 +107,7 @@ checkboxes: a raw `- [ ]` there would read as deferred work to the plan parser.
 
 ### Standing rules: asked in every plan
 
-Four kinds of event recur across runs and stop them. An entry naming one position could
+Five kinds of event recur across runs and stop them. An entry naming one position could
 not answer them in advance, so the same question came back at the next gate or sub-plan. These are asked in every plan's batched round, at every
 size, one question each. Each answer is one entry, `applies to: Rule <kind>`, and covers
 the whole plan; in a master it covers every sub-plan. The kind names are the closed list
@@ -115,8 +117,9 @@ the whole plan; in a master it covers every sub-plan. The kind names are the clo
 |---|---|---|---|---|
 | `unshown-outcome` | at close-out, before the merge, an Outcome's demo verdict is `not shown here` | An Outcome the session cannot show (name each one whose bullet ends with a `*(needs: …)*` note): does the merge wait for it? | List it in the close-out report and go on to the merge step (the merge still needs its own answer) | Hold the merge until the owner has checked it |
 | `outside-defect` | a defect turns up outside the plan's tasks | A defect outside this plan's tasks: what does the run do? | File it in the backlog and go on | Fix it in this run, its class swept (adds the fix and its sweep to this run's work) |
-| `spent-rounds` | a gate has spent its fix rounds and findings remain | A gate out of fix rounds: what does the run do? | One more round when the cause of what remains is known, then stop if anything Critical is open | Stop and report |
+| `spent-rounds` | a gate has spent its fix rounds and findings remain | A gate out of fix rounds: what does the run do? | Cut the promise back to what works and list what was cut; stop if an Outcome or anything Critical is open | Stop and report |
 | `wrong-check` | a written check cannot run as written (a wrong path, a wrong count, a selector that collects nothing) | A check that cannot run as written: what does the run do? | Amend the command, keep the old one beside it and go on | Stop and report |
+| `person-check` | a gate check needs a person the session cannot reach: somebody has to look, tap or sign in | A check only a person can do (name each one the plan has): the run marks it `[~]` and goes on; what does the close-out do about it? | List it under `ACTION NEEDED:` and close the plan over it with a `**Blocked-accepted:**` line | Hold the close-out until the person has done it |
 
 ### Where the executor stops: its Safety rails and Stop conditions
 
@@ -154,4 +157,4 @@ does not name.
 | A plugin that must be enabled (`requires_enablement`) | the dispatch roster routes to one | Enable `<plugin>` now? |
 | `Review: skip` | the author judges a task's diff not worth a review | May `<task>` skip its review? Only the owner's yes writes the field. |
 | A redesign's sign-off | a redesign stage applies a destructive behavior change | May the run apply `<change>`? (The stage keeps its sign-off task for changes not known yet.) |
-| A check needing a person | a gate or close-out needs someone the session cannot reach | Who does it, and does close-out list it as `ACTION NEEDED:` or wait? |
+| A check needing a person | a gate or close-out needs someone the session cannot reach | Who does it? What close-out does about it is answered by `Rule person-check` (§ Standing rules: asked in every plan). |

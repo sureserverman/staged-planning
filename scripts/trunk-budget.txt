@@ -43,7 +43,7 @@
 #     rule, with the procedure in references/session-handoff.md;
 #   - validate-dispatch.py runs beside validate-gate-checks.py, advisory on an
 #     existing plan;
-#   - Step 3.0 opens a stage only when its Depends-on gates are fully [x]
+#   - Step 3.0 opens a stage only when its Depends-on gates are passed
 #     (`plan-progress.py --stage-order-check --stage <N>`);
 #   - the record audit runs at every stage gate, with its exit codes and one `--repo`
 #     per repository the stage's tasks commit in;
@@ -85,8 +85,8 @@
 # Raised 59393 -> 59463 (2.7.0): the record-audit line says to pass one more `--repo` per further repository the stage's tasks commit in. The gate runs the command as written here, so a stage committing in two repositories reads as a bulk flip unless this line names the second.
 # Lowered 59463 -> 58530 (3.0.0): the executor decides whether a `Dispatch: YES` task goes to a subagent; the Preflight dispatch probe, the inline-is-a-deviation paragraph, the `inline (user authorised)` trailer and the per-task reason in the gate report are gone, and the Stop condition names only an undispatchable review or evaluator.
 # Raised 58530 -> 58646 (5.4.0): the task-list line named TodoWrite as if every session had it; it now names a tool only where the session has one, and says the plan's Status fields and the execution state are the record either way.
-# Raised 58646 -> 60386 (5.5.0): Step 3.0 writes the stage's sheet of cases, rule 4b tests every line of it, the gate names it and has each check attacked by an agent that did not build it.
-core/skills/executing-plans/SKILL.md 60386
+# Lowered 60371 -> 58705 (5.6.0): the sheet, the attack and the battery are gone; one fix round.
+core/skills/executing-plans/SKILL.md 58705
 
 # planning-projects.
 # planning-projects is read once per plan and almost every section fires on that
@@ -144,8 +144,8 @@ core/skills/executing-plans/SKILL.md 60386
 #   catalog cite § Phase 2 for it (Stage 3 demo: no trunk stated it).
 # Raised 40309 -> 40440 (2.7.0): the regressions bullet says a master's last sub-plan's final gate stays at stage-scope, because the master close-out runs the full pass after the bumps; the planner writes that gate from this line (Stage 2 Tier-2 review, 2.7.0).
 # Lowered 40440 -> 40294 (3.0.0): the Dispatch probe item goes; `Dispatch: YES` marks a task safe to hand off, the executor decides.
-# Raised 40294 -> 40992 (5.5.0): every task states `Decides:` and `Cases:` before its `Test:`; the planner writes them from this trunk's task form, and the restated checklist item asks for zero CHECK-UNSTATED.
-core/skills/planning-projects/SKILL.md 40992
+# Lowered 40991 -> 40293 (5.6.0): the sheet, the attack and the battery are gone; one fix round.
+core/skills/planning-projects/SKILL.md 40293
 
 # honest-gates.
 # Its rules are WRITE-TIME disciplines: each has to be in front of whoever is writing
@@ -166,8 +166,8 @@ core/skills/planning-projects/SKILL.md 40992
 # depends on; the mutant's proof is a prove-claim.py record, and a deviation record is
 # disclosed, never counted as proof; sibling skills in the Integration list are
 # optional.
-# Raised 15049 -> 15248 (5.5.0): for a check that decides something, the set is its rule's cases, results written before the code.
-core/skills/honest-gates/SKILL.md 15248
+# Lowered 15243 -> 14754 (5.6.0): the sheet, the attack and the battery are gone; one fix round.
+core/skills/honest-gates/SKILL.md 14754
 
 # backlog.
 # The ceiling pays for the configurable records-home lookup and the command that
@@ -264,8 +264,8 @@ hosts/codex/overrides/skills/architecting-projects/SKILL.md 13560
 # Raised 67788 -> 67964 (5.4.0): the first lines say how to read the rest when a shell read of this file was cut (two runs lost 7,573 and 9,463 of 17,000 tokens).
 # Raised 67964 -> 67988 (5.4.0): a spawned agent is told to spawn none, since it shares the slots.
 # Raised 67988 -> 68222 (5.4.0): Preflight runs host-check.py and repeats what the sandbox and the hooks will do.
-# Raised 68222 -> 69962 (5.5.0): as core/skills/executing-plans/SKILL.md.
-hosts/codex/overrides/skills/executing-plans/SKILL.md 69962    # 2026-12-11: the footer bar is an opt-in (Stage 4 gate round 1)
+# Lowered 69947 -> 68281 (5.6.0): the sheet, the attack and the battery are gone; one fix round.
+hosts/codex/overrides/skills/executing-plans/SKILL.md 68281    # 2026-12-11: the footer bar is an opt-in (Stage 4 gate round 1)
 
 # OpenCode overrides: whole-file host versions of core trunks, shipped in that build.
 # Each ceiling is the trunk's measured size; the same ratchet applies.
@@ -313,5 +313,5 @@ hosts/opencode/overrides/skills/architecting-projects/SKILL.md 13500
 # to references/task-execution.md and references/stage-gate.md, which each step says to read
 # at the point where it binds; `## Moved for the load limit` in the host's
 # extraction-classification.md lists the rules, and check-trunk-retention.py looks for them.
-# Raised 45914 -> 46282 (5.5.0): Step 3.0 and Step 3.3 name the stage's sheet, as core; rule 4b itself is in references/task-execution.md; Step 3.5 names the attack on a check.
-hosts/opencode/overrides/skills/executing-plans/SKILL.md 46282
+# Lowered 46277 -> 45956 (5.6.0): the sheet, the attack and the battery are gone; one fix round.
+hosts/opencode/overrides/skills/executing-plans/SKILL.md 45956

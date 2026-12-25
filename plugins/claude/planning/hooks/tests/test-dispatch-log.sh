@@ -197,7 +197,8 @@ else bad "with no plan in flight anywhere nothing is written" "rc=$(rc_of)"; fi
 # Catches: a main-only lookup: the linked worktree's own run keeps its own log while the
 # main worktree holds a finished one.
 wt_pair do
-printf '# Plan\n' > "$T/plan.md"
+DONE='# Plan\n\n**Completed:** 2026-12-01 - commits: abc1234\n'   # a plan `finish` accepts
+printf "$DONE" > "$T/plan.md"
 printf '{"plan": "%s", "scope": "fixture", "source": "owner: run the fixture"}' "$T/plan.md" \
     | python3 "$PS" init --repo "$WMAIN" --expected-revision 0 --operation-id op-1 >/dev/null \
     && printf '{"evidence": "fixture finished"}' \
@@ -218,7 +219,7 @@ if [ "$(rc_of)" = 0 ] && [ ! -s "$T/out" ] && [ ! -e "$WMAIN/.claude/dispatch-lo
 else bad "an unreadable main-worktree state must not be logged to" "rc=$(rc_of) main=$(lines "$WMAIN")"; fi
 
 # Catches: a dispatch logged nowhere while a sibling holds the run.
-wt_pair ds; printf '# Plan\n' > "$T/plan.md"; git -C "$WMAIN" worktree add -q -b ds-run "$T/ds-run" 2>/dev/null
+wt_pair ds; printf "$DONE" > "$T/plan.md"; git -C "$WMAIN" worktree add -q -b ds-run "$T/ds-run" 2>/dev/null
 mkdir -p "$T/ds-run/.claude"; printf '{"plan": "%s", "phase": "task", "stage": 1, "task": "1.1"}\n' "$T/plan.md" > "$T/ds-run/.claude/plan-progress.json"
 dispatch_payload general-purpose | hook "$WLINK"
 if [ "$(rc_of)" = 0 ] && [ "$(lines "$T/ds-run")" = 1 ] && [ ! -e "$WLINK/.claude" ]; then
@@ -248,7 +249,7 @@ at() {  # $1 = the session's folder; a dispatch payload on stdin, the same with 
 }
 state_in() { mkdir -p "$1/.claude"; printf '{"plan": "%s", "phase": "task", "stage": 1, "task": "1.1"}\n' "$T/plan.md" > "$1/.claude/plan-progress.json"; }
 # Catches: a run in another repo's worktree logged under the session's start folder, or nowhere.
-printf '# Plan\n' > "$T/plan.md"
+printf "$DONE" > "$T/plan.md"
 wt_pair ca; A="$WMAIN"; git -C "$A" worktree remove --force "$WLINK"
 wt_pair cb; B="$WLINK"; state_in "$B"; mkdir -p "$B/src/deep"
 dispatch_payload planning:code-reviewer | at "$B" | hook "$A"
