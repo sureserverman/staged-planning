@@ -4,7 +4,7 @@
     "name": "Sure Serverman"
   },
   "metadata": {
-    "description": "The planning plugin: staged, gate-checked plans for coding agents, built from one core for Claude Code, Codex, Grok Build, OpenCode, Antigravity and Pi.",
+    "description": "Moved to sureserverman/remote-agents (folder planning/), first released there as v7.0.0. This repo is archived and stays at 6.2.0.",
     "version": "6.2.0"
   },
   "plugins": [

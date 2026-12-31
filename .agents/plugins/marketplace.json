@@ -1,7 +1,7 @@
 {
   "name": "staged-planning",
   "interface": {
-    "displayName": "Staged Planning"
+    "displayName": "Staged Planning (moved to sureserverman/remote-agents)"
   },
   "plugins": [
     {

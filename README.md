@@ -1,5 +1,40 @@
 # staged-planning
 
+> [!IMPORTANT]
+> **This project moved on 2026-12-31.** It is now the folder
+> [`planning/`](https://github.com/sureserverman/remote-agents/tree/main/planning) of
+> [sureserverman/remote-agents](https://github.com/sureserverman/remote-agents), with its full
+> history. The first release from there is `v7.0.0`. This repo is archived and stays at 6.2.0.
+
+Install it from the new address:
+
+```bash
+# Claude Code
+claude plugin marketplace add sureserverman/remote-agents
+claude plugin install planning@staged-planning
+# Codex
+codex plugin marketplace add sureserverman/remote-agents
+codex plugin add planning@staged-planning
+# Grok
+grok plugin marketplace add sureserverman/remote-agents
+grok plugin install planning@remote-agents --trust
+# OpenCode
+opencode plugin add 'github:sureserverman/remote-agents#v7.0.0::path:planning/packages/opencode'
+# Antigravity, from a clone of the new repo
+agy plugin install <clone>/planning/plugins/antigravity/planning
+# Pi
+pi install git:github.com/sureserverman/remote-agents@v7.0.0
+```
+
+If you installed it from here, run this in a clone of the new repo. It shows what each host has,
+and `--to new --apply` moves them:
+
+```bash
+bash planning/scripts/switch-install-address.sh
+```
+
+Everything below describes 6.2.0, the last release from this repo.
+
 The `planning` plugin for coding agents. It turns a vague idea into executed work:
 
 - **brainstorming** asks only what it cannot infer, in batches, until the design holds;

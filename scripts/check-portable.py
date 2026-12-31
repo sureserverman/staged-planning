@@ -84,6 +84,7 @@ LOADER_DIRS = {(".claude-plugin", "types")}
 
 OWN_PLUGIN = "planning"
 OWN_MARKETPLACE = "staged-planning"
+NEW_MARKETPLACE = "remote-agents"  # what Grok calls it since the move to that repo
 # Prefixes of <x>:<y> that are schemes, runtimes or hashes, never plugin ids.
 NON_PLUGIN = {"http", "https", "git", "file", "mailto", "data", "node", "ssh", "sha1",
               "sha256", "npm", "urn", "ftp", "tcp", "udp", "unix", "ws", "wss", "localhost",
@@ -222,7 +223,7 @@ def scan_line(line, rel, ids, tags):
                 starts.add(m.start(1))
     found += ["plugin-id"] * len(starts)
     found += ["plugin-id" for m in IDENTITY_RE.finditer(line)
-              if m.group(1) not in (OWN_MARKETPLACE, "local") and not m.group(1).startswith("example")]
+              if m.group(1) not in (OWN_MARKETPLACE, NEW_MARKETPLACE, "local") and not m.group(1).startswith("example")]
     found += ["unregistered-id" for m in ID_RE.finditer(line)
               if m.group(0) not in ids and id_tag(m) not in tags]
     if rel.replace(os.sep, "/") not in VAULT_EXEMPT:
